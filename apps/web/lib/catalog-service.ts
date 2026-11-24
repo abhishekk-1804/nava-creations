@@ -539,6 +539,10 @@ export class CatalogService {
           { slug: { startsWith: 'conc-cat-' } },
           { name: { startsWith: 'Integration Test' } },
           { slug: { startsWith: 'integration-test' } },
+          { slug: { startsWith: 'test-cat-' } },
+          { name: { startsWith: 'Inv Cat ' } },
+          { name: { startsWith: 'Variants Cat ' } },
+          { name: { startsWith: 'Test Category ' } },
         ],
       },
       orderBy: { name: 'asc' },
@@ -552,7 +556,11 @@ export class CatalogService {
         cat.name.startsWith('Conc Cat') ||
         cat.slug.startsWith('conc-cat-') ||
         cat.name.startsWith('Integration Test') ||
-        cat.slug.startsWith('integration-test')
+        cat.slug.startsWith('integration-test') ||
+        cat.slug.startsWith('test-cat-') ||
+        cat.name.startsWith('Inv Cat ') ||
+        cat.name.startsWith('Variants Cat ') ||
+        cat.name.startsWith('Test Category ')
       ) continue;
       categoryMap.set(cat.id, {
         id: cat.id,

@@ -237,10 +237,23 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     await toggleUtr.click();
     await expect(page.locator('[data-testid="modal-utr-input"]')).toBeVisible();
 
-    // Click Simulate Bank Credit Webhook
-    const simulateBtn = page.locator('[data-testid="simulate-bank-webhook-btn"]');
-    await expect(simulateBtn).toBeVisible();
-    await simulateBtn.click();
+    // Extract orderNumber from modal text and confirm via signed server bank webhook
+    const modalText = await page.locator('[data-testid="live-upi-payment-sheet"]').innerText();
+    const orderMatch = modalText.match(/NAV-[A-Z0-9]+/);
+    expect(orderMatch).not.toBeNull();
+    const createdOrderNumber = orderMatch![0];
+
+    const webhookRes = await page.request.post('/api/webhooks/upi-credit', {
+      headers: {
+        'x-upi-webhook-secret': process.env.UPI_WEBHOOK_SECRET || process.env.ADMIN_AUTH_SECRET || '',
+      },
+      data: {
+        orderNumber: createdOrderNumber,
+        utr: `4312${Date.now().toString().slice(-8)}`,
+        rawText: `UPI Credit received for ${createdOrderNumber}`,
+      },
+    });
+    expect(webhookRes.ok()).toBeTruthy();
 
     // Verify automatic transition to /checkout/success
     await expect(page).toHaveURL(/\/checkout\/success\?order=/, { timeout: 20000 });

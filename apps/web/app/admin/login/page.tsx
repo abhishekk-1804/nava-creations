@@ -102,13 +102,6 @@ export default function AdminLoginPage() {
     }
   };
 
-  const fillSeedAdmin = () => {
-    setAuthMode('credentials');
-    setEmail('admin@nava-creations.internal');
-    setPassword('Admin@Nava2026!');
-    setError(null);
-  };
-
   return (
     <div className="min-h-screen bg-stone-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8 text-white">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
@@ -226,17 +219,6 @@ export default function AdminLoginPage() {
               <ArrowRightIcon className="w-4 h-4" />
             </button>
           </form>
-
-          {/* Quick Prototype Helper */}
-          <div className="pt-3 border-t border-stone-700/80">
-            <button
-              type="button"
-              onClick={fillSeedAdmin}
-              className="w-full py-1.5 px-3 bg-stone-900/80 hover:bg-stone-900 text-[11px] text-brand-lightGold border border-brand-gold/30 rounded transition-colors"
-            >
-              Use Seed Admin: admin@nava-creations.internal
-            </button>
-          </div>
 
           <div className="pt-2 border-t border-stone-700 text-center">
             <Link

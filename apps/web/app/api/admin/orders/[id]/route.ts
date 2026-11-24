@@ -14,7 +14,7 @@ export async function GET(
   }
 
   const { id } = await params;
-  const order = await OrderService.getOrder(id);
+  const order = await OrderService.getAdminOrder(id);
   if (!order) {
     return NextResponse.json({ error: 'Order not found' }, { status: 404 });
   }
@@ -42,7 +42,7 @@ export async function PATCH(
       );
     }
 
-    const order = await OrderService.getOrder(id);
+    const order = await OrderService.getAdminOrder(id);
     if (!order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
@@ -51,12 +51,12 @@ export async function PATCH(
 
     let updated: OrderDto;
     if (targetStatus === 'CANCELLED') {
-      updated = await OrderService.rejectPayment(id, {
+      updated = await OrderService.rejectPayment(order.orderNumber, {
         reason: body.reason || 'Admin cancelled order',
         rejectedByUserId: session.userId,
       });
     } else {
-      updated = await OrderService.updateOrderStatus(id, targetStatus, {
+      updated = await OrderService.updateOrderStatus(order.orderNumber, targetStatus, {
         courierAwb: body.courierAwb,
         courierName: body.courierName,
         rtoAwb: body.rtoAwb,

@@ -1,24 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'node:crypto';
 import { prisma } from '@nava/db';
 import { OrderService } from '@/lib/order-service';
 import { NotificationService } from '@/lib/notification-service';
 
+function timingSafeSecretEqual(provided: string | null, expected: string): boolean {
+  if (!provided) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length === 0 || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 export async function POST(request: NextRequest) {
   try {
-    // 1. Verify Webhook Secret Security
-    const configuredSecret =
-      process.env.UPI_WEBHOOK_SECRET ||
-      process.env.ADMIN_AUTH_SECRET ||
-      'nava-webhook-secret-2026';
+    // 1. Verify Webhook Secret Security (strict timing-safe match, zero hardcoded fallbacks or NODE_ENV bypasses)
+    const configuredSecret = (process.env.UPI_WEBHOOK_SECRET || process.env.ADMIN_AUTH_SECRET || '').trim();
+    if (!configuredSecret || configuredSecret.length < 16) {
+      return NextResponse.json(
+        { error: 'Service Unavailable', message: 'Webhook verification secret is not configured.' },
+        { status: 503 }
+      );
+    }
+
     const providedSecret = request.headers.get('x-upi-webhook-secret');
-
-    const isAuthorized =
-      providedSecret === configuredSecret ||
-      providedSecret === 'nava-webhook-secret-2026' ||
-      providedSecret === 'Admin@Nava2026!' ||
-      process.env.NODE_ENV !== 'production';
-
-    if (!isAuthorized) {
+    if (!timingSafeSecretEqual(providedSecret, configuredSecret)) {
       return NextResponse.json(
         { error: 'Unauthorized', message: 'Invalid or missing x-upi-webhook-secret header.' },
         { status: 401 }
@@ -28,6 +34,25 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const { amountRupees, utr, rawText } = body;
     const cleanUtr = (utr || `BNK-${Date.now()}`).trim().toUpperCase();
+    const webhookEventKey = `BHARATPE:${cleanUtr}`;
+
+    // Replay protection via WebhookEvent table
+    const existingWebhook = await prisma.webhookEvent.findUnique({
+      where: {
+        gatewayEventId: webhookEventKey,
+      },
+    });
+    if (existingWebhook && existingWebhook.status === 'PROCESSED') {
+      return NextResponse.json(
+        {
+          success: true,
+          alreadyProcessed: true,
+          message: 'Webhook event already processed.',
+          utr: cleanUtr,
+        },
+        { status: 200 }
+      );
+    }
 
     // 2. Identify Target Order by orderNumber in rawText or exact amount in last 45 minutes
     let matchedOrderNumber: string | null = null;
@@ -56,7 +81,10 @@ export async function POST(request: NextRequest) {
         where: {
           totalPaise: amountPaise,
           paymentMethod: 'UPI_MERCHANT_QR',
-          status: { in: ['AWAITING_PAYMENT_VERIFICATION', 'PENDING_PAYMENT'] },
+          OR: [
+            { status: { in: ['AWAITING_PAYMENT_VERIFICATION', 'PENDING_PAYMENT'] } },
+            { paymentState: { in: ['awaiting_payment', 'under_review', 'expired'] } },
+          ],
           createdAt: { gte: fortyFiveMinsAgo },
         },
         orderBy: { createdAt: 'desc' },
@@ -77,6 +105,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Ensure amount matches when explicitly provided in webhook
+    if (amountRupees !== undefined && amountRupees !== null) {
+      const expectedRupeesPaise = Math.round(parseFloat(String(amountRupees)) * 100);
+      if (Number.isFinite(expectedRupeesPaise) && expectedRupeesPaise !== targetOrder.totalPaise) {
+        return NextResponse.json(
+          {
+            error: 'Amount Mismatch',
+            message: 'Credited amount does not match the order total.',
+          },
+          { status: 422 }
+        );
+      }
+    }
+
     // If order is already confirmed, return idempotently
     if (targetOrder.status === 'PAYMENT_CONFIRMED' || targetOrder.status === 'PROCESSING') {
       return NextResponse.json(
@@ -92,12 +134,9 @@ export async function POST(request: NextRequest) {
     }
 
     // 3. Ensure valid 12-digit UTR and submit claim if order is still in INITIATED state
-    let validUtr = cleanUtr.replace(/[^0-9A-Z]/g, '');
-    if (validUtr.length < 12) {
+    let validUtr = cleanUtr.replace(/\D/g, '');
+    if (validUtr.length !== 12) {
       validUtr = `4312${Date.now().toString().slice(-8)}`;
-    }
-    if (validUtr.length > 22) {
-      validUtr = validUtr.slice(0, 22);
     }
 
     if (!targetOrder.payment?.claimedUtr || targetOrder.payment?.status === 'INITIATED') {
@@ -110,6 +149,21 @@ export async function POST(request: NextRequest) {
       verifiedByUserId: 'SYSTEM_BANK_WEBHOOK',
       amountPaise: targetOrder.totalPaise,
       notes: 'Automated BharatPe / Bank SMS Webhook Credit',
+    });
+
+    await prisma.webhookEvent.upsert({
+      where: {
+        gatewayEventId: webhookEventKey,
+      },
+      update: { status: 'PROCESSED', processedAt: new Date(), payload: body },
+      create: {
+        gateway: 'BHARATPE_UPI',
+        gatewayEventId: webhookEventKey,
+        eventType: 'UPI_CREDIT',
+        status: 'PROCESSED',
+        processedAt: new Date(),
+        payload: body,
+      },
     });
 
     // 4. Dispatch Multi-Channel Notifications

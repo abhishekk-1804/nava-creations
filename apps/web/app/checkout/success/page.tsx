@@ -164,7 +164,9 @@ function CheckoutSuccessContent() {
               </button>
             </div>
             <p className="text-[11px] text-stone-500 leading-relaxed">
-              Please save this order number. Zero-MDR transaction verified. Real-time updates dispatched to your registered contact.
+              {isPaidOrCod
+                ? 'Please save this order number. Real-time updates queued/dispatched to your registered contact.'
+                : 'Please save this order number. Payment verification is pending and updates automatically upon confirmation.'}
             </p>
           </div>
         ) : (
@@ -211,12 +213,25 @@ function CheckoutSuccessContent() {
             </div>
             <div className="grid grid-cols-3 gap-2 text-center">
               {[
-                { channel: 'SMS', label: 'SMS Sent', icon: '📱' },
-                { channel: 'WHATSAPP', label: 'WhatsApp Sent', icon: '💬' },
-                { channel: 'EMAIL', label: 'Email Sent', icon: '✉️' },
+                { channel: 'SMS', label: 'SMS', icon: '📱' },
+                { channel: 'WHATSAPP', label: 'WhatsApp', icon: '💬' },
+                { channel: 'EMAIL', label: 'Email', icon: '✉️' },
               ].map((c) => {
                 const log = notifications.find((n) => n.channel === c.channel);
-                const isSent = Boolean(log);
+                const statusLabel =
+                  log?.status === 'DELIVERED'
+                    ? 'Delivered'
+                    : log?.status === 'SENT'
+                    ? 'Sent'
+                    : log?.status === 'FAILED'
+                    ? 'Failed'
+                    : 'Queued';
+                const badgeClass =
+                  statusLabel === 'Delivered' || statusLabel === 'Sent'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : statusLabel === 'Failed'
+                    ? 'bg-red-100 text-red-700'
+                    : 'bg-stone-100 text-stone-600';
 
                 return (
                   <div
@@ -226,11 +241,9 @@ function CheckoutSuccessContent() {
                     <span className="text-sm">{c.icon}</span>
                     <span className="text-[10px] font-semibold text-stone-800 mt-0.5">{c.channel}</span>
                     <span
-                      className={`text-[9px] px-1.5 py-0.2 rounded-full font-medium mt-1 ${
-                        isSent ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-100 text-stone-500'
-                      }`}
+                      className={`text-[9px] px-1.5 py-0.2 rounded-full font-medium mt-1 ${badgeClass}`}
                     >
-                      {isSent ? 'Delivered' : 'Queued'}
+                      {statusLabel}
                     </span>
                   </div>
                 );

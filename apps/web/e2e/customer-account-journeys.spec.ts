@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import crypto from 'node:crypto';
+const { prisma } = require('@nava/db');
 
 test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-to-End Verification', () => {
   const timestamp = Date.now();
@@ -268,11 +270,35 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
     const guestOrderNumber = guestOrderData.order.orderNumber;
     expect(guestOrderNumber).toBeDefined();
 
-    // 2. Authenticate as Priya Sharma
-    const loginRes = await request.post('/api/auth/login', {
+    // 2. Authenticate as Priya Sharma via real DB-hashed OTP (and verify hardcoded 123456 is rejected)
+    const rejectedOtpRes = await request.post('/api/auth/login', {
       data: {
         email: 'customer@nava-creations.in',
         otp: '123456',
+      },
+    });
+    expect(rejectedOtpRes.status()).toBe(400);
+
+    const realOtp = '849271';
+    const otpSecret = process.env.SESSION_SIGNING_SECRET || 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    const otpHash = crypto
+      .createHmac('sha256', otpSecret)
+      .update(`CUSTOMER_LOGIN:customer@nava-creations.in:${realOtp}`)
+      .digest('hex');
+
+    await prisma.otpVerification.create({
+      data: {
+        identifier: 'customer@nava-creations.in',
+        purpose: 'CUSTOMER_LOGIN',
+        codeHash: otpHash,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
+    });
+
+    const loginRes = await request.post('/api/auth/login', {
+      data: {
+        email: 'customer@nava-creations.in',
+        otp: realOtp,
       },
     });
     expect(loginRes.status()).toBe(200);

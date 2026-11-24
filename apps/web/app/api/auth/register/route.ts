@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@nava/db';
-import { issueCustomerSession, CUSTOMER_SESSION_COOKIE, CUSTOMER_SESSION_DURATION } from '@/lib/customer-auth';
+import {
+  issueCustomerSession,
+  hashPassword,
+  CUSTOMER_SESSION_COOKIE,
+  CUSTOMER_SESSION_DURATION,
+} from '@/lib/customer-auth';
 import { authRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
+import { sanitizeRedirectPath } from '@/lib/redirect-utils';
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,6 +28,8 @@ export async function POST(request: NextRequest) {
     const name = (body.name || '').trim();
     const email = (body.email || '').trim().toLowerCase();
     const phone = (body.phone || '').trim();
+    const rawPassword = typeof body.password === 'string' ? body.password : '';
+    const redirectTo = sanitizeRedirectPath(body.redirect || body.next, '/account');
 
     // Validation
     if (!name || name.length < 2) {
@@ -32,6 +40,12 @@ export async function POST(request: NextRequest) {
     if (!email || !emailRegex.test(email)) {
       return NextResponse.json({ error: 'A valid email address is required' }, { status: 400 });
     }
+
+    if (rawPassword && rawPassword.length < 6) {
+      return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 });
+    }
+
+    const passwordHash = rawPassword ? await hashPassword(rawPassword) : null;
 
     // Check duplicate account
     let user = await prisma.user.findFirst({
@@ -44,23 +58,23 @@ export async function POST(request: NextRequest) {
     });
 
     if (!user) {
-      // Create user without custom password (Passwordless identity)
       user = await prisma.user.create({
         data: {
           name,
           email,
           phone: phone || null,
+          passwordHash,
           role: 'CUSTOMER',
           isActive: true,
         },
       });
     } else {
-      // Update name/phone if missing
       user = await prisma.user.update({
         where: { id: user.id },
         data: {
           name: user.name || name,
           phone: user.phone || (phone || null),
+          ...(passwordHash && !user.passwordHash ? { passwordHash } : {}),
         },
       });
     }
@@ -83,7 +97,8 @@ export async function POST(request: NextRequest) {
     const response = NextResponse.json(
       {
         success: true,
-        message: 'Account created successfully (Passwordless)',
+        message: passwordHash ? 'Account created successfully' : 'Account created successfully (Passwordless)',
+        redirectTo,
         user: {
           id: user.id,
           name: user.name,

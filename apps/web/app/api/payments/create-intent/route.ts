@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { OrderService } from '@/lib/order-service';
 import { UpiIntentService } from '@/lib/upi-intent-service';
+import { authorizeOrderApiRequest } from '@/lib/order-access';
 
 export async function POST(request: NextRequest) {
   try {
@@ -17,7 +18,15 @@ export async function POST(request: NextRequest) {
     const order = await OrderService.getOrder(orderNumber);
     if (!order) {
       return NextResponse.json(
-        { error: 'Not Found', message: `Order ${orderNumber} not found.` },
+        { error: 'Not Found', message: 'Order not found.' },
+        { status: 404 }
+      );
+    }
+
+    const access = await authorizeOrderApiRequest(request, order);
+    if (!access.authorized) {
+      return NextResponse.json(
+        { error: 'Not Found', message: 'Order not found.' },
         { status: 404 }
       );
     }

@@ -73,15 +73,6 @@ export interface CustomerAuthContext {
 const CUSTOMER_SESSION_COOKIE = 'nava_customer_session';
 const CUSTOMER_SESSION_DURATION = 30 * 24 * 60 * 60; // 30 days in seconds
 
-// In-memory store for OTP simulation during test / local offline runs
-const globalForOtp = globalThis as unknown as {
-  __nava_test_otps__?: Map<string, { code: string; expiresAt: number }>;
-};
-if (!globalForOtp.__nava_test_otps__) {
-  globalForOtp.__nava_test_otps__ = new Map();
-}
-const testOtpStore = globalForOtp.__nava_test_otps__;
-
 /**
  * Checks if Supabase credentials are configured in the environment.
  */
@@ -253,44 +244,7 @@ export async function issueCustomerSession(
  * 1. Supabase Auth SSR via supabase.auth.getUser() using incoming request cookies / Authorization Bearer.
  * 2. HMAC-signed Bearer / Cookie session validation (for test suite determinism and local offline mode).
  */
-export async function verifyCustomerSession(request: Request): Promise<CustomerAuthContext | null> {
-  // 1. Supabase SSR verification
-  const supabase = getSupabaseServerClient(request);
-  if (supabase) {
-    try {
-      // Check Bearer token or SSR cookies
-      const authHeader = request.headers.get('authorization');
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.substring(7).trim();
-        const { data: { user }, error } = await supabase.auth.getUser(token);
-        if (!error && user) {
-          return await syncSupabaseUserToDatabase(user);
-        }
-      } else {
-        const { data: { user }, error } = await supabase.auth.getUser();
-        if (!error && user) {
-          return await syncSupabaseUserToDatabase(user);
-        }
-      }
-    } catch (_supabaseErr) {
-      // Proceed to test/local fallback
-    }
-  }
-
-  // 2. Local / Test Environment Session Fallback
-  let token: string | null = null;
-  const authHeader = request.headers.get('authorization');
-
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.substring(7).trim();
-  } else {
-    const cookieHeader = request.headers.get('cookie') || '';
-    const match = cookieHeader.match(new RegExp(`(?:^|; )${CUSTOMER_SESSION_COOKIE}=([^;]*)`));
-    if (match && match[1]) {
-      token = decodeURIComponent(match[1]);
-    }
-  }
-
+async function verifyCustomerTokenString(token: string | null): Promise<CustomerAuthContext | null> {
   if (!token || token.length < 32) {
     return null;
   }
@@ -309,7 +263,6 @@ export async function verifyCustomerSession(request: Request): Promise<CustomerA
     return null;
   }
 
-  // Verify HMAC signature
   try {
     const secret = getCustomerAuthSecret();
     const hmac = crypto.createHmac('sha256', secret);
@@ -322,11 +275,10 @@ export async function verifyCustomerSession(request: Request): Promise<CustomerA
     if (sigBuffer.length !== expectedBuffer.length || !crypto.timingSafeEqual(sigBuffer, expectedBuffer)) {
       return null;
     }
-  } catch (_e) {
+  } catch {
     return null;
   }
 
-  // Validate session in database
   try {
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     const session = await prisma.customerSession.findUnique({
@@ -349,9 +301,59 @@ export async function verifyCustomerSession(request: Request): Promise<CustomerA
       phone: session.user.phone,
       role: session.user.role,
     };
-  } catch (_error) {
+  } catch {
     return null;
   }
+}
+
+export async function verifyCustomerServerSession(): Promise<CustomerAuthContext | null> {
+  try {
+    const { cookies } = await import('next/headers');
+    const cookieStore = await cookies();
+    const token = cookieStore.get(CUSTOMER_SESSION_COOKIE)?.value || null;
+    return verifyCustomerTokenString(token);
+  } catch {
+    return null;
+  }
+}
+
+export async function verifyCustomerSession(request: Request): Promise<CustomerAuthContext | null> {
+  // 1. Supabase SSR verification
+  const supabase = getSupabaseServerClient(request);
+  if (supabase) {
+    try {
+      const authHeader = request.headers.get('authorization');
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        const token = authHeader.substring(7).trim();
+        const { data: { user }, error } = await supabase.auth.getUser(token);
+        if (!error && user) {
+          return await syncSupabaseUserToDatabase(user);
+        }
+      } else {
+        const { data: { user }, error } = await supabase.auth.getUser();
+        if (!error && user) {
+          return await syncSupabaseUserToDatabase(user);
+        }
+      }
+    } catch {
+      // Proceed to signed local session verification
+    }
+  }
+
+  let token: string | null = null;
+  const authHeader = request.headers.get('authorization');
+
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.substring(7).trim();
+  } else {
+    const cookieHeader = request.headers.get('cookie') || '';
+    const match = cookieHeader.match(new RegExp(`(?:^|; )${CUSTOMER_SESSION_COOKIE}=([^;]*)`));
+    if (match && match[1]) {
+      token = decodeURIComponent(match[1]);
+    }
+  }
+
+  return verifyCustomerTokenString(token);
 }
 
 /**
@@ -545,10 +547,12 @@ export async function autoLinkGuestOrders(params: {
 }
 
 /**
- * Initiates an Email OTP sign-in request (Supabase Auth passwordless flow).
- * When running in test / local offline environments, falls back to deterministic OTP generation.
+ * Initiates an Email OTP sign-in request with hashed storage and uniform anti-enumeration output.
  */
-export async function sendEmailOtp(email: string): Promise<{ success: boolean; message: string; isTestMode?: boolean; testOtp?: string }> {
+export async function sendEmailOtp(
+  email: string,
+  metadata?: { ipAddress?: string | null }
+): Promise<{ success: boolean; message: string }> {
   const cleanEmail = email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new ValidationError('Please enter a valid email address.');
@@ -561,33 +565,36 @@ export async function sendEmailOtp(email: string): Promise<{ success: boolean; m
         email: cleanEmail,
         options: { shouldCreateUser: true },
       });
-      if (error) throw error;
-      return {
-        success: true,
-        message: 'A 6-digit one-time passcode has been dispatched to your email address.',
-      };
-    } catch (_supabaseErr) {
-      // Fall through to test mode simulation if Supabase is unreachable
+      if (!error) {
+        return {
+          success: true,
+          message: 'If matching account details exist, a 6-digit verification passcode has been sent to your email address.',
+        };
+      }
+    } catch {
+      // Fall through to DB-backed hashed OTP
     }
   }
 
-  // Test / simulated offline mode: generate 6-digit OTP
-  const testCode = '123456';
-  testOtpStore.set(cleanEmail, {
-    code: testCode,
-    expiresAt: Date.now() + 10 * 60 * 1000, // 10 minutes
+  const { issueHashedOtp } = await import('./otp-service');
+  const otpResult = await issueHashedOtp({
+    identifier: cleanEmail,
+    purpose: 'CUSTOMER_LOGIN',
+    ipAddress: metadata?.ipAddress || null,
   });
+
+  if (otpResult.rateLimited) {
+    throw new ValidationError('Too many verification requests. Please wait a few minutes before requesting a new code.');
+  }
 
   return {
     success: true,
-    message: 'One-time passcode dispatched. (Atelier Test Simulation: Use 123456)',
-    isTestMode: true,
-    testOtp: testCode,
+    message: 'If matching account details exist, a 6-digit verification passcode has been sent to your email address.',
   };
 }
 
 /**
- * Verifies an Email OTP passcode and returns a customer session.
+ * Verifies an Email OTP passcode against hashed DB storage and returns a customer session.
  */
 export async function verifyEmailOtp(
   email: string,
@@ -615,21 +622,24 @@ export async function verifyEmailOtp(
           user: userContext,
         };
       }
-    } catch (_err) {
-      // Fall through to test mode
+    } catch {
+      // Fall through to hashed DB verification
     }
   }
 
-  // Check test OTP store
-  const stored = testOtpStore.get(cleanEmail);
-  const isDefaultMasterOtp = cleanCode === '123456'; // Standard master test code for local QA
+  const { verifyHashedOtp } = await import('./otp-service');
+  const verification = await verifyHashedOtp({
+    identifier: cleanEmail,
+    purpose: 'CUSTOMER_LOGIN',
+    code: cleanCode,
+  });
 
-  if (!isDefaultMasterOtp && (!stored || stored.code !== cleanCode || stored.expiresAt < Date.now())) {
+  if (!verification.valid) {
+    if (verification.reason === 'rate_limited') {
+      throw new ValidationError('Maximum verification attempts reached. Please request a new verification code.');
+    }
     throw new ValidationError('Invalid or expired verification passcode. Please request a new code.');
   }
-
-  // Clean up used OTP
-  testOtpStore.delete(cleanEmail);
 
   // Upsert or retrieve user in PostgreSQL
   let user = await prisma.user.findUnique({ where: { email: cleanEmail } });

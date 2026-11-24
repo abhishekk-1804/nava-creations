@@ -119,22 +119,7 @@ export async function issueAdminSession(metadata?: {
  * Validates expiration, signature, and database revocation.
  * If authentication fails or session is invalid, returns null.
  */
-export async function verifyAdminSession(request: Request): Promise<AdminAuthContext | null> {
-  const authHeader = request.headers.get('authorization');
-  let token: string | null = null;
-
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.substring(7).trim();
-  } else {
-    // Check cookie
-    const cookieHeader = request.headers.get('cookie') || '';
-    const cookieName = CONFIG.auth.sessionCookieName;
-    const match = cookieHeader.match(new RegExp(`(?:^|; )${cookieName}=([^;]*)`));
-    if (match && match[1]) {
-      token = decodeURIComponent(match[1]);
-    }
-  }
-
+async function verifyAdminToken(token: string | null): Promise<AdminAuthContext | null> {
   if (!token || token.length < 32) {
     return null;
   }
@@ -150,7 +135,6 @@ export async function verifyAdminSession(request: Request): Promise<AdminAuthCon
   const signature = parts[2];
   const expiryTimestamp = parseInt(expiryTimestampStr, 10);
   if (isNaN(expiryTimestamp) || Date.now() > expiryTimestamp) {
-    // Session expired
     return null;
   }
 
@@ -167,11 +151,11 @@ export async function verifyAdminSession(request: Request): Promise<AdminAuthCon
     if (sigBuffer.length !== expectedBuffer.length || !crypto.timingSafeEqual(sigBuffer, expectedBuffer)) {
       return null;
     }
-  } catch (_e) {
+  } catch {
     return null;
   }
 
-  // If database is available, enforce database persistence and revocation check
+  // Enforce database persistence, revocation check, and admin role membership
   if (isDatabaseAvailable()) {
     try {
       const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
@@ -188,7 +172,7 @@ export async function verifyAdminSession(request: Request): Promise<AdminAuthCon
         return null;
       }
 
-      const adminRoles = new Set(['SUPER_ADMIN', 'STORE_MANAGER', 'CATALOG_EDITOR']);
+      const adminRoles = new Set(['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR', 'CATALOG_EDITOR']);
       if (!adminRoles.has(session.user.role)) {
         return null;
       }
@@ -197,23 +181,58 @@ export async function verifyAdminSession(request: Request): Promise<AdminAuthCon
         userId: session.user.id,
         role: session.user.role,
       };
-    } catch (_error) {
+    } catch {
       if (process.env.NODE_ENV === 'production') {
         return null;
       }
     }
   }
 
-  // Strict fail-closed: Never return fallback admin session in production
   if (process.env.NODE_ENV === 'production') {
     return null;
   }
 
-  // Development fallback for verified HMAC signatures
   return {
     userId: 'dev-store-manager',
     role: 'STORE_MANAGER',
   };
+}
+
+/**
+ * Verifies an administrative session from either a Bearer token header or HttpOnly session cookie.
+ * Enforces HMAC signature, timestamp expiry, DB session revocation checks, and admin role membership.
+ * If authentication fails or session is invalid, returns null.
+ */
+export async function verifyAdminSession(request: Request): Promise<AdminAuthContext | null> {
+  const authHeader = request.headers.get('authorization');
+  let token: string | null = null;
+
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.substring(7).trim();
+  } else {
+    const cookieHeader = request.headers.get('cookie') || '';
+    const cookieName = CONFIG.auth.sessionCookieName;
+    const match = cookieHeader.match(new RegExp(`(?:^|; )${cookieName}=([^;]*)`));
+    if (match && match[1]) {
+      token = decodeURIComponent(match[1]);
+    }
+  }
+
+  return verifyAdminToken(token);
+}
+
+/**
+ * Verifies an administrative session inside Next.js Server Components / Server Actions.
+ */
+export async function verifyAdminServerSession(): Promise<AdminAuthContext | null> {
+  try {
+    const { cookies } = await import('next/headers');
+    const cookieStore = await cookies();
+    const token = cookieStore.get(CONFIG.auth.sessionCookieName)?.value || null;
+    return verifyAdminToken(token);
+  } catch {
+    return null;
+  }
 }
 
 /**

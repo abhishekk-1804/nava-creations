@@ -378,23 +378,28 @@ enum PaymentMethod {
 }
 
 model Order {
-  id              String        @id @default(uuid())
-  orderNumber     String        @unique @map("order_number")
-  userId          String?       @map("user_id")
-  status          OrderStatus   @default(PENDING_PAYMENT)
-  paymentMethod   PaymentMethod @default(UPI_MERCHANT_QR) @map("payment_method")
-  totalPaise      Int           @map("total_paise")
-  subtotalPaise   Int           @map("subtotal_paise")
-  taxPaise        Int           @default(0) @map("tax_paise")
-  shippingPaise   Int           @default(0) @map("shipping_paise")
-  discountPaise   Int           @default(0) @map("discount_paise")
-  taxMode         String        @default("UNREGISTERED") @map("tax_mode")
-  shippingAddress Json          @map("shipping_address")
-  billingAddress  Json          @map("billing_address")
-  couponId        String?       @map("coupon_id")
-  rtoAwb          String?       @map("rto_awb")
-  createdAt       DateTime      @default(now()) @map("created_at")
-  updatedAt       DateTime      @updatedAt @map("updated_at")
+  id                     String        @id @default(uuid())
+  orderNumber            String        @unique @map("order_number")
+  legacyOrderNumber      String?       @unique @map("legacy_order_number")
+  idempotencyKey         String?       @unique @map("idempotency_key")
+  userId                 String?       @map("user_id")
+  status                 OrderStatus   @default(PENDING_PAYMENT)
+  paymentState           String        @default("created") @map("payment_state")
+  paymentMethod          PaymentMethod @default(UPI_MERCHANT_QR) @map("payment_method")
+  totalPaise             Int           @map("total_paise")
+  subtotalPaise          Int           @map("subtotal_paise")
+  taxPaise               Int           @default(0) @map("tax_paise")
+  shippingPaise          Int           @default(0) @map("shipping_paise")
+  discountPaise          Int           @default(0) @map("discount_paise")
+  taxMode                String        @default("UNREGISTERED") @map("tax_mode")
+  shippingAddress        Json          @map("shipping_address")
+  billingAddress         Json          @map("billing_address")
+  couponId               String?       @map("coupon_id")
+  rtoAwb                 String?       @map("rto_awb")
+  timerPausedAt          DateTime?     @map("timer_paused_at")
+  verificationDeadlineAt DateTime?     @map("verification_deadline_at")
+  createdAt              DateTime      @default(now()) @map("created_at")
+  updatedAt              DateTime      @updatedAt @map("updated_at")
 
   user           User?                  @relation(fields: [userId], references: [id], onDelete: SetNull)
   coupon         Coupon?                @relation(fields: [couponId], references: [id], onDelete: SetNull)
@@ -710,4 +715,26 @@ model Coupon {
   orders Order[]
 
   @@map("coupons")
+}
+
+// -----------------------------------------------------------------------------
+// Hardened Hashed OTP Verifications
+// -----------------------------------------------------------------------------
+
+model OtpVerification {
+  id          String    @id @default(uuid())
+  identifier  String
+  orderId     String?   @map("order_id")
+  purpose     String
+  codeHash    String    @map("code_hash")
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5) @map("max_attempts")
+  expiresAt   DateTime  @map("expires_at")
+  usedAt      DateTime? @map("used_at")
+  ipAddress   String?   @map("ip_address")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([identifier, purpose, createdAt])
+  @@index([orderId, purpose])
+  @@map("otp_verifications")
 }

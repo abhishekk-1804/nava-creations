@@ -134,14 +134,24 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
 
     // Extract orderNumber from modal header text (Order: NAV-...)
     const modalText = await modal.innerText();
-    const match = modalText.match(/NAV-\d+-[A-Z0-9]+/);
+    const match = modalText.match(/NAV-[A-Z0-9]+/);
     expect(match).not.toBeNull();
     orderNumber = match![0];
 
-    // Click "Simulate Bank Credit Webhook (Test)"
-    await page.click('[data-testid="simulate-bank-webhook-btn"]');
+    // Dispatch legitimate signed server bank webhook (replacing removed client simulation button)
+    const webhookRes = await page.request.post('http://localhost:3000/api/webhooks/upi-credit', {
+      headers: {
+        'x-upi-webhook-secret': process.env.UPI_WEBHOOK_SECRET || process.env.ADMIN_AUTH_SECRET || '',
+      },
+      data: {
+        orderNumber,
+        utr: `4312${Date.now().toString().slice(-8)}`,
+        rawText: `UPI Credit received for ${orderNumber}`,
+      },
+    });
+    expect(webhookRes.ok()).toBeTruthy();
 
-    // Expect automatic redirect to /checkout/success?order=NAV-...
+    // Expect automatic redirect to /checkout/success?order=NAV-... via LiveUpiModal polling
     await expect(page).toHaveURL(/\/checkout\/success\?order=NAV-/, { timeout: 15000 });
     await expect(page.locator('h1:has-text("Order Successfully Placed")')).toBeVisible();
     await expect(page.locator(`text=${orderNumber}`)).toBeVisible();

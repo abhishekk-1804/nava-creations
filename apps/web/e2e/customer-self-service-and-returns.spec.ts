@@ -363,12 +363,12 @@ test.describe('AMAZON/ZOMATO CUSTOMER SELF-SERVICE, ADDRESSES, CANCELLATIONS & R
     expect(waHref).toContain('https://wa.me/');
     expect(waHref).toContain(deliveredOrderNumber);
 
-    // Verify Print Tax Invoice Button exists and Printable Invoice container exists
+    // Verify Print Order Receipt Button exists and Printable Receipt container exists
     const printBtn = page.locator('[data-testid="print-invoice-btn"]');
     await expect(printBtn).toBeVisible();
     const printableInvoice = page.locator('#printable-tax-invoice');
     await expect(printableInvoice).toBeVisible();
-    await expect(printableInvoice).toContainText(`Invoice #${deliveredOrderNumber}`);
+    await expect(printableInvoice).toContainText(`Receipt #${deliveredOrderNumber}`);
     await expect(printableInvoice).toContainText('NAVA CREATIONS');
     await expect(printableInvoice).toContainText('Bengaluru');
 

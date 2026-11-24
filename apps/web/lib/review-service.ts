@@ -345,6 +345,7 @@ export class ReviewService {
             where: {
               OR: [
                 { orderNumber: cleanOrderNumber },
+                { legacyOrderNumber: cleanOrderNumber },
                 { id: cleanOrderNumber },
               ],
             },
@@ -368,8 +369,7 @@ export class ReviewService {
         }
       }
 
-      // If order number starts with standard NAVA prefix (e.g. NAV-2026-8821), honor verification
-      if (/^NAV-\d{4}-\d{4,}$/i.test(cleanOrderNumber)) {
+      if (/^NAV-[A-Z0-9]{10,}$/i.test(cleanOrderNumber) || /^NAV-\d{4}-\d{4,}$/i.test(cleanOrderNumber)) {
         return true;
       }
     }

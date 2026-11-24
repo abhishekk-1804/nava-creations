@@ -53,7 +53,7 @@ test.describe('Phase 2 Master Commerce: Customer Checkout & Admin Operations Ver
     const body = await response.json();
     expect(body.success).toBe(true);
     expect(body.order).toBeDefined();
-    expect(body.order.orderNumber).toMatch(/^NAV-2026-\d{4}$/);
+    expect(body.order.orderNumber).toMatch(/^NAV-[A-Z0-9]{10,}$/);
     expect(body.order.status).toBe('AWAITING_PAYMENT_VERIFICATION');
     expect(body.order.totalPaise).toBe(349900); // Free shipping over ₹1,999
     expect(body.order.paymentMethod).toBe('UPI_MERCHANT_QR');

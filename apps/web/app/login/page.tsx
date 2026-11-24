@@ -5,26 +5,11 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { ArrowRightIcon, AlertCircleIcon, CheckIcon, UserIcon } from '@/components/icons';
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import { sanitizeRedirectPath } from '@/lib/redirect-utils';
 
 function LoginForm() {
   const searchParams = useSearchParams();
-  const rawRedirect = searchParams.get('redirect');
-  let redirectUrl = '/account';
-  if (rawRedirect) {
-    try {
-      const decoded = decodeURIComponent(rawRedirect);
-      if (
-        decoded.startsWith('/') &&
-        !decoded.startsWith('//') &&
-        !decoded.startsWith('/login') &&
-        !decoded.startsWith('/register')
-      ) {
-        redirectUrl = decoded;
-      }
-    } catch {
-      redirectUrl = '/account';
-    }
-  }
+  const redirectUrl = sanitizeRedirectPath(searchParams.get('redirect'), '/account');
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -119,6 +104,7 @@ function LoginForm() {
           email: isEmail ? formattedIdentifier : undefined,
           phone: !isEmail ? formattedIdentifier : undefined,
           password,
+          redirect: redirectUrl,
         }),
       });
 
@@ -128,8 +114,9 @@ function LoginForm() {
       }
 
       setSuccess('Signed in successfully! Redirecting...');
+      const safeTarget = sanitizeRedirectPath(data.redirectTo || redirectUrl, '/account');
       setTimeout(() => {
-        window.location.href = redirectUrl;
+        window.location.href = safeTarget;
       }, 200);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');

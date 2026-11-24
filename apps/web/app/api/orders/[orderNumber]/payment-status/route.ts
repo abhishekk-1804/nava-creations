@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { OrderService } from '@/lib/order-service';
 import { NotificationService } from '@/lib/notification-service';
+import { authorizeOrderApiRequest } from '@/lib/order-access';
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ orderNumber: string }> }
 ) {
   try {
@@ -13,7 +14,15 @@ export async function GET(
     const order = await OrderService.getOrder(cleanOrderNumber);
     if (!order) {
       return NextResponse.json(
-        { error: 'Not Found', message: `Order ${cleanOrderNumber} not found.` },
+        { error: 'Not Found', message: 'Order not found.' },
+        { status: 404 }
+      );
+    }
+
+    const access = await authorizeOrderApiRequest(request, order);
+    if (!access.authorized) {
+      return NextResponse.json(
+        { error: 'Not Found', message: 'Order not found.' },
         { status: 404 }
       );
     }

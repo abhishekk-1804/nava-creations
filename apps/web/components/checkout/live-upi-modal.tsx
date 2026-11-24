@@ -47,14 +47,12 @@ export function LiveUpiModal({
   const [timeLeftSeconds, setTimeLeftSeconds] = useState(15 * 60);
   const [isCopied, setIsCopied] = useState(false);
 
-  // UTR Drawer State
+  // Manual UTR Submission & Server-Verified Payment State
   const [showUtrDrawer, setShowUtrDrawer] = useState(false);
   const [utrInput, setUtrInput] = useState('');
   const [isSubmittingUtr, setIsSubmittingUtr] = useState(false);
   const [utrError, setUtrError] = useState<string | null>(null);
-
-  // Simulation State
-  const [isSimulating, setIsSimulating] = useState(false);
+  const [isUnderReview, setIsUnderReview] = useState(false);
   const [isConfirmed, setIsConfirmed] = useState(false);
 
   // Countdown timer effect
@@ -121,59 +119,34 @@ export function LiveUpiModal({
     setUtrError(null);
 
     const cleanUtr = utrInput.trim();
-    if (!/^[0-9A-Za-z]{12,22}$/.test(cleanUtr)) {
-      setUtrError('Please enter a valid 12-digit Indian Bank UTR.');
+    if (!/^\d{12}$/.test(cleanUtr)) {
+      setUtrError('Please enter a valid 12-digit numeric Indian Bank UTR.');
       return;
     }
 
     setIsSubmittingUtr(true);
     try {
-      const res = await fetch(`/api/orders/${orderNumber}/confirm-upi`, {
+      const res = await fetch(`/api/orders/${orderNumber}/submit-utr`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ utr: cleanUtr }),
+        body: JSON.stringify({ claimedUtr: cleanUtr }),
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.message || 'Payment confirmation failed');
+        throw new Error(data.message || 'UTR submission failed');
       }
-      setIsConfirmed(true);
+      setIsUnderReview(true);
       setTimeout(() => {
         if (onPaymentConfirmed) {
           onPaymentConfirmed();
         } else {
-          window.location.href = `/checkout/success?order=${encodeURIComponent(orderNumber)}`;
+          window.location.href = `/orders/${encodeURIComponent(orderNumber)}`;
         }
-      }, 500);
+      }, 600);
     } catch (err) {
-      setUtrError(err instanceof Error ? err.message : 'Failed to confirm UTR.');
+      setUtrError(err instanceof Error ? err.message : 'Failed to submit UTR.');
     } finally {
       setIsSubmittingUtr(false);
-    }
-  };
-
-  const handleSimulateBankWebhook = async () => {
-    setIsSimulating(true);
-    try {
-      const res = await fetch(`/api/orders/${orderNumber}/confirm-upi`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isSandbox: true, utr: `4312${Date.now().toString().slice(-8)}` }),
-      });
-      if (res.ok) {
-        setIsConfirmed(true);
-        setTimeout(() => {
-          if (onPaymentConfirmed) {
-            onPaymentConfirmed();
-          } else {
-            window.location.href = `/checkout/success?order=${encodeURIComponent(orderNumber)}`;
-          }
-        }, 500);
-      }
-    } catch (_e) {
-      // Ignore
-    } finally {
-      setIsSimulating(false);
     }
   };
 
@@ -240,7 +213,7 @@ export function LiveUpiModal({
 
         {/* Modal Body */}
         <div className="p-6 space-y-6">
-          {/* Confirmed Animation Banner */}
+          {/* Confirmed / Under Review Banners */}
           {isConfirmed ? (
             <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-xl text-center space-y-2">
               <div className="w-12 h-12 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow">
@@ -250,7 +223,19 @@ export function LiveUpiModal({
                 Payment Received &amp; Verified!
               </h3>
               <p className="text-xs text-emerald-700">
-                Automated multi-channel confirmation dispatched. Redirecting to receipt...
+                Server bank confirmation completed. Redirecting to order summary...
+              </p>
+            </div>
+          ) : isUnderReview ? (
+            <div className="p-6 bg-amber-50 border border-amber-200 rounded-xl text-center space-y-2" data-testid="upi-under-review-banner">
+              <div className="w-12 h-12 rounded-full bg-amber-600 text-white flex items-center justify-center mx-auto shadow">
+                <CheckIcon className="w-7 h-7" />
+              </div>
+              <h3 className="font-serif text-lg font-bold text-amber-900">
+                UTR Submitted &mdash; Under Review
+              </h3>
+              <p className="text-xs text-amber-800">
+                Your 12-digit UTR has been queued for studio verification. Reservation timer paused while we verify bank credit.
               </p>
             </div>
           ) : (
@@ -362,12 +347,13 @@ export function LiveUpiModal({
                   <form onSubmit={handleManualUtrSubmit} className="mt-3 space-y-2">
                     <input
                       type="text"
-                      maxLength={22}
+                      inputMode="numeric"
+                      maxLength={12}
                       placeholder="Enter 12-digit UPI UTR / RRN (e.g. 431289123456)"
                       value={utrInput}
-                      onChange={(e) => setUtrInput(e.target.value.toUpperCase())}
+                      onChange={(e) => setUtrInput(e.target.value.replace(/\D/g, '').slice(0, 12))}
                       data-testid="modal-utr-input"
-                      className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-brand-maroon font-mono uppercase"
+                      className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-brand-maroon font-mono"
                     />
                     {utrError && (
                       <p className="text-[11px] text-red-600 flex items-center gap-1">
@@ -381,30 +367,19 @@ export function LiveUpiModal({
                       data-testid="modal-utr-submit-btn"
                       className="w-full py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
                     >
-                      {isSubmittingUtr ? 'Verifying Reference...' : 'Submit 12-Digit UTR'}
+                      {isSubmittingUtr ? 'Submitting UTR...' : 'Submit 12-Digit UTR for Verification'}
                     </button>
                   </form>
                 )}
               </div>
 
-              {/* Testing / Sandbox Simulation Trigger */}
-              <div className="border-t border-stone-100 pt-3 flex flex-col sm:flex-row items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={handleSimulateBankWebhook}
-                  disabled={isSimulating}
-                  data-testid="simulate-bank-webhook-btn"
-                  className="text-[11px] text-brand-darkGold hover:text-brand-maroon font-semibold underline flex items-center gap-1"
-                >
-                  <span>⚡ Simulate Bank Credit Webhook (Test)</span>
-                </button>
-
+              <div className="border-t border-stone-100 pt-3 flex items-center justify-end">
                 <button
                   type="button"
                   onClick={onClose}
                   className="text-xs text-stone-500 hover:text-stone-800 font-medium"
                 >
-                  Close &amp; View Details
+                  Close &amp; View Order Details
                 </button>
               </div>
             </>

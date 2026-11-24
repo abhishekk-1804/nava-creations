@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { OrderService } from '@/lib/order-service';
-import { verifyAdminSession } from '@/lib/auth';
-import { verifyCustomerSession } from '@/lib/customer-auth';
+import { authorizeOrderApiRequest } from '@/lib/order-access';
 import { MemoryRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
 import { ValidationError, NotFoundError, ConflictError } from '@nava/shared';
@@ -49,28 +48,10 @@ export async function POST(
       );
     }
 
-    // SECURITY (DPDP Act 2023 & Order Modification Defense):
-    // Ensure unauthorized callers cannot submit fraudulent UTR references or tamper with orders
-    const adminSession = await verifyAdminSession(request);
-    let isAuthorized = Boolean(adminSession);
-
-    if (!isAuthorized) {
-      const customerSession = await verifyCustomerSession(request);
-      if (customerSession && existingOrder.userId && existingOrder.userId === customerSession.userId) {
-        isAuthorized = true;
-      }
-    }
-
-    if (!isAuthorized) {
-      const cookieToken = request.cookies.get(`nava_order_${cleanOrderNumber}`)?.value;
-      const headerToken = request.headers.get('x-order-access-token');
-      const candidateToken = cookieToken || headerToken;
-      isAuthorized = OrderService.verifyGuestAccessToken(existingOrder.orderNumber, existingOrder.createdAt, candidateToken);
-    }
-
-    if (!isAuthorized) {
+    const access = await authorizeOrderApiRequest(request, existingOrder);
+    if (!access.authorized) {
       return NextResponse.json(
-        { error: 'Order not found', message: `Order ${cleanOrderNumber} does not exist.` },
+        { error: 'Order not found', message: 'Order not found.' },
         { status: 404 }
       );
     }

@@ -285,13 +285,17 @@ export class OrderService {
   }
 
   /**
-   * Generates a unique, non-repeating order reference number.
-   * Format: NAV-YYYY-XXXX (e.g. NAV-2026-7842)
+   * Generates a unique, crypto-random order reference number (12 random chars).
+   * Format: NAV-<12 random unambiguous chars> (e.g. NAV-K8M4P9X2Q7B3)
    */
   static generateOrderNumber(): string {
-    const year = new Date().getFullYear();
-    const random = Math.floor(1000 + Math.random() * 9000);
-    return `NAV-${year}-${random}`;
+    const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const bytes = crypto.randomBytes(12);
+    let suffix = '';
+    for (let i = 0; i < 12; i++) {
+      suffix += alphabet[(bytes[i] ?? 0) % alphabet.length];
+    }
+    return `NAV-${suffix}`;
   }
 
   /**
@@ -855,6 +859,29 @@ export class OrderService {
       }
     }
     return null;
+  }
+
+  /**
+   * Retrieves an order for Studio Admin routes by public orderNumber, legacyOrderNumber, or UUID id.
+   * Never exposed to public customer routes.
+   */
+  static async getAdminOrder(idOrOrderNumber: string): Promise<OrderDto | null> {
+    if (isDatabaseAvailable()) {
+      const match = await prisma.order.findFirst({
+        where: {
+          OR: [
+            { orderNumber: idOrOrderNumber },
+            { legacyOrderNumber: idOrOrderNumber },
+            { id: idOrOrderNumber },
+          ],
+        },
+        select: { orderNumber: true },
+      });
+      if (match) {
+        return this.getOrder(match.orderNumber);
+      }
+    }
+    return this.getOrder(idOrOrderNumber);
   }
 
   /**

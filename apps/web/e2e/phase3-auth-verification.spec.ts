@@ -80,8 +80,9 @@ test.describe('NAVA CREATIONS — Phase 3 Supabase Auth & Route Protection Verif
 
     await expect(page.locator('text=Studio Administration Portal')).toBeVisible();
 
-    // Use seed admin credentials
-    await page.click('button:has-text("Use Seed Admin")');
+    // Enter seed admin credentials (prototype quick-fill button removed in v2 hardening)
+    await page.fill('input[placeholder="admin@nava-creations.internal"]', 'admin@nava-creations.internal');
+    await page.fill('input[type="password"]', 'Admin@Nava2026!');
     await page.click('button[type="submit"]:has-text("Authenticate Studio Session")');
 
     // Should redirect to /admin

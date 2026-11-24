@@ -150,8 +150,8 @@ test.describe('NAVA Creations — Amazon-Style Ratings, Wrist-Fit Sentiment & Ve
       }
     }
 
-    // Navigate to seeded test order NAV-2026-8821
-    await page.goto('/orders/NAV-2026-8821');
+    // Navigate to seeded test order random public ID
+    await page.goto('/orders/NAV-8821K9M4P7X2');
 
     // Verify "Rate & Review Purchased Piece" link exists
     const rateLink = page.locator('[data-testid="rate-purchased-item-link"]').first();
@@ -163,13 +163,13 @@ test.describe('NAVA Creations — Amazon-Style Ratings, Wrist-Fit Sentiment & Ve
     await page.waitForURL(/verified=1/);
 
     expect(page.url()).toContain('verified=1');
-    expect(page.url()).toContain('orderNumber=NAV-2026-8821');
+    expect(page.url()).toContain('orderNumber=NAV-8821K9M4P7X2');
     expect(page.url()).toContain('#reviews');
 
     // Verify review form is auto-opened with order number prefilled
     const form = page.locator('[data-testid="review-form"]');
     await expect(form).toBeVisible();
     const orderInput = page.locator('[data-testid="review-order-input"]');
-    await expect(orderInput).toHaveValue('NAV-2026-8821');
+    await expect(orderInput).toHaveValue('NAV-8821K9M4P7X2');
   });
 });

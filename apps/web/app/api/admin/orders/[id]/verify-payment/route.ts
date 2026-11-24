@@ -17,7 +17,11 @@ export async function POST(
     const body = await request.json();
 
     if (body.action === 'REJECT' || body.status === 'REJECTED') {
-      const rejected = await OrderService.rejectPayment(id, {
+      const targetOrder = await OrderService.getAdminOrder(id);
+      if (!targetOrder) {
+        return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+      }
+      const rejected = await OrderService.rejectPayment(targetOrder.orderNumber, {
         reason: body.reason || body.notes || 'Admin rejected payment reference',
         rejectedByUserId: session.userId,
       });
@@ -35,12 +39,12 @@ export async function POST(
       );
     }
 
-    const order = await OrderService.getOrder(id);
+    const order = await OrderService.getAdminOrder(id);
     if (!order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
 
-    const verified = await OrderService.verifyPayment(id, {
+    const verified = await OrderService.verifyPayment(order.orderNumber, {
       verifiedTransactionId: body.verifiedTransactionId.trim(),
       verifiedByUserId: session.userId,
       amountPaise: body.amountPaise || order.totalPaise,

@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import crypto from 'node:crypto';
 import { OrderService } from '@/lib/order-service';
-import { verifyAdminSession } from '@/lib/auth';
-import { verifyCustomerSession } from '@/lib/customer-auth';
+import { authorizeOrderApiRequest } from '@/lib/order-access';
 import { authRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
 
@@ -51,82 +49,8 @@ export async function GET(
       );
     }
 
-    let isAuthorized = false;
-
-    // 1. Store Manager / Super Admin session check
-    const adminSession = await verifyAdminSession(request);
-    if (adminSession) {
-      isAuthorized = true;
-    }
-
-    // 2. Authenticated Owner (order.userId !== null)
-    if (!isAuthorized && order.userId) {
-      // Primary: NAVA customer session verification
-      const customerSession = await verifyCustomerSession(request);
-      if (customerSession && customerSession.userId === order.userId) {
-        isAuthorized = true;
-      }
-
-      // Supplementary: Server-side Supabase verification if configured (supabase.auth.getUser)
-      if (!isAuthorized) {
-        const authHeader = request.headers.get('authorization');
-        if (authHeader && authHeader.startsWith('Bearer ')) {
-          const token = authHeader.substring(7).trim();
-          if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-            try {
-              const dynamicImport = new Function('specifier', 'return import(specifier)');
-              const { createClient } = await dynamicImport('@supabase/supabase-js');
-              const supabase = createClient(
-                process.env.NEXT_PUBLIC_SUPABASE_URL,
-                process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-                { auth: { persistSession: false } }
-              );
-              const { data: { user } } = await supabase.auth.getUser(token);
-              if (user && user.id === order.userId) {
-                isAuthorized = true;
-              }
-            } catch {
-              // Ignore failure if Supabase client unconfigured or not installed
-            }
-          }
-        }
-      }
-    }
-
-    // 3. Guest Order (order.userId === null)
-    // Supports x-guest-order-token (preferred), x-order-access-token, cookie, and query parameter fallback
-    if (!isAuthorized && !order.userId) {
-      const headerToken =
-        request.headers.get('x-guest-order-token') ||
-        request.headers.get('x-order-access-token');
-      const cookieToken = request.cookies.get(`nava_order_${cleanOrderNumber}`)?.value;
-      const url = new URL(request.url);
-      const queryToken = url.searchParams.get('token');
-
-      const candidateToken = (headerToken || cookieToken || queryToken || '').trim();
-
-      if (candidateToken && candidateToken.length === 64) {
-        const expectedToken = OrderService.generateGuestAccessToken(order.orderNumber, order.createdAt);
-        try {
-          const candidateBuf = Buffer.from(candidateToken, 'hex');
-          const expectedBuf = Buffer.from(expectedToken, 'hex');
-
-          if (
-            candidateBuf.length === 32 &&
-            expectedBuf.length === 32 &&
-            crypto.timingSafeEqual(candidateBuf, expectedBuf)
-          ) {
-            isAuthorized = true;
-          }
-        } catch {
-          isAuthorized = false;
-        }
-      }
-    }
-
-    // Security (DPDP Act 2023 & IDOR Defense):
-    // Return uniform 404 for unauthorized, nonexistent, wrong-user, or malformed requests to prevent order enumeration
-    if (!isAuthorized) {
+    const access = await authorizeOrderApiRequest(request, order);
+    if (!access.authorized) {
       await authRateLimiter.recordFailure(rateKey, 600);
       return NextResponse.json(
         { error: 'Order not found', message: 'Order not found' },

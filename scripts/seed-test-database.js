@@ -9,8 +9,15 @@
  * NEVER prints credentials or passwords.
  */
 
+const crypto = require('node:crypto');
 const { PrismaClient } = require('../packages/db/node_modules/@prisma/client');
 const { loadEnvTest, verifyTestDatabaseSafeguards } = require('./test-db-guard');
+
+function hashPasswordScrypt(password) {
+  const salt = crypto.randomBytes(16);
+  const derivedKey = crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 });
+  return `scrypt:${salt.toString('hex')}:${derivedKey.toString('hex')}`;
+}
 
 const SAMPLE_CATEGORIES = [
   {
@@ -227,6 +234,10 @@ async function seedDatabase() {
           { slug: { startsWith: 'conc-cat-' } },
           { name: { startsWith: 'Integration Test' } },
           { slug: { startsWith: 'integration-test' } },
+          { slug: { startsWith: 'test-cat-' } },
+          { name: { startsWith: 'Inv Cat ' } },
+          { name: { startsWith: 'Variants Cat ' } },
+          { name: { startsWith: 'Test Category ' } },
         ],
       },
     });
@@ -235,9 +246,11 @@ async function seedDatabase() {
     const concProds = await prisma.product.findMany({
       where: {
         OR: [
-          { categoryId: { in: concCatIds } },
+          ...(concCatIds.length > 0 ? [{ categoryId: { in: concCatIds } }] : []),
           { slug: { startsWith: 'royal-bangle-mwl' } },
           { slug: { startsWith: 'integration-test' } },
+          { name: { startsWith: 'Inv Product ' } },
+          { name: { startsWith: 'Variant Choker ' } },
         ],
       },
     });
@@ -250,6 +263,12 @@ async function seedDatabase() {
       const concVariantIds = concVariants.map((v) => v.id);
 
       if (concVariantIds.length > 0) {
+        await prisma.cartItem.deleteMany({
+          where: { variantId: { in: concVariantIds } },
+        });
+        await prisma.inventoryReservationItem.deleteMany({
+          where: { variantId: { in: concVariantIds } },
+        });
         await prisma.inventoryItem.deleteMany({
           where: { variantId: { in: concVariantIds } },
         });
@@ -272,15 +291,6 @@ async function seedDatabase() {
         where: { id: { in: concCatIds } },
       });
     }
-
-    await prisma.category.deleteMany({
-      where: {
-        OR: [
-          { name: { startsWith: 'Integration Test' } },
-          { slug: { startsWith: 'integration-test' } },
-        ],
-      },
-    });
 
     // 1. Seed Categories
     console.log('\n[1/6] Seeding Categories...');
@@ -409,55 +419,83 @@ async function seedDatabase() {
     }
     console.log(`[PASS] Seeded ${SAMPLE_PRODUCTS.length} products with variants and inventory items.`);
 
-    // 4. Seed Default Admin User
-    console.log('\n[4/6] Seeding Admin User...');
+    // 4. Seed Default Admin & Customer Test Users (with scrypt hashes; no passwordless bypasses)
+    console.log('\n[4/6] Seeding Admin & Test Customer Users...');
+    const adminPasswordHash = hashPasswordScrypt('Admin@Nava2026!');
     const adminUser = await prisma.user.upsert({
       where: { email: 'owner@nava-creations.internal' },
-      update: { role: 'STORE_MANAGER', isActive: true },
+      update: { role: 'STORE_MANAGER', isActive: true, passwordHash: adminPasswordHash },
       create: {
         email: 'owner@nava-creations.internal',
         phone: '+919886000000',
         name: 'Studio Owner & Manager',
         role: 'STORE_MANAGER',
         isActive: true,
+        passwordHash: adminPasswordHash,
       },
     });
-    console.log(`[PASS] Admin user verified (ID: ${adminUser.id}).`);
+    await prisma.user.upsert({
+      where: { email: 'admin@nava-creations.internal' },
+      update: { role: 'SUPER_ADMIN', isActive: true, passwordHash: adminPasswordHash },
+      create: {
+        email: 'admin@nava-creations.internal',
+        phone: '+919886000001',
+        name: 'NAVA Studio Super Admin',
+        role: 'SUPER_ADMIN',
+        isActive: true,
+        passwordHash: adminPasswordHash,
+      },
+    });
+    const customerPasswordHash = hashPasswordScrypt('Password123!');
+    await prisma.user.upsert({
+      where: { email: 'customer@nava-creations.in' },
+      update: { role: 'CUSTOMER', isActive: true, passwordHash: customerPasswordHash },
+      create: {
+        email: 'customer@nava-creations.in',
+        phone: '+919886011223',
+        name: 'Priya Sharma',
+        role: 'CUSTOMER',
+        isActive: true,
+        passwordHash: customerPasswordHash,
+      },
+    });
+    console.log(`[PASS] Admin & Customer test users verified (Admin ID: ${adminUser.id}).`);
 
-    // 5. Seed Sample Order (NAV-2026-8821)
-    console.log('\n[5/6] Seeding Sample Order NAV-2026-8821 for fulfillment testing...');
-    // Clean up transient test orders from prior test runs (preserving canonical NAV-2026-8821)
+    // 5. Seed Sample Order (random public orderNumber + legacy NAV-2026-8821)
+    console.log('\n[5/6] Seeding Sample Order NAV-8821K9M4P7X2 for fulfillment testing...');
     await prisma.returnItem.deleteMany({
-      where: { returnRequest: { order: { orderNumber: { not: 'NAV-2026-8821' } } } },
+      where: { returnRequest: { order: { orderNumber: { not: 'NAV-8821K9M4P7X2' } } } },
     });
     await prisma.returnRequest.deleteMany({
-      where: { order: { orderNumber: { not: 'NAV-2026-8821' } } },
+      where: { order: { orderNumber: { not: 'NAV-8821K9M4P7X2' } } },
     });
     await prisma.refund.deleteMany({
-      where: { order: { orderNumber: { not: 'NAV-2026-8821' } } },
+      where: { order: { orderNumber: { not: 'NAV-8821K9M4P7X2' } } },
     });
     await prisma.paymentAttempt.deleteMany({
-      where: { payment: { order: { orderNumber: { not: 'NAV-2026-8821' } } } },
+      where: { payment: { order: { orderNumber: { not: 'NAV-8821K9M4P7X2' } } } },
     });
     await prisma.payment.deleteMany({
-      where: { order: { orderNumber: { not: 'NAV-2026-8821' } } },
+      where: { order: { orderNumber: { not: 'NAV-8821K9M4P7X2' } } },
     });
     await prisma.orderItem.deleteMany({
-      where: { order: { orderNumber: { not: 'NAV-2026-8821' } } },
+      where: { order: { orderNumber: { not: 'NAV-8821K9M4P7X2' } } },
     });
     await prisma.inventoryReservationItem.deleteMany({
-      where: { reservation: { order: { orderNumber: { not: 'NAV-2026-8821' } } } },
+      where: { reservation: { order: { orderNumber: { not: 'NAV-8821K9M4P7X2' } } } },
     });
     await prisma.inventoryReservation.deleteMany({
-      where: { order: { orderNumber: { not: 'NAV-2026-8821' } } },
+      where: { order: { orderNumber: { not: 'NAV-8821K9M4P7X2' } } },
     });
     await prisma.order.deleteMany({
-      where: { orderNumber: { not: 'NAV-2026-8821' } },
+      where: { orderNumber: { not: 'NAV-8821K9M4P7X2' } },
     });
     const sampleOrder = await prisma.order.upsert({
-      where: { orderNumber: 'NAV-2026-8821' },
+      where: { legacyOrderNumber: 'NAV-2026-8821' },
       update: {
+        orderNumber: 'NAV-8821K9M4P7X2',
         status: 'PROCESSING',
+        paymentState: 'paid',
         shippingAddress: {
           name: 'Ananya Rao',
           phone: '+919886011223',
@@ -478,8 +516,10 @@ async function seedDatabase() {
         },
       },
       create: {
-        orderNumber: 'NAV-2026-8821',
+        orderNumber: 'NAV-8821K9M4P7X2',
+        legacyOrderNumber: 'NAV-2026-8821',
         status: 'PROCESSING',
+        paymentState: 'paid',
         paymentMethod: 'UPI_MERCHANT_QR',
         subtotalPaise: 349900,
         totalPaise: 349900,

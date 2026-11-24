@@ -4,7 +4,7 @@ import { formatWhatsAppNumber, formatPaiseToRupees } from './format-utils';
 
 export type NotificationChannel = 'SMS' | 'WHATSAPP' | 'EMAIL';
 export type NotificationEventType = 'ORDER_CONFIRMED' | 'SHIPMENT_DISPATCHED' | 'ORDER_CANCELLED';
-export type NotificationStatus = 'DELIVERED' | 'SIMULATED_DELIVERED' | 'FAILED';
+export type NotificationStatus = 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED';
 
 export interface OrderNotificationRecord {
   id: string;
@@ -15,6 +15,7 @@ export interface OrderNotificationRecord {
   messagePreview: string;
   whatsappShareUrl?: string;
   sentAt: string;
+  deliveryReceiptAt?: string;
 }
 
 export interface NotificationOrderPayload {
@@ -148,7 +149,7 @@ export class NotificationService {
     // 1. SMS Dispatcher
     if (recipientPhone && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'ORDER_CONFIRMED', 'SMS'))) {
       const smsMessage = `NAVA Creations: Order ${order.orderNumber} of Rs.${amountRupees} is CONFIRMED! Track live: ${trackingUrl} (Bangle Tip: Store in keepsake box away from moisture)`;
-      let smsStatus: NotificationStatus = 'SIMULATED_DELIVERED';
+      let smsStatus: NotificationStatus = 'QUEUED';
 
       if (process.env.FAST2SMS_API_KEY) {
         try {
@@ -166,9 +167,9 @@ export class NotificationService {
               numbers: recipientPhone.replace(/\D/g, '').slice(-10),
             }),
           });
-          if (res.ok) smsStatus = 'DELIVERED';
+          smsStatus = res.ok ? 'SENT' : 'FAILED';
         } catch {
-          smsStatus = 'SIMULATED_DELIVERED';
+          smsStatus = 'FAILED';
         }
       }
 
@@ -187,7 +188,7 @@ export class NotificationService {
     if (recipientPhone && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'ORDER_CONFIRMED', 'WHATSAPP'))) {
       const waText = `*NAVA CREATIONS — Order Confirmed* ✨\n\nDear ${customerName},\nThank you for choosing NAVA Creations. Your royal artisanal order *${order.orderNumber}* for *${amountStr}* has been successfully verified and confirmed!\n\n📦 *Live Tracking:* ${trackingUrl}\n\nOur Bengaluru master karigars are now preparing your handcrafted bangle ensemble.\n\n✨ *Atelier Bangle Care Tip:* Keep Kundan, Lac & Silk Thread bangles strictly away from direct perfumes, water, and heat. Store flat in your velvet keepsake box to preserve gemstone luster for generations.`;
       const waShareUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(waText)}`;
-      let waStatus: NotificationStatus = 'SIMULATED_DELIVERED';
+      let waStatus: NotificationStatus = 'QUEUED';
 
       if (process.env.WHATSAPP_CLOUD_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
         try {
@@ -204,9 +205,9 @@ export class NotificationService {
               text: { body: waText },
             }),
           });
-          if (res.ok) waStatus = 'DELIVERED';
+          waStatus = res.ok ? 'SENT' : 'FAILED';
         } catch {
-          waStatus = 'SIMULATED_DELIVERED';
+          waStatus = 'FAILED';
         }
       }
 
@@ -280,7 +281,7 @@ export class NotificationService {
         </html>
       `;
 
-      let emailStatus: NotificationStatus = 'SIMULATED_DELIVERED';
+      let emailStatus: NotificationStatus = 'QUEUED';
 
       if (process.env.RESEND_API_KEY) {
         try {
@@ -297,9 +298,9 @@ export class NotificationService {
               html: emailHtml,
             }),
           });
-          if (res.ok) emailStatus = 'DELIVERED';
+          emailStatus = res.ok ? 'SENT' : 'FAILED';
         } catch {
-          emailStatus = 'SIMULATED_DELIVERED';
+          emailStatus = 'FAILED';
         }
       } else if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
         try {
@@ -318,9 +319,9 @@ export class NotificationService {
             subject: emailSubject,
             html: emailHtml,
           });
-          emailStatus = 'DELIVERED';
+          emailStatus = 'SENT';
         } catch {
-          emailStatus = 'SIMULATED_DELIVERED';
+          emailStatus = 'FAILED';
         }
       }
 
@@ -364,7 +365,7 @@ export class NotificationService {
         channel: 'SMS',
         eventType: 'SHIPMENT_DISPATCHED',
         recipient: recipientPhone,
-        status: 'SIMULATED_DELIVERED',
+        status: 'QUEUED',
         messagePreview: smsMessage,
         sentAt: new Date().toISOString(),
       });
@@ -380,7 +381,7 @@ export class NotificationService {
         channel: 'WHATSAPP',
         eventType: 'SHIPMENT_DISPATCHED',
         recipient: recipientPhone,
-        status: 'SIMULATED_DELIVERED',
+        status: 'QUEUED',
         messagePreview: waText.slice(0, 140) + '...',
         whatsappShareUrl: waShareUrl,
         sentAt: new Date().toISOString(),
@@ -394,7 +395,7 @@ export class NotificationService {
         channel: 'EMAIL',
         eventType: 'SHIPMENT_DISPATCHED',
         recipient: recipientEmail,
-        status: 'SIMULATED_DELIVERED',
+        status: 'QUEUED',
         messagePreview: `Dispatched via ${courierName} (AWB: ${awb}) sent to ${recipientEmail}`,
         sentAt: new Date().toISOString(),
       });
@@ -430,7 +431,7 @@ export class NotificationService {
         channel: 'SMS',
         eventType: 'ORDER_CANCELLED',
         recipient: recipientPhone,
-        status: 'SIMULATED_DELIVERED',
+        status: 'QUEUED',
         messagePreview: smsMessage,
         sentAt: new Date().toISOString(),
       });
@@ -446,7 +447,7 @@ export class NotificationService {
         channel: 'WHATSAPP',
         eventType: 'ORDER_CANCELLED',
         recipient: `+${cleanPhone}`,
-        status: 'SIMULATED_DELIVERED',
+        status: 'QUEUED',
         messagePreview: waText,
         whatsappShareUrl: waShareUrl,
         sentAt: new Date().toISOString(),
@@ -460,7 +461,7 @@ export class NotificationService {
         channel: 'EMAIL',
         eventType: 'ORDER_CANCELLED',
         recipient: recipientEmail,
-        status: 'SIMULATED_DELIVERED',
+        status: 'QUEUED',
         messagePreview: `Order ${order.orderNumber} cancellation confirmed for ${recipientEmail}`,
         sentAt: new Date().toISOString(),
       });
@@ -490,15 +491,24 @@ export class NotificationService {
           const val = log.newValues as unknown as OrderNotificationRecord;
           const key = `${val.eventType}_${val.channel}`;
           if (!uniqueChannels.has(key)) {
+            const normalizedStatus: NotificationStatus =
+              val.status === 'DELIVERED' && val.deliveryReceiptAt
+                ? 'DELIVERED'
+                : val.status === 'SENT'
+                ? 'SENT'
+                : val.status === 'FAILED'
+                ? 'FAILED'
+                : 'QUEUED';
             uniqueChannels.set(key, {
               id: log.id,
               channel: val.channel,
               eventType: val.eventType,
               recipient: val.recipient || 'Customer',
-              status: val.status || 'SIMULATED_DELIVERED',
+              status: normalizedStatus,
               messagePreview: val.messagePreview || '',
               whatsappShareUrl: val.whatsappShareUrl,
               sentAt: val.sentAt || log.createdAt.toISOString(),
+              deliveryReceiptAt: val.deliveryReceiptAt,
             });
           }
         }

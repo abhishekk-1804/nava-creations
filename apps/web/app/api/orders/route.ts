@@ -5,6 +5,7 @@ import { resolveClientIp } from '@/lib/proxy-trust';
 import { ValidationError, NotFoundError } from '@nava/shared';
 import { assertProductionSecrets } from '@/lib/env-validator';
 import { verifyCustomerSession } from '@/lib/customer-auth';
+import { attachScopedOrderViewCookies } from '@/lib/order-access';
 
 const orderRateLimiter = new MemoryRateLimiter();
 
@@ -48,11 +49,9 @@ export async function POST(request: NextRequest) {
       walletDeductionPaise: typeof body.walletDeductionPaise === 'number' ? body.walletDeductionPaise : undefined,
     });
 
-    const guestAccessToken = order.guestAccessToken || OrderService.generateGuestAccessToken(order.orderNumber, order.createdAt);
-
     // SECURITY (DPDP Act 2023 & Token Leakage Defense):
-    // Never disclose the raw guest access token in response payload.
-    // Instead, issue an order-scoped HttpOnly, SameSite=Lax cookie.
+    // Never disclose raw authorization tokens in response payload.
+    // Issue short-TTL (1 hour) HttpOnly, Secure, SameSite=Lax cookies strictly scoped to this order.
     const { guestAccessToken: _token, ...sanitizedOrder } = order;
 
     const response = NextResponse.json(
@@ -64,15 +63,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
 
-    response.cookies.set({
-      name: `nava_order_${order.orderNumber}`,
-      value: guestAccessToken,
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: `/api/orders/${order.orderNumber}`,
-      maxAge: 30 * 24 * 60 * 60, // 30 days
-    });
+    attachScopedOrderViewCookies(response, order.orderNumber, 3600);
 
     return response;
   } catch (err: unknown) {

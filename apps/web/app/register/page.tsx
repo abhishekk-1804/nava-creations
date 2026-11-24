@@ -4,26 +4,11 @@ import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { UserIcon, ArrowRightIcon, AlertCircleIcon, CheckIcon, ShieldCheckIcon } from '@/components/icons';
+import { sanitizeRedirectPath } from '@/lib/redirect-utils';
 
 function RegisterForm() {
   const searchParams = useSearchParams();
-  const rawRedirect = searchParams.get('redirect');
-  let redirectUrl = '/account';
-  if (rawRedirect) {
-    try {
-      const decoded = decodeURIComponent(rawRedirect);
-      if (
-        decoded.startsWith('/') &&
-        !decoded.startsWith('//') &&
-        !decoded.startsWith('/login') &&
-        !decoded.startsWith('/register')
-      ) {
-        redirectUrl = decoded;
-      }
-    } catch {
-      redirectUrl = '/account';
-    }
-  }
+  const redirectUrl = sanitizeRedirectPath(searchParams.get('redirect'), '/account');
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -56,6 +41,7 @@ function RegisterForm() {
           name: name.trim(),
           email: email.trim(),
           phone: phone.trim() || undefined,
+          redirect: redirectUrl,
         }),
       });
 
@@ -64,9 +50,10 @@ function RegisterForm() {
         throw new Error(data.error || data.message || 'Registration failed');
       }
 
+      const safeTarget = sanitizeRedirectPath(data.redirectTo || redirectUrl, '/account');
       setSuccess(true);
       setTimeout(() => {
-        window.location.href = redirectUrl;
+        window.location.href = safeTarget;
       }, 300);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed');

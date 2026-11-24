@@ -95,10 +95,8 @@ export async function middleware(request: NextRequest) {
   // 2. Customer Login Route Handling:
   // If an authenticated customer visits /login, automatically redirect them to /account (or original redirect target)
   if (pathname === '/login' && hasCustomerSession) {
-    const redirectParam = request.nextUrl.searchParams.get('redirect');
-    const destination = redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//')
-      ? redirectParam
-      : '/account';
+    const { sanitizeRedirectPath } = await import('@/lib/redirect-utils');
+    const destination = sanitizeRedirectPath(request.nextUrl.searchParams.get('redirect'), '/account');
     return NextResponse.redirect(new URL(destination, request.url));
   }
 

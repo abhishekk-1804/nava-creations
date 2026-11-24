@@ -225,8 +225,8 @@ test.describe('Work Packages E2E: Promotions, Studio Settings, Taxonomy & Fulfil
 
     // Verify packing slip elements
     await expect(page.locator('text=NAVA CREATIONS')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('text=ATELIER PACKING SLIP')).toBeVisible();
-    await expect(page.getByText('Order #NAV-2026-8821', { exact: true })).toBeVisible();
+    await expect(page.getByText('ATELIER PACKING SLIP', { exact: true })).toBeVisible();
+    await expect(page.getByText('Order #NAV-8821K9M4P7X2', { exact: true })).toBeVisible();
     await expect(page.locator('text=Ananya Rao')).toBeVisible();
     await expect(page.locator('text=Atelier Quality Inspection')).toBeVisible();
     await expect(page.locator('text=HSN Code: 7117')).toBeVisible();

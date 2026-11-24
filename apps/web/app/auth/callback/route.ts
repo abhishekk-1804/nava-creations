@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { syncSupabaseUserToDatabase } from '@/lib/customer-auth';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
+import { sanitizeRedirectPath } from '@/lib/redirect-utils';
 
 /**
  * Supabase OAuth & OTP PKCE Authentication Callback Handler
@@ -13,13 +14,7 @@ import { isSupabaseConfigured } from '@/lib/supabase/client';
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
-  const rawNext = searchParams.get('next') ?? '/account';
-
-  // Prevent open redirect vulnerabilities: ensure next is a relative path
-  let next = '/account';
-  if (rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/\\')) {
-    next = rawNext;
-  }
+  const next = sanitizeRedirectPath(searchParams.get('next'), '/account');
 
   if (code && isSupabaseConfigured()) {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;

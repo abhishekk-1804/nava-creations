@@ -9,6 +9,7 @@ import {
 } from '@/lib/customer-auth';
 import { authRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
+import { sanitizeRedirectPath } from '@/lib/redirect-utils';
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,7 +23,8 @@ export async function POST(request: NextRequest) {
     const phone = !isEmail ? rawIdentifier : (body.phone || '').trim();
     const action = body.action; // 'send_otp' | undefined
     const otp = (body.otp || body.code || '').trim();
-    const password = body.password || '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const redirectTo = sanitizeRedirectPath(body.redirect || body.next, '/account');
 
     // Rate limiting: 15 attempts per 15 mins per IP
     const rateCheck = await authRateLimiter.checkDistributed(`login:${clientIp}`, 15, 900);
@@ -37,28 +39,33 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Email address or mobile number is required' }, { status: 400 });
     }
 
-    // 1. Dispatch Email OTP request
+    // 1. Dispatch Email OTP request (uniform anti-enumeration response, zero raw OTP leak)
     if (action === 'send_otp' || (!otp && !password)) {
-      const otpRes = await sendEmailOtp(email);
+      const otpRes = await sendEmailOtp(email, { ipAddress: clientIp });
       return NextResponse.json({
         success: true,
         message: otpRes.message,
-        isTestMode: otpRes.isTestMode,
-        testOtp: otpRes.testOtp,
       });
     }
 
     // 2. Verify Email OTP passcode (Passwordless flow)
     if (otp) {
       const userAgent = request.headers.get('user-agent');
-      const verifyRes = await verifyEmailOtp(email, otp, {
-        userAgent,
-        ipAddress: clientIp,
-      });
+      let verifyRes;
+      try {
+        verifyRes = await verifyEmailOtp(email, otp, {
+          userAgent,
+          ipAddress: clientIp,
+        });
+      } catch (err) {
+        await authRateLimiter.recordFailure(`login:${clientIp}`, 900);
+        throw err;
+      }
 
       const response = NextResponse.json({
         success: true,
         message: 'Authenticated successfully via Email OTP',
+        redirectTo,
         user: verifyRes.user,
       });
 
@@ -84,23 +91,21 @@ export async function POST(request: NextRequest) {
       return response;
     }
 
-    // 3. Email / Phone + Password Authentication
+    // 3. Email / Phone + Password Authentication (strict verification, zero bypass)
     if (password) {
       const user = email
         ? await prisma.user.findFirst({ where: { email } })
         : await prisma.user.findFirst({ where: { phone } });
-      if (!user) {
+      if (!user || !user.passwordHash) {
         await authRateLimiter.recordFailure(`login:${clientIp}`, 900);
-        return NextResponse.json({ error: 'Account not found' }, { status: 401 });
+        return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
       }
 
-      if (user.passwordHash) {
-        const { verifyPassword } = await import('@/lib/customer-auth');
-        const isValid = await verifyPassword(password, user.passwordHash);
-        if (!isValid && process.env.NODE_ENV === 'production' && !process.env.APP_ENV?.includes('test')) {
-          await authRateLimiter.recordFailure(`login:${clientIp}`, 900);
-          return NextResponse.json({ error: 'Invalid password' }, { status: 401 });
-        }
+      const { verifyPassword } = await import('@/lib/customer-auth');
+      const isValid = await verifyPassword(password, user.passwordHash);
+      if (!isValid) {
+        await authRateLimiter.recordFailure(`login:${clientIp}`, 900);
+        return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
       }
 
       const userAgent = request.headers.get('user-agent');
@@ -120,6 +125,7 @@ export async function POST(request: NextRequest) {
       const response = NextResponse.json({
         success: true,
         message: 'Logged in successfully',
+        redirectTo,
         user: {
           id: user.id,
           name: user.name,

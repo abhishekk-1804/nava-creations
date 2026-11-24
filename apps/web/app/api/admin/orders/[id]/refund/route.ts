@@ -15,7 +15,7 @@ export async function GET(
 
   try {
     const { id } = await params;
-    const order = await OrderService.getOrder(id);
+    const order = await OrderService.getAdminOrder(id);
     if (!order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
@@ -39,7 +39,7 @@ export async function POST(
 
   try {
     const { id } = await params;
-    const order = await OrderService.getOrder(id);
+    const order = await OrderService.getAdminOrder(id);
     if (!order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }

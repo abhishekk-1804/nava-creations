@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import crypto from 'node:crypto';
 import { prisma } from '@nava/db';
 import { OrderService } from '@/lib/order-service';
+import { authorizeOrderApiRequest } from '@/lib/order-access';
 import { verifyAdminSession } from '@/lib/auth';
 import { verifyCustomerSession } from '@/lib/customer-auth';
 import { isDatabaseAvailable } from '@/lib/catalog-service';
@@ -33,23 +33,12 @@ export async function POST(
     }
 
     // 2. Authorization & IDOR Check
-    let isAuthorized = false;
-
-    // A. Admin check
     const adminSession = await verifyAdminSession(request);
-    if (adminSession) {
-      isAuthorized = true;
-    }
-
-    // B. Customer session check
     const customerSession = await verifyCustomerSession(request);
-    if (!isAuthorized && customerSession) {
-      if (order.userId && customerSession.userId === order.userId) {
-        isAuthorized = true;
-      }
-    }
+    const access = await authorizeOrderApiRequest(request, order);
+    let isAuthorized = access.authorized || Boolean(adminSession) || Boolean(customerSession && order.userId && customerSession.userId === order.userId);
 
-    // C. Phone / Email verification from body
+    // Secondary: Phone + Email verification from body
     if (!isAuthorized) {
       const orderPhone = order.shippingAddress?.phone || order.billingAddress?.phone || '';
       const orderEmail = (order.shippingAddress?.email || order.billingAddress?.email || '').toLowerCase();
@@ -58,25 +47,6 @@ export async function POST(
         isAuthorized = true;
       } else if (providedEmail && orderEmail && providedEmail === orderEmail) {
         isAuthorized = true;
-      }
-    }
-
-    // D. Guest order token verification
-    if (!isAuthorized) {
-      const headerToken =
-        request.headers.get('x-guest-order-token') ||
-        request.headers.get('x-order-access-token') ||
-        request.cookies.get('nava_guest_order_token')?.value ||
-        request.nextUrl.searchParams.get('token');
-
-      if (headerToken) {
-        const expectedToken = OrderService.generateGuestAccessToken(order.orderNumber, order.createdAt);
-        if (
-          headerToken.length === expectedToken.length &&
-          crypto.timingSafeEqual(Buffer.from(headerToken), Buffer.from(expectedToken))
-        ) {
-          isAuthorized = true;
-        }
       }
     }
 

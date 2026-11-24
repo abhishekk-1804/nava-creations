@@ -106,3 +106,22 @@ export function assertProductionSecrets(): void {
     }
   }
 }
+
+let devEphemeralSecret: string | null = null;
+
+/**
+ * Resolves a strong HMAC signing secret from environment variables, failing closed in production.
+ */
+export function getRuntimeSigningSecret(purpose: string): string {
+  const configured = (process.env.SESSION_SIGNING_SECRET || process.env.ADMIN_AUTH_SECRET || '').trim();
+  if (configured.length >= 32 && !WEAK_SECRETS.has(configured.toLowerCase())) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(`A 32+ char signing secret is required in production for ${purpose}.`);
+  }
+  if (!devEphemeralSecret) {
+    devEphemeralSecret = `dev-ephemeral-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+  }
+  return devEphemeralSecret;
+}
