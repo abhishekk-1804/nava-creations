@@ -66,7 +66,7 @@ test.describe('NAVA CREATIONS — Navigation Routes, Demo Catalog & End-to-End U
 
   test('4. Catalogue (/shop) populates with Demo Products & Indian Bangle Sizes (2.2, 2.4, 2.6, 2.8)', async ({ page }) => {
     await page.goto('http://localhost:3000/shop');
-    await expect(page.locator('h1').first()).toContainText('Handcrafted Accessories');
+    await expect(page.locator('h1').first()).toContainText('Handcrafted Bengaluru Bangles');
 
     // Check that seeded demo products are present
     const rubyChuda = page.locator('text=Ruby Jadau Bridal Chuda').first();
@@ -123,7 +123,8 @@ test.describe('NAVA CREATIONS — Navigation Routes, Demo Catalog & End-to-End U
     await page.fill('input[name="postalCode"]', '560001');
 
     // 3. Confirm and place order
-    await page.click('button:has-text("Confirm & Place Order")');
+    const submitBtn = page.locator('[data-testid="checkout-submit-btn"], button:has-text("Confirm & Place Order")');
+    await submitBtn.click();
 
     // 4. Verify landing on order confirmation page (/orders/NAV-...)
     await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
@@ -134,7 +135,11 @@ test.describe('NAVA CREATIONS — Navigation Routes, Demo Catalog & End-to-End U
     expect(orderNumber).toMatch(/^NAV-/);
 
     // 5. Submit 12-Digit UTR
+    const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
     const utrInput = page.locator('input[placeholder*="12 digits"]');
+    if ((await toggleUtr.isVisible()) && !(await utrInput.isVisible())) {
+      await toggleUtr.click();
+    }
     await expect(utrInput).toBeVisible({ timeout: 10000 });
 
     const testUtr = `4312${Date.now().toString().slice(-8)}`;
@@ -143,7 +148,7 @@ test.describe('NAVA CREATIONS — Navigation Routes, Demo Catalog & End-to-End U
 
     // Confirm UTR recorded
     await expect(page.locator('text=UTR Reference Recorded')).toBeVisible({ timeout: 10000 });
-    await expect(page.locator(`text=${testUtr}`)).toBeVisible();
+    await expect(page.locator(`text=${testUtr}`).first()).toBeVisible();
 
     // 6. Verify that /checkout/success?orderNumber=... displays Order ID
     await page.goto(`http://localhost:3000/checkout/success?orderNumber=${orderNumber}`);

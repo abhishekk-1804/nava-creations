@@ -58,6 +58,7 @@ export async function PATCH(
     } else {
       updated = await OrderService.updateOrderStatus(id, targetStatus, {
         courierAwb: body.courierAwb,
+        courierName: body.courierName,
         rtoAwb: body.rtoAwb,
         updatedBy: session.userId,
         reason: body.reason,
@@ -80,3 +81,5 @@ export async function PATCH(
     return NextResponse.json({ error: 'Failed to update order', message }, { status: 400 });
   }
 }
+
+export const PUT = PATCH;

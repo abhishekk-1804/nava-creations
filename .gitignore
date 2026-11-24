@@ -180,3 +180,5 @@ vite.config.ts.timestamp-*
 .turbo
 
 **/.prisma/
+
+.agent/

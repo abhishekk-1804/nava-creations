@@ -15,6 +15,7 @@ export function BangleSizeGuide() {
     <>
       <button
         type="button"
+        data-testid="wrist-size-guide-btn"
         onClick={() => setIsOpen(true)}
         className="text-xs text-brand-darkGold hover:text-brand-maroon underline font-semibold transition-colors"
       >

@@ -31,7 +31,7 @@ test.describe('Gate 2 Remediation Sprint 1: E2E Verification & Audit Remediation
   test('SPRINT1.01: Terms of Service page (/policies/terms) returns HTTP 200 with honest seller status', async ({ page }) => {
     const response = await page.goto('/policies/terms');
     expect(response?.status()).toBe(200);
-    await expect(page.locator('h1')).toContainText('Terms & Conditions');
+    await expect(page.locator('h1').first()).toContainText('Terms & Conditions');
     await expect(page.locator('body')).toContainText('NAVA CREATIONS');
     await expect(page.locator('body')).toContainText('Seller Identity & Operating Status');
     await expect(page.locator('body')).toContainText('Bengaluru, Karnataka');
@@ -45,7 +45,7 @@ test.describe('Gate 2 Remediation Sprint 1: E2E Verification & Audit Remediation
   test('SPRINT1.02: Privacy Policy page (/policies/privacy) returns HTTP 200 with factual data flows', async ({ page }) => {
     const response = await page.goto('/policies/privacy');
     expect(response?.status()).toBe(200);
-    await expect(page.locator('h1')).toContainText('Privacy Policy');
+    await expect(page.locator('h1').first()).toContainText('Privacy Policy');
     await expect(page.locator('body')).toContainText('Data Minimization');
     await expect(page.locator('body')).toContainText('Bengaluru');
     // Trust audit: Zero placeholder exposure and zero invented third-party processors
@@ -57,7 +57,7 @@ test.describe('Gate 2 Remediation Sprint 1: E2E Verification & Audit Remediation
   test('SPRINT1.03: Shipping & Delivery Policy page (/policies/shipping) returns HTTP 200 without unverified promises', async ({ page }) => {
     const response = await page.goto('/policies/shipping');
     expect(response?.status()).toBe(200);
-    await expect(page.locator('h1')).toContainText('Shipping & Delivery Policy');
+    await expect(page.locator('h1').first()).toContainText('Shipping & Delivery Policy');
     await expect(page.locator('body')).toContainText('Bengaluru');
     await expect(page.locator('body')).toContainText('Protective Packaging Standard');
     // Trust audit: Zero unsupported delivery promises and zero invented PIN code counts
@@ -70,7 +70,7 @@ test.describe('Gate 2 Remediation Sprint 1: E2E Verification & Audit Remediation
   test('SPRINT1.04: Returns, Replacements & Refund Policy page (/policies/returns) returns HTTP 200 with fair remedies', async ({ page }) => {
     const response = await page.goto('/policies/returns');
     expect(response?.status()).toBe(200);
-    await expect(page.locator('h1')).toContainText('Returns, Replacements & Refunds');
+    await expect(page.locator('h1').first()).toContainText('Returns, Replacements & Refunds');
     await expect(page.locator('body')).toContainText('Damaged, Defective or Transit-Broken Items');
     await expect(page.locator('body')).toContainText('Refund Initiated');
     // Trust audit: No absolute 24-hr video barrier, no blanket custom exclusion, zero placeholders
@@ -83,7 +83,7 @@ test.describe('Gate 2 Remediation Sprint 1: E2E Verification & Audit Remediation
   test('SPRINT1.05: About workshop page (/about) returns HTTP 200 with modest, factual disclosures', async ({ page }) => {
     const response = await page.goto('/about');
     expect(response?.status()).toBe(200);
-    await expect(page.locator('h1')).toContainText('About NAVA CREATIONS');
+    await expect(page.locator('h1').first()).toContainText('About NAVA CREATIONS');
     await expect(page.locator('body')).toContainText('Bengaluru, Karnataka');
     await expect(page.locator('body')).toContainText('do not operate a walk-in retail store');
     // Trust audit: No unapproved street address exposed

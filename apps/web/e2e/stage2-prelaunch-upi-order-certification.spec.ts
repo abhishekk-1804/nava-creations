@@ -112,7 +112,8 @@ test.describe('STAGE 2 — PRE-LAUNCH CERTIFICATION: End-to-End UPI Checkout & O
     await page.fill('input[name="postalCode"]', '560038');
 
     // 4. Place order and verify generation of Order Number
-    await page.click('button:has-text("Confirm & Place Order")');
+    const submitBtn = page.locator('[data-testid="checkout-submit-btn"], button:has-text("Confirm & Place Order")');
+    await submitBtn.click();
 
     // Land on order tracking page
     await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
@@ -123,7 +124,11 @@ test.describe('STAGE 2 — PRE-LAUNCH CERTIFICATION: End-to-End UPI Checkout & O
     expect(orderNumber).toMatch(/^NAV-/);
 
     // Submit valid 12-digit UTR reference
+    const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
     const utrInput = page.locator('input[placeholder*="12 digits"]');
+    if ((await toggleUtr.isVisible()) && !(await utrInput.isVisible())) {
+      await toggleUtr.click();
+    }
     await expect(utrInput).toBeVisible({ timeout: 10000 });
 
     const validUtr = `4987${Date.now().toString().slice(-8)}`;
@@ -183,7 +188,7 @@ test.describe('STAGE 2 — PRE-LAUNCH CERTIFICATION: End-to-End UPI Checkout & O
 
     // Verify order appears in Customer Account (/account)
     await page.goto('http://localhost:3000/account');
-    await expect(page.locator(`text=${orderNumber}`)).toBeVisible({ timeout: 10000 });
+    await expect(page.locator(`text=${orderNumber}`).first()).toBeVisible({ timeout: 10000 });
     await expect(page.locator('text=View Order & Tracking').first()).toBeVisible({ timeout: 10000 });
 
     // Verify order appears in Admin Orders list (/admin/orders)
@@ -195,6 +200,6 @@ test.describe('STAGE 2 — PRE-LAUNCH CERTIFICATION: End-to-End UPI Checkout & O
 
     await page.goto('http://localhost:3000/admin/orders');
     await expect(page.locator('h1')).toContainText('Orders & Payment Reconciliation');
-    await expect(page.locator(`text=${orderNumber}`)).toBeVisible({ timeout: 10000 });
+    await expect(page.locator(`text=${orderNumber}`).first()).toBeVisible({ timeout: 10000 });
   });
 });

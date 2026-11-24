@@ -23,6 +23,7 @@ async function main() {
   console.log('\n[0/3] Resetting test database fixtures...');
   const { execFileSync } = require('child_process');
   execFileSync('node', [path.resolve(__dirname, 'seed-test-database.js')], { stdio: 'inherit' });
+  execFileSync('node', [path.resolve(__dirname, 'seed-demo-catalog.js')], { stdio: 'inherit' });
 
   const env = loadEnvTest();
   const serverEnv = {
@@ -105,6 +106,11 @@ async function main() {
         ADMIN_AUTH_SECRET: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
         CRON_SECRET: 'c1d2e3f4a5b60718293a4b5c6d7e8f90c1d2e3f4a5b60718293a4b5c6d7e8f90',
         NEXT_PUBLIC_APP_URL: 'http://127.0.0.1:3000',
+        MERCHANT_UPI_VPA: 'bharatpe.9886000000@fbpe',
+        MERCHANT_ONBOARDING_APPROVED: 'true',
+        MERCHANT_DISPLAY_NAME: 'NAVA CREATIONS',
+        COD_ENABLED: 'true',
+        COD_POLICY_APPROVED: 'true',
       },
       stdio: 'inherit',
       shell: true,

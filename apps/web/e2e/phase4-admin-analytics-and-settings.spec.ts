@@ -8,6 +8,7 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
     await page.fill('input[type="password"]', 'Admin@Nava2026!');
     await page.click('button:has-text("Authenticate Studio Session")');
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
+    await page.waitForLoadState('networkidle');
 
     // 2. Verify Executive Metric Cards
     await expect(page.locator('h1').first()).toContainText('Studio Overview');
@@ -79,5 +80,116 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
     // 3. Verify Dynamic UPI ID pill is present and reads VPA from database
     await expect(page.locator('text=UPI ID:').first()).toBeVisible();
     await expect(page.locator('text=@bharatpe').first()).toBeVisible();
+  });
+
+  test('4. NAVA ₹1 Live UPI Verification Bangle adds to bag with ₹0 shipping and ₹1.00 total', async ({ page }) => {
+    // 1. Visit the ₹1 Live UPI Trial SKU product page
+    await page.goto('http://localhost:3000/products/nava-1-rupee-upi-trial-bangle');
+    await expect(page.locator('h1').first()).toContainText('₹1 Live UPI Verification Bangle');
+
+    // 2. Select Size 2.4 and add to bag
+    const sizeBtn = page.locator('button:has-text("2.4")').first();
+    await sizeBtn.click();
+    await page.click('button:has-text("Add to Bag")');
+    await expect(page.locator('text=Piece added to your shopping bag!')).toBeVisible({ timeout: 10000 });
+
+    // 3. Navigate to /checkout
+    await page.goto('http://localhost:3000/checkout');
+    await expect(page.locator('h1:has-text("Complete Your Order")')).toBeVisible({ timeout: 10000 });
+
+    // 4. Verify Delivery Fee is FREE (₹1 Trial SKU)
+    await expect(page.locator('text=FREE (₹1 Trial SKU)')).toBeVisible({ timeout: 10000 });
+
+    // 5. Verify Total Payable is ₹1 exact
+    const totalPayable = page.locator('span.font-serif.text-2xl.font-bold.text-brand-maroon');
+    await expect(totalPayable).toContainText('₹1');
+  });
+
+  test('5. Executive Dashboard renders Period Filters, 3 Pie Charts, CM1/CM2/CM3 Waterfall, Stockout Radar & What-If Simulator', async ({ page }) => {
+    // 1. Authenticate as Studio Admin
+    await page.goto('http://localhost:3000/admin/login');
+    await page.fill('input[placeholder="admin@nava-creations.internal"]', 'admin@nava-creations.internal');
+    await page.fill('input[type="password"]', 'Admin@Nava2026!');
+    await page.click('button:has-text("Authenticate Studio Session")');
+    await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
+    await page.waitForLoadState('networkidle');
+
+    // 2. Verify Period Filter Group & Toggle to 7D
+    const periodGroup = page.locator('main [data-testid="period-filter-group"]');
+    await expect(periodGroup).toBeVisible();
+
+    const pill7d = page.locator('main [data-testid="period-pill-7d"]');
+    await expect(pill7d).toBeVisible();
+    await pill7d.click();
+    await expect(page.locator('text=Gross Revenue (7D)')).toBeVisible();
+
+    // Toggle back to 30D
+    const pill30d = page.locator('main [data-testid="period-pill-30d"]');
+    await pill30d.click();
+    await expect(page.locator('text=Gross Revenue (30D)')).toBeVisible();
+
+    // 3. Verify 3 Pie/Donut Charts Section
+    await expect(page.locator('main [data-testid="executive-pie-charts-section"]')).toBeVisible();
+    await expect(page.locator('main [data-testid="chart-size-distribution"]')).toBeVisible();
+    await expect(page.locator('main [data-testid="chart-payment-split"]')).toBeVisible();
+    await expect(page.locator('main [data-testid="chart-collection-share"]')).toBeVisible();
+
+    // 4. Verify D2C Contribution Margin (CM1/CM2/CM3) Waterfall
+    await expect(page.locator('main [data-testid="unit-economics-waterfall-section"]')).toBeVisible();
+    await expect(page.locator('text=Contribution Margin 1 (CM1)')).toBeVisible();
+    await expect(page.locator('text=Contribution Margin 2 (CM2)')).toBeVisible();
+    await expect(page.locator('text=Contribution Margin 3 (CM3)')).toBeVisible();
+    await expect(page.locator('text=Luxury Velvet Box Packaging')).toBeVisible();
+
+    // 5. Verify Interactive What-If Margin Simulator & Range Sliders
+    const simulator = page.locator('main [data-testid="what-if-margin-simulator"]');
+    await expect(simulator).toBeVisible();
+
+    const sliderDiscount = page.locator('main [data-testid="slider-discount"]');
+    await expect(sliderDiscount).toBeVisible();
+    await sliderDiscount.fill('20');
+    await expect(page.locator('main [data-testid="slider-val-discount"]')).toContainText('20%');
+
+    const sliderRoas = page.locator('main [data-testid="slider-roas"]');
+    await sliderRoas.fill('6.0');
+    await expect(page.locator('main [data-testid="slider-val-roas"]')).toContainText('6.0x');
+
+    const sliderUpi = page.locator('main [data-testid="slider-upi"]');
+    await sliderUpi.fill('90');
+    await expect(page.locator('main [data-testid="slider-val-upi"]')).toContainText('90%');
+
+    // Verify Simulated Real-Time Outputs
+    await expect(page.locator('main [data-testid="sim-projected-revenue"]')).toBeVisible();
+    await expect(page.locator('main [data-testid="sim-projected-ebitda"]')).toBeVisible();
+
+    // 6. Verify Size-Level Stockout Velocity Radar Table & Status Badges
+    const radar = page.locator('main [data-testid="stockout-velocity-radar-section"]');
+    await expect(radar).toBeVisible();
+    await expect(page.locator('text=Days of Cover').first()).toBeVisible();
+    await expect(page.locator('text=Reorder Status').first()).toBeVisible();
+  });
+
+  test('6. Multi-Format Export Buttons exist and render in /admin and /admin/orders', async ({ page }) => {
+    // 1. Authenticate as Studio Admin
+    await page.goto('http://localhost:3000/admin/login');
+    await page.fill('input[placeholder="admin@nava-creations.internal"]', 'admin@nava-creations.internal');
+    await page.fill('input[type="password"]', 'Admin@Nava2026!');
+    await page.click('button:has-text("Authenticate Studio Session")');
+    await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
+    await page.waitForLoadState('networkidle');
+
+    // 2. Verify Export Buttons on /admin
+    await expect(page.locator('main [data-testid="export-excel-btn"]')).toBeVisible();
+    await expect(page.locator('main [data-testid="export-pdf-btn"]')).toBeVisible();
+    await expect(page.locator('main [data-testid="export-word-btn"]')).toBeVisible();
+
+    // 3. Navigate to /admin/orders
+    await page.goto('http://localhost:3000/admin/orders');
+    await expect(page.locator('h1').first()).toContainText('Orders & Payment Reconciliation');
+
+    // 4. Verify Export Toolbar on /admin/orders
+    await expect(page.locator('[data-testid="orders-export-excel-btn"]')).toBeVisible();
+    await expect(page.locator('[data-testid="orders-export-pdf-btn"]')).toBeVisible();
+    await expect(page.locator('[data-testid="orders-export-word-btn"]')).toBeVisible();
   });
 });

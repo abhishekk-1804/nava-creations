@@ -72,6 +72,14 @@ export async function POST(request: NextRequest) {
       ipAddress: clientIp,
     });
 
+    // Auto-link any previous guest orders placed with this email or phone
+    const { autoLinkGuestOrders } = await import('@/lib/customer-auth');
+    await autoLinkGuestOrders({
+      userId: user.id,
+      email: user.email,
+      phone: user.phone,
+    }).catch(() => {});
+
     const response = NextResponse.json(
       {
         success: true,

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CatalogService } from '@/lib/catalog-service';
+import { ReviewService } from '@/lib/review-service';
 import { ProductDetailView } from '@/components/product-detail-view';
 import { ChevronRightIcon } from '@/components/icons';
 
@@ -52,16 +53,26 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
 
   const relatedProducts = relatedResult.items.filter((p) => p.id !== product.id);
 
+  // Fetch verified reviews & Amazon-style rating breakdown
+  const initialReviewSummary = await ReviewService.getProductReviews(product.slug);
+
   const productJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: product.name,
-    description: product.description,
+    description: product.description || `Handcrafted artisanal ${product.name} from NAVA Creations Bengaluru atelier.`,
     image: product.images?.map((img) => img.url) || [],
     sku: product.sku || product.id,
     brand: {
       '@type': 'Brand',
       name: 'NAVA CREATIONS',
+    },
+    aggregateRating: {
+      '@type': 'AggregateRating',
+      ratingValue: initialReviewSummary.averageRating,
+      reviewCount: initialReviewSummary.totalReviews,
+      bestRating: 5,
+      worstRating: 1,
     },
     offers: {
       '@type': 'Offer',
@@ -71,7 +82,50 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
         ? 'https://schema.org/InStock'
         : 'https://schema.org/OutOfStock',
       itemCondition: 'https://schema.org/NewCondition',
+      url: `https://nava-creations.com/products/${product.slug}`,
     },
+  };
+
+  const breadcrumbJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      {
+        '@type': 'ListItem',
+        position: 1,
+        name: 'Home',
+        item: 'https://nava-creations.com',
+      },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: 'Shop',
+        item: 'https://nava-creations.com/shop',
+      },
+      ...(product.category
+        ? [
+            {
+              '@type': 'ListItem',
+              position: 3,
+              name: product.category.name,
+              item: `https://nava-creations.com/categories/${product.category.slug}`,
+            },
+            {
+              '@type': 'ListItem',
+              position: 4,
+              name: product.name,
+              item: `https://nava-creations.com/products/${product.slug}`,
+            },
+          ]
+        : [
+            {
+              '@type': 'ListItem',
+              position: 3,
+              name: product.name,
+              item: `https://nava-creations.com/products/${product.slug}`,
+            },
+          ]),
+    ],
   };
 
   return (
@@ -79,7 +133,19 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
       {/* Schema.org Product Structured Data */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
+        data-testid="product-jsonld"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(productJsonLd).replace(/</g, '\\u003c'),
+        }}
+      />
+
+      {/* Schema.org BreadcrumbList Structured Data */}
+      <script
+        type="application/ld+json"
+        data-testid="breadcrumb-jsonld"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(breadcrumbJsonLd).replace(/</g, '\\u003c'),
+        }}
       />
 
       {/* Breadcrumb */}
@@ -108,7 +174,11 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
       </nav>
 
       {/* Main Interactive Product Detail View */}
-      <ProductDetailView product={product} relatedProducts={relatedProducts} />
+      <ProductDetailView
+        product={product}
+        relatedProducts={relatedProducts}
+        initialReviewSummary={initialReviewSummary}
+      />
     </div>
   );
 }

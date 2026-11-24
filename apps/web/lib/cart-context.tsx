@@ -18,7 +18,7 @@ export interface CartItem {
 
 interface CartContextType {
   items: CartItem[];
-  addItem: (item: Omit<CartItem, 'id'>) => void;
+  addItem: (item: Omit<CartItem, 'id'>, openDrawer?: boolean) => void;
   removeItem: (id: string) => void;
   updateQuantity: (id: string, quantity: number) => void;
   clearCart: () => void;
@@ -30,6 +30,9 @@ interface CartContextType {
   formatPrice: (paise: number) => string;
   validateCartWithServer: () => Promise<string[]>;
   isValidating: boolean;
+  lastAddedItem: CartItem | null;
+  isNotificationOpen: boolean;
+  dismissNotification: () => void;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -66,6 +69,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isValidating, setIsValidating] = useState(false);
+  const [lastAddedItem, setLastAddedItem] = useState<CartItem | null>(null);
+  const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const notificationTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  const dismissNotification = useCallback(() => {
+    setIsNotificationOpen(false);
+  }, []);
 
   // Load cart from localStorage on client mount
   useEffect(() => {
@@ -92,17 +102,33 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [items, isLoaded]);
 
-  const addItem = (newItem: Omit<CartItem, 'id'>) => {
+  const addItem = (newItem: Omit<CartItem, 'id'>, openDrawer = false) => {
     const id = `${newItem.productId}_${newItem.variantId}`;
+    let addedFullItem: CartItem = { ...newItem, id };
+
     setItems((prev) => {
       const existing = prev.find((i) => i.id === id);
       if (existing) {
         const updatedQty = Math.min(existing.quantity + newItem.quantity, newItem.maxStock);
-        return prev.map((i) => (i.id === id ? { ...i, quantity: updatedQty } : i));
+        addedFullItem = { ...existing, quantity: updatedQty };
+        return prev.map((i) => (i.id === id ? addedFullItem : i));
       }
-      return [...prev, { ...newItem, id }];
+      return [...prev, addedFullItem];
     });
-    setIsDrawerOpen(true);
+
+    setLastAddedItem(addedFullItem);
+    setIsNotificationOpen(true);
+
+    if (notificationTimeoutRef.current) {
+      clearTimeout(notificationTimeoutRef.current);
+    }
+    notificationTimeoutRef.current = setTimeout(() => {
+      setIsNotificationOpen(false);
+    }, 5000);
+
+    if (openDrawer) {
+      setIsDrawerOpen(true);
+    }
   };
 
   const removeItem = (id: string) => {
@@ -223,6 +249,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         formatPrice,
         validateCartWithServer,
         isValidating,
+        lastAddedItem,
+        isNotificationOpen,
+        dismissNotification,
       }}
     >
       {children}

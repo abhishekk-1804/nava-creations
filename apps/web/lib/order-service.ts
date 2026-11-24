@@ -58,6 +58,7 @@ export interface CreateOrderInput {
   userId?: string;
   channel?: 'WEB' | 'WHATSAPP';
   idempotencyKey?: string;
+  walletDeductionPaise?: number;
 }
 
 export interface OrderItemDto {
@@ -68,6 +69,7 @@ export interface OrderItemDto {
   quantity: number;
   unitPricePaise: number;
   totalPaise: number;
+  productSlug?: string | null;
 }
 
 export interface OrderPaymentDto {
@@ -105,6 +107,8 @@ export interface OrderDto {
   customerNotes?: string | null;
   rtoAwb?: string | null;
   courierAwb?: string | null;
+  courierName?: string | null;
+  trackingUrl?: string | null;
   items: OrderItemDto[];
   payment?: OrderPaymentDto;
   paymentInstructions?: UpiPaymentInstructionsResult | CodOrderResult;
@@ -464,8 +468,21 @@ export class OrderService {
     // 3. Dynamic Authoritative Shipping Calculation (SettingsService)
     const netSubtotal = Math.max(0, subtotalPaise - discountPaise);
     const settings = await SettingsService.getSettings();
-    const shippingPaise = SettingsService.calculateShipping(netSubtotal, settings);
+    const isTrialSku = resolvedItems.some(
+      (i) =>
+        i.sku?.toLowerCase().includes('trial') ||
+        i.variantId?.toLowerCase().includes('trial') ||
+        i.title?.toLowerCase().includes('trial') ||
+        i.title?.includes('₹1')
+    );
+    const isOneRupeeOrder = netSubtotal === 100 || isTrialSku;
+    const shippingPaise = isOneRupeeOrder ? 0 : SettingsService.calculateShipping(netSubtotal, settings);
     const totalPaise = netSubtotal + shippingPaise;
+    const requestedWalletDeduction = Math.max(0, input.walletDeductionPaise || 0);
+    const walletRedeemedPaise = Math.min(requestedWalletDeduction, totalPaise);
+    const payablePaise = totalPaise - walletRedeemedPaise;
+    const isFullyPaidByWallet = walletRedeemedPaise > 0 && payablePaise === 0;
+
     const orderNumber = this.generateOrderNumber();
     const paymentRef = `PAY-${orderNumber}`;
 
@@ -474,7 +491,19 @@ export class OrderService {
     let initialPaymentStatus: PaymentStatus;
     let paymentInstructions: UpiPaymentInstructionsResult | CodOrderResult | undefined;
 
-    if (input.paymentMethod === 'UPI_MERCHANT_QR') {
+    if (isFullyPaidByWallet) {
+      initialOrderStatus = 'PAYMENT_CONFIRMED';
+      initialPaymentStatus = 'VERIFIED';
+      paymentInstructions = {
+        orderNumber,
+        amountPaise: 0,
+        upiIntentUrl: '',
+        qrDataUrl: '',
+        vpa: 'nava.wallet@internal',
+        merchantName: 'NAVA CREATIONS',
+        expiresAt: new Date(Date.now() + 86400000),
+      } as any;
+    } else if (input.paymentMethod === 'UPI_MERCHANT_QR') {
       if (!PaymentService.isUpiConfigured()) {
         throw new ValidationError(
           'Merchant UPI collection is not yet configured or approved by the business owner. Please select Cash on Delivery or contact our atelier via WhatsApp.'
@@ -483,10 +512,10 @@ export class OrderService {
       initialOrderStatus = 'AWAITING_PAYMENT_VERIFICATION';
       initialPaymentStatus = 'INITIATED';
 
-      // Generate NPCI UPI instructions
+      // Generate NPCI UPI instructions with payable amount
       paymentInstructions = PaymentService.generateUpiInstructions({
         orderNumber,
-        amountPaise: totalPaise,
+        amountPaise: payablePaise,
       });
     } else {
       // Cash on Delivery — Fail-Closed Invariant Validation (Gate C 3C)
@@ -500,9 +529,9 @@ export class OrderService {
       if (!isPolicyApproved) {
         throw new ValidationError('Cash on Delivery policy is not approved by store management.');
       }
-      if (totalPaise > maxCodPaise) {
+      if (payablePaise > maxCodPaise) {
         throw new ValidationError(
-          `Cash on Delivery is only permitted for orders up to ₹${(maxCodPaise / 100).toLocaleString('en-IN')}. Current total: ₹${(totalPaise / 100).toLocaleString('en-IN')}. Please select UPI QR payment.`
+          `Cash on Delivery is only permitted for orders up to ₹${(maxCodPaise / 100).toLocaleString('en-IN')}. Current total: ₹${(payablePaise / 100).toLocaleString('en-IN')}. Please select UPI QR payment.`
         );
       }
 
@@ -511,7 +540,7 @@ export class OrderService {
 
       paymentInstructions = PaymentService.createCodOrder({
         orderNumber,
-        amountPaise: totalPaise,
+        amountPaise: payablePaise,
         customerPhone: input.shippingAddress.phone,
         shippingPostalCode: input.shippingAddress.postalCode,
       });
@@ -519,6 +548,10 @@ export class OrderService {
 
     const orderChannel = input.channel || 'WEB';
     let customerNotes = input.customerNotes ? sanitizeText(input.customerNotes) : null;
+    if (walletRedeemedPaise > 0) {
+      const walletTag = `[WALLET_REDEEMED: ₹${(walletRedeemedPaise / 100).toFixed(2)}]`;
+      customerNotes = customerNotes ? `${customerNotes} ${walletTag}` : walletTag;
+    }
     let whatsappConciergeUrl: string | undefined;
 
     if (orderChannel === 'WHATSAPP') {
@@ -548,11 +581,13 @@ export class OrderService {
       payment: {
         id: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         method: input.paymentMethod,
-        provider: input.paymentMethod === 'UPI_MERCHANT_QR' ? 'BHARATPE_QR' : 'COD',
-        paymentReference: paymentRef,
-        amountPaise: totalPaise,
+        provider: isFullyPaidByWallet ? 'NAVA_WALLET' : input.paymentMethod === 'UPI_MERCHANT_QR' ? 'BHARATPE_QR' : 'COD',
+        paymentReference: isFullyPaidByWallet ? `PAY-WALLET-${orderNumber}` : paymentRef,
+        amountPaise: payablePaise,
         status: initialPaymentStatus,
         isDuplicateClaim: false,
+        verifiedTransactionId: isFullyPaidByWallet ? `WALLET-${orderNumber}` : undefined,
+        verifiedAt: isFullyPaidByWallet ? new Date() : undefined,
       },
       paymentInstructions,
       guestAccessToken: this.generateGuestAccessToken(orderNumber, new Date()),
@@ -562,7 +597,8 @@ export class OrderService {
 
     // 5. Unified Interactive Database Transaction (Fail-Closed, Zero Phantom Holds)
     if (isDatabaseAvailable()) {
-      return await prisma.$transaction(async (tx) => {
+      const createdOrderDto = await prisma.$transaction(
+        async (tx) => {
         // Step A: Concurrency-Safe Stock Reservation with Deterministic Sorting (ARCH-03 Fix)
         const sortedItems = [...resolvedItems].sort((a, b) => a.variantId.localeCompare(b.variantId));
         const reservationIds: string[] = [];
@@ -610,8 +646,10 @@ export class OrderService {
                 method: orderDto.paymentMethod,
                 provider: orderDto.payment?.provider || 'BHARATPE_QR',
                 paymentReference: orderDto.payment?.paymentReference || paymentRef,
-                amountPaise: orderDto.totalPaise,
+                amountPaise: payablePaise,
                 status: orderDto.payment?.status || initialPaymentStatus,
+                verifiedTransactionId: isFullyPaidByWallet ? `WALLET-${orderNumber}` : undefined,
+                verifiedAt: isFullyPaidByWallet ? new Date() : undefined,
               },
             },
           },
@@ -620,8 +658,42 @@ export class OrderService {
         // Step D: Link Reservations to the Newly Created Order
         await tx.inventoryReservation.updateMany({
           where: { id: { in: reservationIds } },
-          data: { orderId: createdOrder.id },
+          data: {
+            orderId: createdOrder.id,
+            status: isFullyPaidByWallet ? 'CONFIRMED' : 'PENDING',
+          },
         });
+
+        if (isFullyPaidByWallet) {
+          for (const item of sortedItems) {
+            await tx.inventoryItem.updateMany({
+              where: { variantId: item.variantId },
+              data: {
+                reservedQty: { decrement: item.quantity },
+                allocatedSoldQty: { increment: item.quantity },
+              },
+            });
+          }
+        }
+
+        // Step E: Debit Customer Wallet directly within transaction boundary
+        if (input.userId && walletRedeemedPaise > 0) {
+          await tx.auditLog.create({
+            data: {
+              entity: 'WALLET_LEDGER',
+              entityId: input.userId,
+              userId: input.userId,
+              action: 'DEBIT',
+              newValues: {
+                amountPaise: walletRedeemedPaise,
+                reason: 'ORDER_REDEMPTION',
+                description: `Redeemed for Order ${orderDto.orderNumber}`,
+                orderNumber: orderDto.orderNumber,
+                createdAt: new Date().toISOString(),
+              },
+            },
+          });
+        }
 
         orderDto.id = createdOrder.id;
         orderDto.createdAt = createdOrder.createdAt;
@@ -632,8 +704,24 @@ export class OrderService {
         memoryOrders.set(orderDto.orderNumber, orderDto);
 
         return orderDto;
-      });
+      },
+      {
+        maxWait: 10000,
+        timeout: 30000,
+      }
+    );
+
+    if (isFullyPaidByWallet || createdOrderDto.paymentMethod === 'COD') {
+      try {
+        const { NotificationService } = await import('./notification-service');
+        await NotificationService.sendOrderConfirmationNotifications(createdOrderDto);
+      } catch (_notifErr) {
+        console.warn('[OrderService:createOrder] Failed to dispatch instant order confirmation notification:', _notifErr);
+      }
     }
+
+    return createdOrderDto;
+  }
 
     if (process.env.NODE_ENV === 'production') {
       throw new Error(
@@ -673,7 +761,17 @@ export class OrderService {
             ],
           },
           include: {
-            items: true,
+            items: {
+              include: {
+                variant: {
+                  include: {
+                    product: {
+                      select: { slug: true },
+                    },
+                  },
+                },
+              },
+            },
             payments: true,
           },
         });
@@ -695,8 +793,10 @@ export class OrderService {
             shippingAddress: order.shippingAddress as unknown as CustomerAddressInput,
             billingAddress: order.billingAddress as unknown as CustomerAddressInput,
             courierAwb: (payment?.courierAwb) || null,
+            courierName: (payment?.courierAwb) ? 'BlueDart Express' : null,
+            trackingUrl: (payment?.courierAwb) ? `https://www.bluedart.com/tracking?awb=${payment.courierAwb}` : null,
             rtoAwb: order.rtoAwb || null,
-            items: order.items.map((i) => ({
+            items: order.items.map((i: any) => ({
               id: i.id,
               variantId: i.variantId,
               title: i.title,
@@ -704,6 +804,7 @@ export class OrderService {
               quantity: i.quantity,
               unitPricePaise: i.unitPricePaise,
               totalPaise: i.totalPaise,
+              productSlug: i.variant?.product?.slug || null,
             })),
             payment: payment
               ? {
@@ -1011,10 +1112,22 @@ export class OrderService {
           });
         }
 
+        // Safe check for valid user foreign key in audit log
+        let auditUserId: string | null = null;
+        if (input.verifiedByUserId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.verifiedByUserId)) {
+          const userRec = await tx.user.findUnique({
+            where: { id: input.verifiedByUserId },
+            select: { id: true },
+          });
+          if (userRec) {
+            auditUserId = userRec.id;
+          }
+        }
+
         // Durable audit log persisted within transaction boundary
         await tx.auditLog.create({
           data: {
-            userId: input.verifiedByUserId,
+            userId: auditUserId,
             action: 'PAYMENT_VERIFIED',
             entity: 'Payment',
             entityId: existingPayment.id,
@@ -1022,6 +1135,7 @@ export class OrderService {
             newValues: {
               status: 'VERIFIED',
               verifiedTransactionId: normVerifiedId,
+              verifiedBy: input.verifiedByUserId,
               orderNumber,
             },
           },
@@ -1033,12 +1147,13 @@ export class OrderService {
         try {
           await prisma.auditLog.create({
             data: {
-              userId: input.verifiedByUserId,
+              userId: null,
               action: 'PAYMENT_VERIFICATION_REJECTED',
               entity: 'Order',
               entityId: order.id,
               newValues: {
                 attemptedTransactionId: normVerifiedId,
+                verifiedBy: input.verifiedByUserId,
                 reason: 'DUPLICATE_TRANSACTION_ID',
                 errorCode: 'P2002',
               },
@@ -1066,6 +1181,60 @@ export class OrderService {
     order.updatedAt = new Date();
 
     memoryOrders.set(order.orderNumber, order);
+
+    try {
+      const { NotificationService } = await import('./notification-service');
+      await NotificationService.sendOrderConfirmationNotifications(order);
+      if (order.status === 'SHIPPED' || order.status === 'OUT_FOR_DELIVERY' || order.payment?.courierAwb) {
+        await NotificationService.sendShipmentDispatchedNotifications(order);
+      }
+
+      // Award NAVA Atelier Wallet Cashback (5% Order Cashback + ₹250 Milestone if >= ₹3,499)
+      const customerTargetId = order.userId || (await (async () => {
+        try {
+          const phone = (order as any).customer?.phone || order.shippingAddress?.phone;
+          const email = (order as any).customer?.email || order.shippingAddress?.email;
+          if (phone || email) {
+            const foundUser = await prisma.user.findFirst({
+              where: {
+                OR: [
+                  phone ? { phone: { contains: phone.replace(/\D/g, '').slice(-10) } } : undefined,
+                  email ? { email: { equals: email, mode: 'insensitive' } } : undefined,
+                ].filter(Boolean) as any,
+              },
+            });
+            return foundUser?.id || null;
+          }
+        } catch {}
+        return null;
+      })());
+
+      if (customerTargetId && (order.status === 'PAYMENT_CONFIRMED' || order.payment?.status === 'VERIFIED')) {
+        const { WalletService } = await import('./wallet-service');
+        const cashbackPaise = Math.round(order.totalPaise * 0.05);
+        if (cashbackPaise > 0) {
+          await WalletService.creditWallet({
+            customerId: customerTargetId,
+            amountPaise: cashbackPaise,
+            reason: 'ORDER_CASHBACK',
+            description: `5% Order Cashback on ${order.orderNumber}`,
+            orderNumber: order.orderNumber,
+            idempotencyKey: `cashback_${order.orderNumber}`,
+          });
+        }
+        if (order.totalPaise >= 349900) {
+          await WalletService.creditWallet({
+            customerId: customerTargetId,
+            amountPaise: 25000,
+            reason: 'MILESTONE_CASHBACK',
+            description: `₹250 Milestone Reward on Order ${order.orderNumber}`,
+            orderNumber: order.orderNumber,
+            idempotencyKey: `milestone_${order.orderNumber}`,
+          });
+        }
+      }
+    } catch (_notifErr) {}
+
     return order;
   }
 
@@ -1132,16 +1301,29 @@ export class OrderService {
         data: { status: 'RELEASED' },
       });
 
+      // Safe check for valid user foreign key in audit log
+      let auditUserId: string | null = null;
+      if (input.rejectedByUserId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.rejectedByUserId)) {
+        const userRec = await tx.user.findUnique({
+          where: { id: input.rejectedByUserId },
+          select: { id: true },
+        });
+        if (userRec) {
+          auditUserId = userRec.id;
+        }
+      }
+
       // 4. Audit Log
       await tx.auditLog.create({
         data: {
-          userId: input.rejectedByUserId,
+          userId: auditUserId,
           action: 'PAYMENT_REJECTED',
           entity: 'Order',
           entityId: order.id,
           newValues: {
             status: 'CANCELLED',
             paymentStatus: 'REJECTED',
+            rejectedBy: input.rejectedByUserId,
             reason: input.reason,
             orderNumber,
           },
@@ -1170,6 +1352,7 @@ export class OrderService {
     newStatus: OrderStatus,
     metadata?: {
       courierAwb?: string;
+      courierName?: string;
       rtoAwb?: string;
       updatedBy?: string;
       reason?: string;
@@ -1195,6 +1378,13 @@ export class OrderService {
     }
     if (metadata?.courierAwb) {
       order.courierAwb = metadata.courierAwb;
+      order.trackingUrl = `https://www.bluedart.com/tracking?awb=${metadata.courierAwb}`;
+      if (order.payment) {
+        order.payment.courierAwb = metadata.courierAwb;
+      }
+    }
+    if (metadata?.courierName) {
+      order.courierName = metadata.courierName;
     }
     if (metadata?.rtoAwb) {
       order.rtoAwb = metadata.rtoAwb;
@@ -1222,6 +1412,13 @@ export class OrderService {
             rtoAwb: metadata?.rtoAwb || undefined,
           },
         });
+
+        if (metadata?.courierAwb) {
+          await prisma.payment.updateMany({
+            where: { orderId: order.id },
+            data: { courierAwb: metadata.courierAwb },
+          });
+        }
       } catch (err: unknown) {
         console.error('[OrderService:updateOrderStatus] Database query failed:', err instanceof Error ? err.message : String(err));
         if (process.env.NODE_ENV === 'production') {
@@ -1233,6 +1430,60 @@ export class OrderService {
     }
 
     memoryOrders.set(order.orderNumber, order);
+
+    try {
+      const { NotificationService } = await import('./notification-service');
+      await NotificationService.sendOrderConfirmationNotifications(order);
+      if (order.status === 'SHIPPED' || order.status === 'OUT_FOR_DELIVERY' || order.payment?.courierAwb) {
+        await NotificationService.sendShipmentDispatchedNotifications(order);
+      }
+
+      // Award NAVA Atelier Wallet Cashback (5% Order Cashback + ₹250 Milestone if >= ₹3,499)
+      const customerTargetId = order.userId || (await (async () => {
+        try {
+          const phone = (order as any).customer?.phone || order.shippingAddress?.phone;
+          const email = (order as any).customer?.email || order.shippingAddress?.email;
+          if (phone || email) {
+            const foundUser = await prisma.user.findFirst({
+              where: {
+                OR: [
+                  phone ? { phone: { contains: phone.replace(/\D/g, '').slice(-10) } } : undefined,
+                  email ? { email: { equals: email, mode: 'insensitive' } } : undefined,
+                ].filter(Boolean) as any,
+              },
+            });
+            return foundUser?.id || null;
+          }
+        } catch {}
+        return null;
+      })());
+
+      if (customerTargetId && (order.status === 'PAYMENT_CONFIRMED' || order.payment?.status === 'VERIFIED')) {
+        const { WalletService } = await import('./wallet-service');
+        const cashbackPaise = Math.round(order.totalPaise * 0.05);
+        if (cashbackPaise > 0) {
+          await WalletService.creditWallet({
+            customerId: customerTargetId,
+            amountPaise: cashbackPaise,
+            reason: 'ORDER_CASHBACK',
+            description: `5% Order Cashback on ${order.orderNumber}`,
+            orderNumber: order.orderNumber,
+            idempotencyKey: `cashback_${order.orderNumber}`,
+          });
+        }
+        if (order.totalPaise >= 349900) {
+          await WalletService.creditWallet({
+            customerId: customerTargetId,
+            amountPaise: 25000,
+            reason: 'MILESTONE_CASHBACK',
+            description: `₹250 Milestone Reward on Order ${order.orderNumber}`,
+            orderNumber: order.orderNumber,
+            idempotencyKey: `milestone_${order.orderNumber}`,
+          });
+        }
+      }
+    } catch (_notifErr) {}
+
     return order;
   }
 

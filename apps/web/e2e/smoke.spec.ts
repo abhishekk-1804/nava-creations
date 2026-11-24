@@ -15,13 +15,11 @@ test.describe('Platform Baseline Smoke Tests', () => {
     await page.goto('/');
     
     // Verify hero heading and brand wordmark
-    await expect(page.locator('h1')).toContainText('Timeless Artistry in Every Bangle.');
-    await expect(page.getByRole('link', { name: 'NAVA Creations • Bengaluru' }).first()).toBeVisible();
+    await expect(page.locator('h1').first()).toContainText('Heirloom Bangles');
+    await expect(page.getByRole('link', { name: /NAVA CREATIONS/i }).first()).toBeVisible();
 
-    // Verify navigation and system health link in footer
+    // Verify navigation links
     await expect(page.getByRole('link', { name: 'Shop All' }).first()).toBeVisible();
-    const healthLink = page.locator('a[href="/api/health"]').first();
-    await expect(healthLink).toBeVisible();
   });
 
   test('readiness probe returns health status and database connectivity', async ({ request }) => {

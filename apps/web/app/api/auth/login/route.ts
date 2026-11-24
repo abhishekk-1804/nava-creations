@@ -62,6 +62,14 @@ export async function POST(request: NextRequest) {
         user: verifyRes.user,
       });
 
+      // Auto-link any previous guest orders placed with this email
+      const { autoLinkGuestOrders } = await import('@/lib/customer-auth');
+      await autoLinkGuestOrders({
+        userId: verifyRes.user.userId,
+        email: verifyRes.user.email,
+        phone: verifyRes.user.phone,
+      }).catch(() => {});
+
       response.cookies.set({
         name: CUSTOMER_SESSION_COOKIE,
         value: verifyRes.sessionToken,
@@ -100,6 +108,14 @@ export async function POST(request: NextRequest) {
         userAgent,
         ipAddress: clientIp,
       });
+
+      // Auto-link any previous guest orders placed with this email or phone
+      const { autoLinkGuestOrders } = await import('@/lib/customer-auth');
+      await autoLinkGuestOrders({
+        userId: user.id,
+        email: user.email,
+        phone: user.phone,
+      }).catch(() => {});
 
       const response = NextResponse.json({
         success: true,

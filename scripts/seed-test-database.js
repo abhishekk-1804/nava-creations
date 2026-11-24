@@ -23,7 +23,7 @@ const SAMPLE_CATEGORIES = [
   {
     id: 'cat-bridal',
     name: 'Bridal Jewellery & Sets',
-    slug: 'bridal-jewellery',
+    slug: 'bridal',
     description: 'Regal bridal chuda, kadas, and complete wedding accessory ensembles.',
     isActive: true,
   },
@@ -219,6 +219,69 @@ async function seedDatabase() {
   const prisma = new PrismaClient({ datasources: { db: { url: env.DATABASE_URL } } });
 
   try {
+    // 0. Pre-seed Cleanup: Drop transient concurrency artifacts and test categories
+    const concCats = await prisma.category.findMany({
+      where: {
+        OR: [
+          { name: { startsWith: 'Conc Cat' } },
+          { slug: { startsWith: 'conc-cat-' } },
+          { name: { startsWith: 'Integration Test' } },
+          { slug: { startsWith: 'integration-test' } },
+        ],
+      },
+    });
+    const concCatIds = concCats.map((c) => c.id);
+
+    const concProds = await prisma.product.findMany({
+      where: {
+        OR: [
+          { categoryId: { in: concCatIds } },
+          { slug: { startsWith: 'royal-bangle-mwl' } },
+          { slug: { startsWith: 'integration-test' } },
+        ],
+      },
+    });
+    const concProdIds = concProds.map((p) => p.id);
+
+    if (concProdIds.length > 0) {
+      const concVariants = await prisma.productVariant.findMany({
+        where: { productId: { in: concProdIds } },
+      });
+      const concVariantIds = concVariants.map((v) => v.id);
+
+      if (concVariantIds.length > 0) {
+        await prisma.inventoryItem.deleteMany({
+          where: { variantId: { in: concVariantIds } },
+        });
+        await prisma.productVariant.deleteMany({
+          where: { id: { in: concVariantIds } },
+        });
+      }
+
+      await prisma.productImage.deleteMany({
+        where: { productId: { in: concProdIds } },
+      });
+
+      await prisma.product.deleteMany({
+        where: { id: { in: concProdIds } },
+      });
+    }
+
+    if (concCatIds.length > 0) {
+      await prisma.category.deleteMany({
+        where: { id: { in: concCatIds } },
+      });
+    }
+
+    await prisma.category.deleteMany({
+      where: {
+        OR: [
+          { name: { startsWith: 'Integration Test' } },
+          { slug: { startsWith: 'integration-test' } },
+        ],
+      },
+    });
+
     // 1. Seed Categories
     console.log('\n[1/6] Seeding Categories...');
     for (const cat of SAMPLE_CATEGORIES) {
@@ -364,6 +427,12 @@ async function seedDatabase() {
     // 5. Seed Sample Order (NAV-2026-8821)
     console.log('\n[5/6] Seeding Sample Order NAV-2026-8821 for fulfillment testing...');
     // Clean up transient test orders from prior test runs (preserving canonical NAV-2026-8821)
+    await prisma.returnItem.deleteMany({
+      where: { returnRequest: { order: { orderNumber: { not: 'NAV-2026-8821' } } } },
+    });
+    await prisma.returnRequest.deleteMany({
+      where: { order: { orderNumber: { not: 'NAV-2026-8821' } } },
+    });
     await prisma.refund.deleteMany({
       where: { order: { orderNumber: { not: 'NAV-2026-8821' } } },
     });

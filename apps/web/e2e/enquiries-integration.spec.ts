@@ -187,13 +187,13 @@ test.describe('Sprint 2I.2: Customer Enquiry & Consultation Integration', () => 
   }) => {
     // 1. Submit on /contact
     await page.goto('/contact');
-    await page.locator('#contact-name').fill('Aishwarya Rai');
-    await page.locator('#contact-phone').fill('+91 98450 77112');
-    await page.locator('#contact-notes').fill('Bespoke royal emerald bangles requested for bridal trousseau.');
+    await page.locator('#contact-name').first().fill('Aishwarya Rai');
+    await page.locator('#contact-phone').first().fill('+91 98450 77112');
+    await page.locator('#contact-notes').first().fill('Bespoke royal emerald bangles requested for bridal trousseau.');
     await page.waitForTimeout(1200);
-    await page.getByRole('button', { name: 'Submit Bridal Consultation Enquiry' }).click();
+    await page.getByRole('button', { name: 'Submit Bridal Consultation Enquiry' }).first().click();
     await expect(
-      page.locator('text=Enquiry Recorded Successfully').or(page.locator('text=Direct WhatsApp Connection Required'))
+      page.locator('text=Enquiry Recorded Successfully').or(page.locator('text=Direct WhatsApp Connection Required')).first()
     ).toBeVisible({ timeout: 10000 });
 
     // 2. Set authentic admin session
@@ -221,7 +221,7 @@ test.describe('Sprint 2I.2: Customer Enquiry & Consultation Integration', () => 
 
     // 3. Visit /admin/enquiries
     await page.goto('/admin/enquiries');
-    await expect(page.locator('h1')).toContainText('Customer Consultations & Enquiries', { timeout: 15000 });
+    await expect(page.locator('h1').first()).toContainText('Customer Consultations & Enquiries', { timeout: 15000 });
     await expect(page.locator('text=Aishwarya Rai').first()).toBeVisible();
     await expect(page.locator('text=+91 98450 77112').first()).toBeVisible();
   });

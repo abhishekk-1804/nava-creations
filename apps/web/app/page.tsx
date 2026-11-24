@@ -27,7 +27,7 @@ export default async function HomePage() {
   const bridalCollection = collections.length > 0 ? collections[0] : null;
 
   return (
-    <div className="space-y-16 sm:space-y-24 pb-16">
+    <div className="space-y-16 sm:space-y-24 pb-0">
       {/* Elevated Editorial Hero with Arched Luxury Showcase Card */}
       <HeroShowcase />
 
@@ -112,36 +112,38 @@ export default async function HomePage() {
       <CraftsmanshipSection />
 
       {/* Social / Workshop Section */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-        <div className="max-w-xl mx-auto space-y-4">
-          <span className="text-xs uppercase tracking-widest text-brand-darkGold font-semibold">
-            Bengaluru Workshop &bull; Connect With Us
-          </span>
-          <h2 className="font-serif text-2xl sm:text-3xl font-medium text-stone-900">
-            Follow Our Creative Journey
-          </h2>
-          <p className="text-xs sm:text-sm text-stone-600">
-            See behind-the-scenes bangle crafting, client wedding photos, and new limited festival releases.
-          </p>
-          <div className="flex items-center justify-center gap-4 pt-4 flex-wrap">
-            <a
-              href={CONFIG.social.instagramUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-6 py-2.5 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800 transition-colors shadow-sm"
-            >
-              <InstagramIcon className="w-4 h-4" />
-              <span>@{CONFIG.social.instagramHandle}</span>
-            </a>
-            <a
-              href={buildWhatsAppLink('Hello NAVA Creations! I would like to enquire about your jewellery collections.')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-6 py-2.5 bg-emerald-700 text-white rounded-lg text-xs font-semibold hover:bg-emerald-800 transition-colors shadow-sm"
-            >
-              <WhatsAppIcon className="w-4 h-4" />
-              <span>WhatsApp Studio ({CONFIG.whatsapp.displayNumber})</span>
-            </a>
+      <section className="bg-[#FAF7F2] py-12 pb-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+          <div className="max-w-xl mx-auto space-y-4">
+            <span className="text-xs uppercase tracking-widest text-brand-darkGold font-semibold">
+              Bengaluru Workshop &bull; Connect With Us
+            </span>
+            <h2 className="font-serif text-2xl sm:text-3xl font-medium text-stone-900">
+              Follow Our Creative Journey
+            </h2>
+            <p className="text-xs sm:text-sm text-stone-600">
+              See behind-the-scenes bangle crafting, client wedding photos, and new limited festival releases.
+            </p>
+            <div className="flex items-center justify-center gap-4 pt-4 flex-wrap">
+              <a
+                href={CONFIG.social.instagramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-6 py-2.5 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800 transition-colors shadow-sm"
+              >
+                <InstagramIcon className="w-4 h-4" />
+                <span>@{CONFIG.social.instagramHandle}</span>
+              </a>
+              <a
+                href={buildWhatsAppLink('Hello NAVA Creations! I would like to enquire about your jewellery collections.')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-6 py-2.5 bg-emerald-700 text-white rounded-lg text-xs font-semibold hover:bg-emerald-800 transition-colors shadow-sm"
+              >
+                <WhatsAppIcon className="w-4 h-4" />
+                <span>WhatsApp Studio ({CONFIG.whatsapp.displayNumber})</span>
+              </a>
+            </div>
           </div>
         </div>
       </section>

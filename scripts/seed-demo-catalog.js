@@ -177,6 +177,111 @@ const DEMO_PRODUCTS = [
       { id: 'demo-var-mnk-28', sku: 'NAV-DEMO-MNK-28', title: 'Size 2.8 (63.5 mm)', size: '2.8', colour: 'Peacock Blue & Gold Enamel', pricePaise: 299900, mrpPaise: 379900, stock: 50 },
     ],
   },
+  {
+    id: 'demo-prod-1-rupee-upi-trial-bangle',
+    name: 'NAVA ₹1 Live UPI Verification Bangle',
+    slug: 'nava-1-rupee-upi-trial-bangle',
+    description: 'Live ₹1 (100 paise) UPI payment verification bangle. Zero delivery fee. Instant order confirmation test SKU.',
+    sku: 'NAV-DEMO-UPI-001',
+    pricePaise: 100,
+    compareAtPricePaise: 50000,
+    categoryId: 'cat-handmade',
+    isFeatured: true,
+    images: [
+      { id: 'demo-img-upi-1', url: '/branding/sample-kada-1.jpg', isPrimary: true, displayOrder: 1 },
+    ],
+    collections: ['col-bestsellers', 'col-bridal-2026', 'col-kundan-artistry'],
+    variants: [
+      { id: 'demo-var-trial-22', sku: 'NAV-TRIAL-22', title: 'Size 2.2 (54.0 mm)', size: '2.2', colour: 'Trial Polished Gold', pricePaise: 100, mrpPaise: 50000, stock: 500 },
+      { id: 'demo-var-trial-24', sku: 'NAV-TRIAL-24', title: 'Size 2.4 (57.2 mm)', size: '2.4', colour: 'Trial Polished Gold', pricePaise: 100, mrpPaise: 50000, stock: 500 },
+      { id: 'demo-var-trial-26', sku: 'NAV-TRIAL-26', title: 'Size 2.6 (60.3 mm)', size: '2.6', colour: 'Trial Polished Gold', pricePaise: 100, mrpPaise: 50000, stock: 500 },
+      { id: 'demo-var-trial-28', sku: 'NAV-TRIAL-28', title: 'Size 2.8 (63.5 mm)', size: '2.8', colour: 'Trial Polished Gold', pricePaise: 100, mrpPaise: 50000, stock: 500 },
+    ],
+  },
+  {
+    id: 'demo-prod-jaipuri-meenakari-kada',
+    name: 'Jaipuri Meenakari Gold-Plated Kada Pair',
+    slug: 'jaipuri-meenakari-gold-plated-kada-pair',
+    description: 'Regal Jaipuri handcrafted kada pair in 22K antique gold finish with intricate Meenakari floral motifs and royal green cabochons.',
+    sku: 'NAV-DEMO-JPR-005',
+    pricePaise: 249900,
+    compareAtPricePaise: 349900,
+    categoryId: 'cat-handmade',
+    isFeatured: true,
+    images: [
+      { id: 'demo-img-jpr-1', url: '/branding/sample-kada-1.jpg', isPrimary: true, displayOrder: 1 },
+    ],
+    collections: ['col-kundan-artistry', 'col-bestsellers'],
+    variants: [
+      { id: 'demo-var-jpr-22', sku: 'NAV-JPR-22', title: 'Size 2.2 (54.0 mm)', size: '2.2', colour: 'Jaipuri Emerald & Gold', pricePaise: 249900, mrpPaise: 349900, stock: 50 },
+      { id: 'demo-var-jpr-24', sku: 'NAV-JPR-24', title: 'Size 2.4 (57.2 mm)', size: '2.4', colour: 'Jaipuri Emerald & Gold', pricePaise: 249900, mrpPaise: 349900, stock: 50 },
+      { id: 'demo-var-jpr-26', sku: 'NAV-JPR-26', title: 'Size 2.6 (60.3 mm)', size: '2.6', colour: 'Jaipuri Emerald & Gold', pricePaise: 249900, mrpPaise: 349900, stock: 50 },
+      { id: 'demo-var-jpr-28', sku: 'NAV-JPR-28', title: 'Size 2.8 (63.5 mm)', size: '2.8', colour: 'Jaipuri Emerald & Gold', pricePaise: 249900, mrpPaise: 349900, stock: 50 },
+    ],
+  },
+  {
+    id: 'demo-prod-mysore-silk-thread-stack',
+    name: 'Mysore Silk Thread Festive Bangle Stack',
+    slug: 'mysore-silk-thread-festive-bangle-stack',
+    description: 'Handcrafted 24-piece Mysore silk thread bangle stack adorned with antique pearl ghungroos and crystal border trims.',
+    sku: 'NAV-DEMO-MYS-006',
+    pricePaise: 129900,
+    compareAtPricePaise: 189900,
+    categoryId: 'cat-handmade',
+    isFeatured: true,
+    images: [
+      { id: 'demo-img-mys-1', url: '/branding/sample-silk-1.jpg', isPrimary: true, displayOrder: 1 },
+    ],
+    collections: ['col-bestsellers', 'col-bridal-2026'],
+    variants: [
+      { id: 'demo-var-mys-22', sku: 'NAV-MYS-22', title: 'Size 2.2 (54.0 mm)', size: '2.2', colour: 'Festive Maroon & Rani Pink', pricePaise: 129900, mrpPaise: 189900, stock: 50 },
+      { id: 'demo-var-mys-24', sku: 'NAV-MYS-24', title: 'Size 2.4 (57.2 mm)', size: '2.4', colour: 'Festive Maroon & Rani Pink', pricePaise: 129900, mrpPaise: 189900, stock: 50 },
+      { id: 'demo-var-mys-26', sku: 'NAV-MYS-26', title: 'Size 2.6 (60.3 mm)', size: '2.6', colour: 'Festive Maroon & Rani Pink', pricePaise: 129900, mrpPaise: 189900, stock: 50 },
+      { id: 'demo-var-mys-28', sku: 'NAV-MYS-28', title: 'Size 2.8 (63.5 mm)', size: '2.8', colour: 'Festive Maroon & Rani Pink', pricePaise: 129900, mrpPaise: 189900, stock: 50 },
+    ],
+  },
+  {
+    id: 'demo-prod-temple-nakshi-lakshmi-kangan',
+    name: 'Temple Nakshi Lakshmi Bridal Kangan',
+    slug: 'temple-nakshi-lakshmi-bridal-kangan',
+    description: 'Heritage South Indian Nakshi bridal kangan featuring intricately carved Goddess Lakshmi motifs with ruby cabochons and temple gold polish.',
+    sku: 'NAV-DEMO-LAK-007',
+    pricePaise: 459900,
+    compareAtPricePaise: 599900,
+    categoryId: 'cat-bridal',
+    isFeatured: true,
+    images: [
+      { id: 'demo-img-lak-1', url: '/branding/sample-chuda-1.jpg', isPrimary: true, displayOrder: 1 },
+    ],
+    collections: ['col-bridal-2026', 'col-kundan-artistry'],
+    variants: [
+      { id: 'demo-var-lak-22', sku: 'NAV-LAK-22', title: 'Size 2.2 (54.0 mm)', size: '2.2', colour: 'Temple Antique Gold & Ruby', pricePaise: 459900, mrpPaise: 599900, stock: 50 },
+      { id: 'demo-var-lak-24', sku: 'NAV-LAK-24', title: 'Size 2.4 (57.2 mm)', size: '2.4', colour: 'Temple Antique Gold & Ruby', pricePaise: 459900, mrpPaise: 599900, stock: 50 },
+      { id: 'demo-var-lak-26', sku: 'NAV-LAK-26', title: 'Size 2.6 (60.3 mm)', size: '2.6', colour: 'Temple Antique Gold & Ruby', pricePaise: 459900, mrpPaise: 599900, stock: 50 },
+      { id: 'demo-var-lak-28', sku: 'NAV-LAK-28', title: 'Size 2.8 (63.5 mm)', size: '2.8', colour: 'Temple Antique Gold & Ruby', pricePaise: 459900, mrpPaise: 599900, stock: 50 },
+    ],
+  },
+  {
+    id: 'demo-prod-hyderabad-lac-mirror-chuda',
+    name: 'Hyderabad Lac & Mirror Work Chuda Set',
+    slug: 'hyderabad-lac-mirror-work-chuda-set',
+    description: 'Authentic Hyderabadi hand-pressed lac chuda studded with sparkling hand-cut glass mirrors, gold zardosi beads, and royal pearl borders.',
+    sku: 'NAV-DEMO-LAC-008',
+    pricePaise: 319900,
+    compareAtPricePaise: 429900,
+    categoryId: 'cat-bridal',
+    isFeatured: true,
+    images: [
+      { id: 'demo-img-lac-1', url: '/branding/sample-chuda-2.jpg', isPrimary: true, displayOrder: 1 },
+    ],
+    collections: ['col-bridal-2026', 'col-bestsellers'],
+    variants: [
+      { id: 'demo-var-lac-22', sku: 'NAV-LAC-22', title: 'Size 2.2 (54.0 mm)', size: '2.2', colour: 'Royal Crimson & Mirror Glass', pricePaise: 319900, mrpPaise: 429900, stock: 50 },
+      { id: 'demo-var-lac-24', sku: 'NAV-LAC-24', title: 'Size 2.4 (57.2 mm)', size: '2.4', colour: 'Royal Crimson & Mirror Glass', pricePaise: 319900, mrpPaise: 429900, stock: 50 },
+      { id: 'demo-var-lac-26', sku: 'NAV-LAC-26', title: 'Size 2.6 (60.3 mm)', size: '2.6', colour: 'Royal Crimson & Mirror Glass', pricePaise: 319900, mrpPaise: 429900, stock: 50 },
+      { id: 'demo-var-lac-28', sku: 'NAV-LAC-28', title: 'Size 2.8 (63.5 mm)', size: '2.8', colour: 'Royal Crimson & Mirror Glass', pricePaise: 319900, mrpPaise: 429900, stock: 50 },
+    ],
+  },
 ];
 
 async function seedDemoCatalog() {
@@ -191,6 +296,45 @@ async function seedDemoCatalog() {
   const prisma = new PrismaClient({ datasources: { db: { url: env.DATABASE_URL } } });
 
   try {
+    // 0. Clean up any old duplicate or typo product records before seeding
+    const typoProducts = await prisma.product.findMany({
+      where: {
+        OR: [
+          { name: { contains: 'Hydrabad', mode: 'insensitive' } },
+          { slug: { contains: 'hydrabad', mode: 'insensitive' } },
+        ],
+      },
+    });
+    const typoProdIds = typoProducts.map((p) => p.id);
+
+    if (typoProdIds.length > 0) {
+      const typoVariants = await prisma.productVariant.findMany({
+        where: { productId: { in: typoProdIds } },
+      });
+      const typoVariantIds = typoVariants.map((v) => v.id);
+
+      if (typoVariantIds.length > 0) {
+        await prisma.inventoryItem.deleteMany({
+          where: { variantId: { in: typoVariantIds } },
+        });
+        await prisma.productVariant.deleteMany({
+          where: { id: { in: typoVariantIds } },
+        });
+      }
+
+      await prisma.productImage.deleteMany({
+        where: { productId: { in: typoProdIds } },
+      });
+
+      await prisma.collectionProduct.deleteMany({
+        where: { productId: { in: typoProdIds } },
+      });
+
+      await prisma.product.deleteMany({
+        where: { id: { in: typoProdIds } },
+      });
+    }
+
     // 1. Seed Categories
     console.log('\n[1/4] Seeding Categories ("Bridal", "Handmade", etc.)...');
     for (const cat of DEMO_CATEGORIES) {
@@ -317,7 +461,7 @@ async function seedDemoCatalog() {
 
     // 4. Ensure existing standard variants also have replenished stock for test reliability
     console.log('\n[4/5] Replenishing stock on standard test variants...');
-    const testVariantIds = ['var-1-24', 'var-1-26', 'var-1-28', 'var-2-24', 'var-2-26'];
+    const testVariantIds = ['var-1-24', 'var-1-28', 'var-2-24', 'var-2-26'];
     for (const vid of testVariantIds) {
       const existing = await prisma.productVariant.findUnique({ where: { id: vid } });
       if (existing) {
@@ -327,6 +471,15 @@ async function seedDemoCatalog() {
           create: { variantId: vid, availableQty: 50, reservedQty: 0, safetyStock: 0 },
         });
       }
+    }
+    // var-1-26 is specifically verified in cart validation tests to have an available stock limit of 8
+    const existingVar126 = await prisma.productVariant.findUnique({ where: { id: 'var-1-26' } });
+    if (existingVar126) {
+      await prisma.inventoryItem.upsert({
+        where: { variantId: 'var-1-26' },
+        update: { availableQty: 8, reservedQty: 0 },
+        create: { variantId: 'var-1-26', availableQty: 8, reservedQty: 0, safetyStock: 0 },
+      });
     }
 
     // 5. Update Studio Settings for UPI Onboarding Approval & COD

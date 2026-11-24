@@ -83,11 +83,12 @@ export async function middleware(request: NextRequest) {
     (customerSessionCookie && customerSessionCookie.value && customerSessionCookie.value.trim().length >= 32)
   );
 
-  // Admin session resolution (Supabase Admin User OR verified studio session cookie)
+  // Admin session resolution (Strict Studio Admin: Supabase Admin Role OR verified studio session cookie)
+  // CRITICAL ZERO-TRUST FIX: Never treat generic supabaseUser.role === 'authenticated' as an admin.
   const adminCookieName = process.env.SESSION_COOKIE_NAME || 'nava_admin_session';
   const adminSessionCookie = request.cookies.get(adminCookieName);
   const hasAdminSession = Boolean(
-    (supabaseUser && (supabaseUser.user_metadata?.role === 'SUPER_ADMIN' || supabaseUser.user_metadata?.role === 'STORE_MANAGER' || supabaseUser.role === 'authenticated')) ||
+    (supabaseUser && (supabaseUser.user_metadata?.role === 'SUPER_ADMIN' || supabaseUser.user_metadata?.role === 'STORE_MANAGER')) ||
     (adminSessionCookie && adminSessionCookie.value && adminSessionCookie.value.trim().length >= 32)
   );
 
@@ -99,6 +100,12 @@ export async function middleware(request: NextRequest) {
       ? redirectParam
       : '/account';
     return NextResponse.redirect(new URL(destination, request.url));
+  }
+
+  // Admin Login Route Handling:
+  // If an authenticated admin visits /admin/login, automatically redirect them to /admin
+  if (pathname === '/admin/login' && hasAdminSession) {
+    return NextResponse.redirect(new URL('/admin', request.url));
   }
 
   // 3. Customer Account Protection:

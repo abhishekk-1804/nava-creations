@@ -125,7 +125,7 @@ test.describe('NAVA Prototype — Product Image Pipeline Verification Suite', ()
       }
     });
 
-    await page.goto('/products/royal-heritage-bridal-kundan-chuda-set');
+    await page.goto('/products/ruby-jadau-bridal-chuda');
     await page.waitForLoadState('networkidle');
 
     console.log(`[PDP] Total image requests tracked: ${imageRequests.length}`);
@@ -137,7 +137,7 @@ test.describe('NAVA Prototype — Product Image Pipeline Verification Suite', ()
 
     // Check main image
     const mainImg = page.locator('.aspect-square img').first();
-    expect(await mainImg.isVisible()).toBe(true);
+    await expect(mainImg).toBeVisible();
     const mainWidth = await mainImg.evaluate((el: HTMLImageElement) => el.naturalWidth);
     const mainHeight = await mainImg.evaluate((el: HTMLImageElement) => el.naturalHeight);
     console.log(`[PDP] Main Image dimensions: ${mainWidth}x${mainHeight}px`);
@@ -161,11 +161,11 @@ test.describe('NAVA Prototype — Product Image Pipeline Verification Suite', ()
 
   test('PIR-4: All 5 Prototype Products Load Successfully in Direct Navigation', async ({ page }) => {
     const products = [
-      'royal-heritage-bridal-kundan-chuda-set',
-      'temple-goddess-antique-gold-matte-kadas',
-      'shimmer-silk-thread-bangle-set-24-piece-box',
-      'handcrafted-floral-pearl-hair-jada-pin-set',
-      'traditional-meenakari-bangle-return-gift-box'
+      'ruby-jadau-bridal-chuda',
+      'antique-gold-kundan-bangles',
+      'classic-kemp-set',
+      'regal-meenakari-bridal-kada',
+      'nava-1-rupee-upi-trial-bangle'
     ];
 
     for (const slug of products) {
@@ -180,7 +180,7 @@ test.describe('NAVA Prototype — Product Image Pipeline Verification Suite', ()
       await page.waitForLoadState('networkidle');
 
       const img = page.locator('.aspect-square img').first();
-      expect(await img.isVisible()).toBe(true);
+      await expect(img).toBeVisible();
 
       const width = await img.evaluate((el: HTMLImageElement) => el.naturalWidth);
       expect(width).toBeGreaterThan(0);

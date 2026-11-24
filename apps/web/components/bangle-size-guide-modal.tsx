@@ -105,7 +105,13 @@ export function BangleSizeGuideModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="size-guide-title">
+    <div
+      data-testid="wrist-size-modal"
+      className="fixed inset-0 z-50 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="size-guide-title"
+    >
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-stone-900/60 backdrop-blur-sm transition-opacity"
@@ -141,6 +147,19 @@ export function BangleSizeGuideModal({
             >
               <CloseIcon className="w-5 h-5" />
             </button>
+          </div>
+
+          {/* Size Confidence Reassurance Banner */}
+          <div
+            data-testid="size-confidence-badge"
+            className="mx-6 mt-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs text-emerald-900"
+          >
+            <div className="flex items-center gap-2">
+              <CheckIcon className="w-4 h-4 text-emerald-700 flex-shrink-0" />
+              <span>
+                <strong>Not sure about your size?</strong> Enjoy our complimentary 7-day free size exchange on all delivered bangles.
+              </span>
+            </div>
           </div>
 
           {/* Tab Selector */}

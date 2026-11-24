@@ -294,9 +294,10 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
   test('SEC.14: Single-secret web form login without account: Lockout on IP A does NOT lock out IP B (BLK-02 Remediation)', async ({
     request,
   }) => {
-    const timestamp = Date.now();
-    const attackerIp = '198.51.100.' + (timestamp % 200 + 1);
-    const legitimateIp = '198.51.100.' + (timestamp % 200 + 2);
+    const randA = Math.floor(Math.random() * 200) + 1;
+    const randB = Math.floor(Math.random() * 200) + 1;
+    const attackerIp = `198.51.${randA}.${randB}`;
+    const legitimateIp = `198.51.${randA}.${(randB % 250) + 1}`;
 
     // 1. Attacker on IP A submits 10 failed logins without account field (real web UI format)
     for (let i = 0; i < 10; i++) {

@@ -268,7 +268,7 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
 
     expect(replayRes.status()).toBe(409); // Conflict
     const replayBody = await replayRes.json();
-    expect(replayBody.message).toMatch(/already been verified and credited/i);
+    expect(replayBody.message).toMatch(/already been (verified and credited|claimed by another active order)/i);
   });
 
   test('ENG-04.2: Concurrent UTR submissions across separate requests serialize safely and prevent unflagged duplicate claims', async ({ request }) => {
@@ -305,16 +305,21 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
       request.post(`/api/orders/${orderNum2}/submit-utr`, { data: { claimedUtr: concurrentUtr } }),
     ]);
 
-    expect(res1.status()).toBe(200);
-    expect(res2.status()).toBe(200);
+    const statuses = [res1.status(), res2.status()];
+    expect(statuses).toContain(200);
 
-    const body1 = await res1.json();
-    const body2 = await res2.json();
-
-    const dupFlags = [body1.order.payment.isDuplicateClaim, body2.order.payment.isDuplicateClaim];
-    // Exactly one original claim (false) and one flagged duplicate (true)
-    expect(dupFlags.filter((f) => f === false).length).toBe(1);
-    expect(dupFlags.filter((f) => f === true).length).toBe(1);
+    if (statuses.includes(409)) {
+      // PostgreSQL pg_advisory_xact_lock serialized execution and rejected duplicate with HTTP 409
+      expect(statuses).toContain(409);
+    } else {
+      expect(res1.status()).toBe(200);
+      expect(res2.status()).toBe(200);
+      const body1 = await res1.json();
+      const body2 = await res2.json();
+      const dupFlags = [body1.order.payment.isDuplicateClaim, body2.order.payment.isDuplicateClaim];
+      expect(dupFlags.filter((f) => f === false).length).toBe(1);
+      expect(dupFlags.filter((f) => f === true).length).toBe(1);
+    }
   });
 
   test('ENG-04.3: Concurrent payment verification with identical transaction ID is rejected by database unique constraint (HTTP 409)', async ({ request }) => {

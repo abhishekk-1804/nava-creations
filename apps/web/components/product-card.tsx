@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { ProductDto } from '@nava/domain';
 import { WhatsAppIcon } from './icons';
 import { buildWhatsAppLink } from '@/lib/config';
+import { useCart } from '@/lib/cart-context';
+import { getDeterministicProductRating } from '@/lib/review-service';
 
 interface ProductCardProps {
   product: ProductDto & { isDevelopmentPlaceholder?: boolean };
@@ -13,6 +15,10 @@ interface ProductCardProps {
 const DEFAULT_PLACEHOLDER = '/branding/nava-product-placeholder.jpg';
 
 export function ProductCard({ product }: ProductCardProps) {
+  const { addItem } = useCart();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isAdded, setIsAdded] = useState(false);
+
   const primaryImage =
     product.images && product.images.length > 0
       ? product.images.find((img) => img.isPrimary) || product.images[0]
@@ -60,6 +66,39 @@ export function ProductCard({ product }: ProductCardProps) {
     `Hello NAVA Creations Bengaluru, I am inquiring about "${product.name}" (${formatPrice(product.pricePaise)}). Could you assist with size availability and bridal delivery timelines?`
   );
 
+  const defaultVariant = product.variants?.find((v) => v.isActive) || product.variants?.[0];
+  const defaultSize = defaultVariant?.size || (availableSizes.length > 0 ? availableSizes[0] : null);
+
+  const ratingData = getDeterministicProductRating(product.slug || product.id);
+  const averageRating = (product as any).averageRating || ratingData.averageRating;
+  const ratingCount = (product as any).ratingCount || ratingData.ratingCount;
+
+  const handleQuickAdd = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!product.isAvailable || isSubmitting) return;
+
+    setIsSubmitting(true);
+    try {
+      addItem({
+        productId: product.id,
+        variantId: defaultVariant?.id || 'standard',
+        name: product.name,
+        size: defaultSize || null,
+        sku: defaultVariant?.sku || product.sku || product.id,
+        pricePaise: defaultVariant?.pricePaise || product.pricePaise,
+        compareAtPricePaise: defaultVariant?.mrpPaise || product.compareAtPricePaise,
+        imageUrl: primaryImage?.url || null,
+        quantity: 1,
+        maxStock: defaultVariant?.availableStock ?? 10,
+      });
+      setIsAdded(true);
+      setTimeout(() => setIsAdded(false), 1500);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
     <article className="group relative flex flex-col bg-white rounded-xl border border-stone-200/90 hover:border-brand-gold/60 overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300">
       {/* Image Container */}
@@ -82,14 +121,14 @@ export function ProductCard({ product }: ProductCardProps) {
         />
 
         {/* Status Badges */}
-        <div className="absolute top-2.5 left-2.5 flex flex-col gap-1.5 z-10">
+        <div className="absolute top-2.5 left-2.5 flex flex-col gap-1.5 z-10 pointer-events-none">
           {product.isFeatured && (
-            <span className="px-2.5 py-0.5 text-[10px] uppercase tracking-wider font-semibold bg-brand-maroon text-white rounded shadow-sm">
+            <span className="backdrop-blur-md bg-white/90 text-brand-maroon border border-brand-maroon/20 text-[10px] font-bold tracking-wide uppercase px-2 py-1 rounded shadow-sm">
               Featured
             </span>
           )}
           {discountPercent > 0 && (
-            <span className="px-2.5 py-0.5 text-[10px] uppercase tracking-wider font-bold bg-amber-700 text-white rounded shadow-sm">
+            <span className="backdrop-blur-md bg-white/90 text-amber-800 border border-amber-300/40 text-[10px] font-bold tracking-wide uppercase px-2 py-1 rounded shadow-sm">
               {discountPercent}% Off &bull; Save {formatPrice(savingsPaise)}
             </span>
           )}
@@ -116,6 +155,15 @@ export function ProductCard({ product }: ProductCardProps) {
           <h3 className="font-serif text-base font-medium text-stone-900 line-clamp-2 group-hover:text-brand-maroon transition-colors leading-snug">
             <Link href={`/products/${product.slug}`}>{product.name}</Link>
           </h3>
+
+          {/* Star Rating Row */}
+          <div className="flex items-center gap-1.5 mt-1.5" data-testid="product-card-rating">
+            <span className="inline-flex items-center gap-0.5 text-amber-600 font-semibold text-[11px] leading-none">
+              <span>{averageRating.toFixed(1)}</span>
+              <span className="text-amber-500 text-[11px]">★</span>
+            </span>
+            <span className="text-[11px] text-stone-400 font-medium">({ratingCount})</span>
+          </div>
 
           {/* Size Pills Row */}
           {availableSizes.length > 0 ? (
@@ -155,22 +203,45 @@ export function ProductCard({ product }: ProductCardProps) {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <a
               href={whatsappInquiryUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-w-[44px] min-h-[44px] p-2 rounded-xl border border-emerald-600/30 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-600 transition-colors flex items-center justify-center shrink-0"
+              className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] p-2 rounded-xl border border-emerald-600/30 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-600 transition-colors flex items-center justify-center shrink-0"
               aria-label={`Ask about ${product.name} on WhatsApp`}
               title="Ask on WhatsApp"
             >
-              <WhatsAppIcon className="w-5 h-5" />
+              <WhatsAppIcon className="w-4 h-4 sm:w-5 sm:h-5" />
             </a>
+
+            <button
+              type="button"
+              onClick={handleQuickAdd}
+              disabled={!product.isAvailable || isSubmitting}
+              aria-label={`Add ${product.name} to bag`}
+              data-testid="quick-add-to-bag"
+              className="min-h-[40px] sm:min-h-[44px] px-3 sm:px-3.5 py-2 bg-brand-cream/90 hover:bg-brand-cream text-brand-maroon hover:text-brand-deepMaroon border border-brand-maroon/20 hover:border-brand-maroon/40 text-xs font-semibold rounded-xl transition-all shadow-sm flex items-center justify-center gap-1 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isSubmitting ? (
+                <svg className="animate-spin w-3.5 h-3.5 text-brand-maroon" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                </svg>
+              ) : isAdded ? (
+                <span className="text-emerald-700 font-bold">✓ Added</span>
+              ) : (
+                <>
+                  <span className="font-bold text-sm leading-none">+</span>
+                  <span>Bag</span>
+                </>
+              )}
+            </button>
 
             <Link
               href={`/products/${product.slug}`}
               prefetch={true}
-              className="min-h-[44px] px-4 py-2.5 bg-brand-maroon hover:bg-brand-deepMaroon text-white text-xs font-semibold rounded-xl transition-colors shadow-sm flex items-center justify-center"
+              className="min-h-[40px] sm:min-h-[44px] px-3 sm:px-4 py-2 bg-brand-maroon hover:bg-brand-deepMaroon text-white text-xs font-semibold rounded-xl transition-colors shadow-sm flex items-center justify-center whitespace-nowrap"
             >
               View Piece
             </Link>

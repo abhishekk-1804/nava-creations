@@ -17,7 +17,7 @@ test.describe('Customer Trust & Policy Accuracy Audit Suite', () => {
     for (const route of POLICY_ROUTES) {
       const response = await page.goto(route);
       expect(response?.status(), `Route ${route} should return HTTP 200`).toBe(200);
-      await expect(page.locator('h1')).toBeVisible();
+      await expect(page.locator('h1').first()).toBeVisible();
     }
   });
 
@@ -32,22 +32,11 @@ test.describe('Customer Trust & Policy Accuracy Audit Suite', () => {
   });
 
   test('POL-03: Checkout page renders terms and privacy agreement links', async ({ page }) => {
+    await page.goto('/products/ruby-jadau-bridal-chuda');
+    await page.click('button:has-text("Add to Bag")');
     await page.goto('/checkout');
-    // If empty cart, visit product and add to cart first
-    if (await page.locator('text=Your Shopping Bag is Empty').isVisible()) {
-      await page.goto('/products/bespoke-kundan-heirloom-bridal-chuda-set');
-      await page.waitForLoadState('networkidle');
-      const sizeButton = page.getByRole('button', { name: /Size 2\.6/ });
-      if (await sizeButton.isVisible()) {
-        await sizeButton.click();
-      }
-      const addBtn = page.getByRole('button', { name: 'Add to Bag' });
-      await addBtn.click();
-      await page.getByRole('link', { name: /View Bag & Full Details/i }).click();
-      await page.getByRole('link', { name: /Proceed to Secure Checkout/i }).click();
-    }
 
-    await expect(page.locator('text=By confirming your order, you agree to our')).toBeVisible();
+    await expect(page.locator('text=By confirming your order, you agree to our').first()).toBeVisible({ timeout: 10000 });
     await expect(page.locator('a[href="/policies/terms"]').first()).toBeVisible();
     await expect(page.locator('a[href="/policies/privacy"]').first()).toBeVisible();
     await expect(page.locator('a[href="/policies/returns"]').first()).toBeVisible();
@@ -59,6 +48,7 @@ test.describe('Customer Trust & Policy Accuracy Audit Suite', () => {
 
   test('POL-04: Terms & Conditions discloses unregistered small artisanal business status without invented corporate form', async ({ page }) => {
     await page.goto('/policies/terms');
+    await expect(page.locator('h1').first()).toBeVisible();
     const body = await page.locator('body').innerText();
 
     // Must identify as NAVA CREATIONS in Bengaluru, Karnataka
@@ -80,6 +70,7 @@ test.describe('Customer Trust & Policy Accuracy Audit Suite', () => {
 
   test('POL-05: Pricing section clarifies tax status without claiming uncollected GST', async ({ page }) => {
     await page.goto('/policies/terms');
+    await expect(page.locator('h1').first()).toBeVisible();
     const body = await page.locator('body').innerText();
 
     // Clarifies that business operates under threshold exemption and does not collect GST
@@ -93,6 +84,7 @@ test.describe('Customer Trust & Policy Accuracy Audit Suite', () => {
 
   test('POL-06: About page states Bengaluru workshop exists without exposing street address or retail walk-ins', async ({ page }) => {
     await page.goto('/about');
+    await expect(page.locator('h1').first()).toBeVisible();
     const body = await page.locator('body').innerText();
 
     // Factual workshop confirmation in Bengaluru
@@ -117,6 +109,7 @@ test.describe('Customer Trust & Policy Accuracy Audit Suite', () => {
 
   test('POL-07: Shipping policy confirms delivery estimates are confirmed directly and removes unverified promises', async ({ page }) => {
     await page.goto('/policies/shipping');
+    await expect(page.locator('h1').first()).toBeVisible();
     const body = await page.locator('body').innerText();
 
     // Factual packaging and dispatch description
@@ -139,6 +132,7 @@ test.describe('Customer Trust & Policy Accuracy Audit Suite', () => {
 
   test('POL-08: Returns policy provides fair remedies without absolute 24-hr video barrier or blanket custom exclusions', async ({ page }) => {
     await page.goto('/policies/returns');
+    await expect(page.locator('h1').first()).toBeVisible();
     const body = await page.locator('body').innerText();
 
     // Remedies for damaged, defective, or incorrect items
@@ -176,6 +170,7 @@ test.describe('Customer Trust & Policy Accuracy Audit Suite', () => {
 
   test('POL-09: Privacy policy accurately describes implemented data flows and omits invented third-party processors', async ({ page }) => {
     await page.goto('/policies/privacy');
+    await expect(page.locator('h1').first()).toBeVisible();
     const body = await page.locator('body').innerText();
 
     // Actual collected data

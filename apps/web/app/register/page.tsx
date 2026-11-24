@@ -7,7 +7,23 @@ import { UserIcon, ArrowRightIcon, AlertCircleIcon, CheckIcon, ShieldCheckIcon }
 
 function RegisterForm() {
   const searchParams = useSearchParams();
-  const redirectUrl = searchParams.get('redirect') || '/account';
+  const rawRedirect = searchParams.get('redirect');
+  let redirectUrl = '/account';
+  if (rawRedirect) {
+    try {
+      const decoded = decodeURIComponent(rawRedirect);
+      if (
+        decoded.startsWith('/') &&
+        !decoded.startsWith('//') &&
+        !decoded.startsWith('/login') &&
+        !decoded.startsWith('/register')
+      ) {
+        redirectUrl = decoded;
+      }
+    } catch {
+      redirectUrl = '/account';
+    }
+  }
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');

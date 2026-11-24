@@ -28,6 +28,7 @@ export function Header() {
     { label: 'Handmade Bangles', href: '/shop?category=handmade-bangles' },
     { label: 'Bridal Sets', href: '/collections/bridal-edit-2026' },
     { label: 'Kundan Artistry', href: '/collections/kundan-artistry' },
+    { label: 'Track Order', href: '/track' },
     { label: 'Return Gifts', href: '/shop?category=return-gifts' },
     { label: 'Contact & Studio', href: '/contact' },
   ];
@@ -44,7 +45,7 @@ export function Header() {
     <>
       <header className="sticky top-0 z-40 bg-brand-ivory/95 backdrop-blur-md border-b border-brand-sand/80 shadow-sm transition-all print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20">
+          <div className="flex items-center justify-between h-20 gap-4 xl:gap-8">
             {/* Mobile menu trigger */}
             <div className="flex items-center lg:hidden">
               <button
@@ -58,7 +59,7 @@ export function Header() {
             </div>
 
             {/* Brand Logo / Wordmark */}
-            <div className="flex-1 lg:flex-none text-center lg:text-left">
+            <div className="flex-1 lg:flex-none text-center lg:text-left flex-shrink-0">
               <Link
                 href="/"
                 prefetch={true}
@@ -75,7 +76,7 @@ export function Header() {
             </div>
 
             {/* Desktop Navigation Links */}
-            <nav className="hidden lg:flex items-center space-x-8">
+            <nav className="hidden lg:flex items-center gap-5 xl:gap-8 flex-shrink-0">
               {navLinks.map((link) => {
                 const isActive = pathname === link.href;
                 return (
@@ -83,7 +84,7 @@ export function Header() {
                     key={link.href}
                     href={link.href}
                     prefetch={true}
-                    className={`text-sm tracking-wide transition-all py-1 ${
+                    className={`text-xs xl:text-sm tracking-wide transition-all py-1 whitespace-nowrap flex-shrink-0 ${
                       isActive
                         ? 'text-brand-maroon font-semibold border-b-2 border-brand-gold'
                         : 'text-stone-700 hover:text-brand-maroon font-normal'

@@ -32,8 +32,8 @@ test.describe('NAVA Prototype — High-Resolution Screenshot Capture Suite', () 
 
     // 3. Product Detail Page
     console.log('Capturing 03_product_detail.png...');
-    // Find first product link or direct navigate to kalamkari-cotton-shirt
-    await page.goto('/products/kalamkari-cotton-shirt');
+    // Find first product link or direct navigate to ruby-jadau-bridal-chuda
+    await page.goto('/products/ruby-jadau-bridal-chuda');
     await page.waitForLoadState('networkidle');
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '03_product_detail.png'), fullPage: true });
 
@@ -57,9 +57,14 @@ test.describe('NAVA Prototype — High-Resolution Screenshot Capture Suite', () 
 
     // 6. Log in as Customer and capture Customer Account Dashboard
     console.log('Capturing 06_customer_account.png...');
-    await page.fill('input[type="email"]', 'customer@nava-creations.in');
-    await page.fill('input[type="password"]', 'Customer@1234');
-    await page.click('button[type="submit"]');
+    const seedBtn = page.locator('button:has-text("Instant Seed Login")');
+    if (await seedBtn.isVisible()) {
+      await seedBtn.click();
+    } else {
+      await page.fill('input[name="identifier"]', 'customer@nava-creations.in');
+      await page.fill('input[type="password"]', 'Password123!');
+      await page.click('button[type="submit"]');
+    }
     await page.waitForURL('**/account', { timeout: 15000 });
     await page.waitForLoadState('networkidle');
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '06_customer_account.png'), fullPage: true });
@@ -105,8 +110,7 @@ test.describe('NAVA Prototype — High-Resolution Screenshot Capture Suite', () 
 
     // 10. Admin Studio Dashboard
     console.log('Capturing 10_admin_overview.png...');
-    await adminPage.fill('input[type="email"]', 'admin@nava-creations.internal');
-    await adminPage.fill('input[type="password"]', 'Admin@Nava2026!');
+    await adminPage.fill('input[type="password"]', 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90');
     await adminPage.click('button[type="submit"]');
     await adminPage.waitForURL('**/admin', { timeout: 15000 });
     await adminPage.waitForLoadState('networkidle');

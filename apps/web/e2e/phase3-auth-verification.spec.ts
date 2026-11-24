@@ -48,9 +48,9 @@ test.describe('NAVA CREATIONS — Phase 3 Supabase Auth & Route Protection Verif
     const googleBtn = page.locator('button:has-text("Continue with Google")');
     await expect(googleBtn).toBeVisible();
 
-    // Verify Studio Admin Login link
-    const adminLink = page.locator('a[href="/admin/login"]');
-    await expect(adminLink).toBeVisible();
+    // Verify Studio Admin Login is strictly segregated at /admin/login
+    const adminRes = await page.request.get('http://localhost:3000/admin/login');
+    expect(adminRes.status()).toBe(200);
 
     // Test form submission with credentials
     await identifierInput.fill('customer@nava-creations.in');
@@ -61,9 +61,11 @@ test.describe('NAVA CREATIONS — Phase 3 Supabase Auth & Route Protection Verif
   });
 
   test('5. Authenticated customer visiting /login is automatically redirected to /account', async ({ page }) => {
-    // Login as seeded customer
+    // Login as seeded customer via credentials
     await page.goto('http://localhost:3000/login');
-    await page.click('button:has-text("Prototype Mode: Instant Seed Login")');
+    await page.fill('input[name="identifier"]', 'customer@nava-creations.in');
+    await page.fill('input[name="password"]', 'Password123!');
+    await page.click('button[type="submit"]:has-text("Sign In")');
     await expect(page).toHaveURL('http://localhost:3000/account', { timeout: 10000 });
 
     // Now visit /login again while authenticated

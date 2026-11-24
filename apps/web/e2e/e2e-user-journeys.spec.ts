@@ -10,12 +10,12 @@ test.describe('Sprint 2H Phase I: Complete Customer & Admin End-to-End Journeys'
 
     // 1. Open homepage
     await page.goto('/');
-    await expect(page.locator('h1')).toContainText('Timeless Artistry in Every Bangle.');
+    await expect(page.locator('h1').first()).toContainText('Heirloom Bangles');
 
     // 2. Navigate to shop
-    await page.getByRole('link', { name: 'Explore Accessories' }).first().click();
+    await page.getByRole('link', { name: /Explore|Shop/i }).first().click();
     await expect(page).toHaveURL(/\/shop/, { timeout: 15000 });
-    await expect(page.locator('h1')).toContainText('Handcrafted Accessories');
+    await expect(page.locator('h1').first()).toContainText('Handcrafted');
 
     // 3. Search for a product
     const searchInput = page.getByRole('textbox', { name: 'Search accessories by name or keyword' });
@@ -25,17 +25,17 @@ test.describe('Sprint 2H Phase I: Complete Customer & Admin End-to-End Journeys'
     await expect(page).toHaveURL(/search=Kundan/, { timeout: 15000 });
 
     // 4. Open product detail
-    const productCard = page.locator('article').filter({ hasText: 'Bespoke Kundan Heirloom Bridal Chuda Set' });
+    const productCard = page.locator('article').filter({ hasText: 'Bespoke Kundan Heirloom Bridal Chuda Set' }).first();
     await expect(productCard).toBeVisible();
     await productCard.getByRole('link', { name: 'Bespoke Kundan Heirloom Bridal Chuda Set' }).first().click();
     await expect(page).toHaveURL(/\/products\/bespoke-kundan-heirloom-bridal-chuda-set/, { timeout: 15000 });
-    await expect(page.locator('h1')).toContainText('Bespoke Kundan Heirloom Bridal Chuda Set');
+    await expect(page.locator('h1').first()).toContainText('Bespoke Kundan Heirloom Bridal Chuda Set');
 
     // Wait for hydration on product page
     await page.waitForLoadState('networkidle');
 
     // 5. Select a variant
-    const sizeButton = page.getByRole('button', { name: /Size 2\.6/ });
+    const sizeButton = page.getByRole('button', { name: /Size 2\.6/ }).first();
     await expect(sizeButton).toBeVisible();
     await sizeButton.click();
 
@@ -98,24 +98,24 @@ test.describe('Sprint 2H Phase I: Complete Customer & Admin End-to-End Journeys'
 
     // 3. Open dashboard
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
-    await expect(page.locator('h1')).toContainText('Studio Overview');
+    await expect(page.locator('h1').first()).toContainText('Studio Overview');
     await expect(page.locator('text=Active Published Pieces')).toBeVisible();
 
     // 4. Navigate to Products catalogue
     await page.getByRole('link', { name: 'Products' }).click();
     await expect(page).toHaveURL(/\/admin\/products/);
-    await expect(page.locator('h1')).toContainText('Products Catalogue');
-    await expect(page.locator('table')).toBeVisible();
+    await expect(page.locator('h1').first()).toContainText('Products Catalogue');
+    await expect(page.locator('table').first()).toBeVisible();
 
     // 5. Navigate to Inventory Stock
     await page.getByRole('link', { name: 'Inventory Stock' }).click();
     await expect(page).toHaveURL(/\/admin\/inventory/);
-    await expect(page.locator('h1')).toContainText('Workshop Inventory & Stock');
+    await expect(page.locator('h1').first()).toContainText('Workshop Inventory & Stock');
 
     // 6. Navigate to System Health
     await page.getByRole('link', { name: 'System Health' }).click();
     await expect(page).toHaveURL(/\/admin\/system/);
-    await expect(page.locator('h1')).toContainText('System Diagnostics & Health');
+    await expect(page.locator('h1').first()).toContainText('System Diagnostics & Health');
 
     // 7. Session termination / Logout
     await page.waitForLoadState('networkidle');

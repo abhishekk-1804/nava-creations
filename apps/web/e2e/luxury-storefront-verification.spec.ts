@@ -53,12 +53,12 @@ test.describe('NAVA CREATIONS — Luxury Storefront & Conversion Verification Su
     await expect(page.locator('h1').first()).toContainText('Heirloom Bangles, Crafted for Your Sacred Moments.');
 
     // Right-column Arched Luxury Showcase Card
-    await expect(page.locator('text=The 2026 Bridal Chuda')).toBeVisible();
-    await expect(page.locator('text=Custom Bridal Orders: 7–14 Days Handcrafted')).toBeVisible();
+    await expect(page.locator('text=The 2026 Bridal Chuda').first()).toBeVisible();
+    await expect(page.locator('text=Custom Bridal Orders: 7–14 Days Handcrafted').first()).toBeVisible();
 
     // Sizing pills inside hero
     for (const size of ['2.2', '2.4', '2.6', '2.8', '2.10']) {
-      await expect(page.locator(`button[title="View details for size ${size}"]`)).toBeVisible();
+      await expect(page.locator(`button[title="View details for size ${size}"]`).first()).toBeVisible();
     }
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '02_editorial_hero.png') });
@@ -81,7 +81,7 @@ test.describe('NAVA CREATIONS — Luxury Storefront & Conversion Verification Su
     await expect(page.locator('text=Featured Pieces').first()).toBeVisible();
 
     // Verify Bridal Chuda Set card
-    const chudaCard = page.locator('article', { hasText: 'Bridal Chuda Set' });
+    const chudaCard = page.locator('article', { hasText: /Chuda Set/ }).first();
     await expect(chudaCard).toBeVisible();
 
     // Ensure zero XML parser error strings
@@ -104,12 +104,12 @@ test.describe('NAVA CREATIONS — Luxury Storefront & Conversion Verification Su
 
     // Check Bridal Edit 2026 banner on homepage
     await expect(page.locator('text=BRIDAL TROUSSEAU • 2026').first()).toBeVisible();
-    await expect(page.getByText('Pillar I', { exact: true })).toBeVisible();
-    await expect(page.getByText('Bridal Chuda Sets', { exact: true })).toBeVisible();
-    await expect(page.getByText('Pillar II', { exact: true })).toBeVisible();
-    await expect(page.locator('text=Temple Kundan Kadas')).toBeVisible();
-    await expect(page.getByText('Pillar III', { exact: true })).toBeVisible();
-    await expect(page.locator('text=Sangeet Favours')).toBeVisible();
+    await expect(page.getByText('Pillar I', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Bridal Chuda Sets', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Pillar II', { exact: true }).first()).toBeVisible();
+    await expect(page.locator('text=Temple Kundan Kadas').first()).toBeVisible();
+    await expect(page.getByText('Pillar III', { exact: true }).first()).toBeVisible();
+    await expect(page.locator('text=Sangeet Favours').first()).toBeVisible();
 
     // Check Lookbook button
     const lookbookBtn = page.getByRole('link', { name: 'Download 2026 Lookbook (PDF)' });
@@ -132,12 +132,12 @@ test.describe('NAVA CREATIONS — Luxury Storefront & Conversion Verification Su
     await expect(page.locator('text=1-micron 22K electro-gold plating').first()).toBeVisible();
 
     // Sizing table
-    await expect(page.locator('text=Official Bangle Wrist-Sizing Guide (2.2 – 2.10)')).toBeVisible();
-    await expect(page.locator('table')).toBeVisible();
+    await expect(page.locator('text=Official Bangle Wrist-Sizing Guide (2.2 – 2.10)').first()).toBeVisible();
+    await expect(page.locator('table').first()).toBeVisible();
     await expect(page.locator('td:has-text("2.6")').first()).toBeVisible();
 
     // Booking Desk
-    await expect(page.locator('text=Bridal Trousseau & Bulk Return Gift Booking Desk')).toBeVisible();
+    await expect(page.locator('text=Bridal Trousseau & Bulk Return Gift Booking Desk').first()).toBeVisible();
     await expect(page.locator('text=+91 72046 28513').first()).toBeVisible();
     await expect(page.locator('text=+91 63612 00493').first()).toBeVisible();
     await expect(page.locator('text=@nava__creationsss').first()).toBeVisible();

@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { AnnouncementBar } from './announcement-bar';
 import { Header } from './header';
 import { Footer } from './footer';
+import { CartNotificationBar } from './cart-notification-bar';
 
 const CartDrawer = dynamic(
   () => import('./cart-drawer').then((mod) => mod.CartDrawer),
@@ -25,6 +26,7 @@ export function StorefrontShell({ children }: { children: React.ReactNode }) {
       <AnnouncementBar />
       <Header />
       <CartDrawer />
+      <CartNotificationBar />
       <main className="flex-1">{children}</main>
       <Footer />
     </div>

@@ -123,7 +123,10 @@ export function CartDrawer() {
                           </button>
                         </div>
                         {item.size && (
-                          <span className="inline-block mt-1 px-2 py-0.5 text-[11px] bg-stone-100 text-stone-700 rounded font-medium">
+                          <span
+                            data-testid="cart-item-size-badge"
+                            className="inline-block mt-1 px-2 py-0.5 text-[11px] bg-stone-100 text-stone-700 rounded font-medium"
+                          >
                             Size: {item.size}
                           </span>
                         )}
@@ -195,6 +198,15 @@ export function CartDrawer() {
                   <span>View Bag &amp; Full Details</span>
                   <ArrowRightIcon className="w-4 h-4" />
                 </Link>
+
+                <button
+                  type="button"
+                  data-testid="drawer-continue-shopping-btn"
+                  onClick={closeDrawer}
+                  className="w-full py-2.5 px-4 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded text-sm font-medium transition-colors text-center"
+                >
+                  Continue Shopping
+                </button>
 
                 <a
                   href={buildWhatsAppLink(generateWhatsAppMessage())}

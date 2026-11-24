@@ -16,6 +16,7 @@ import {
   AlertCircleIcon,
 } from '@/components/icons';
 import { buildWhatsAppLink } from '@/lib/config';
+import { trackFunnelEvent } from '@/lib/analytics';
 
 export default function CartPage() {
   const {
@@ -55,6 +56,19 @@ export default function CartPage() {
     }
   }, [items.length, validateCartWithServer]);
 
+  const isTrialCart = items.some(
+    (it) => it.sku === 'NAV-DEMO-UPI-1RS' || it.name.includes('₹1') || it.pricePaise === 100
+  );
+  const MILESTONE_1_PAISE = freeShippingThresholdPaise; // ₹1,999 default
+  const MILESTONE_2_PAISE = 349900; // ₹3,499
+  const isFreeShippingUnlocked = isTrialCart || subtotalPaise >= MILESTONE_1_PAISE;
+  const isCashbackUnlocked = isTrialCart || subtotalPaise >= MILESTONE_2_PAISE;
+  const remainingForM1 = Math.max(0, MILESTONE_1_PAISE - subtotalPaise);
+  const remainingForM2 = Math.max(0, MILESTONE_2_PAISE - subtotalPaise);
+  const percentComplete = isCashbackUnlocked
+    ? 100
+    : Math.min(100, Math.round((subtotalPaise / MILESTONE_2_PAISE) * 100));
+
   const generateWhatsAppOrder = () => {
     let msg = 'Hello NAVA Creations! I would like to place an order from your website:\n\n';
     items.forEach((item, idx) => {
@@ -90,6 +104,74 @@ export default function CartPage() {
             : 'Your bag is currently empty.'}
         </p>
       </div>
+
+      {/* Dynamic Tiered Milestone Reward Bar */}
+      {items.length > 0 && (
+        <div
+          data-testid="shipping-progress-bar"
+          className="p-4 sm:p-5 bg-white rounded-xl border border-brand-sand/80 shadow-xs space-y-3"
+        >
+          <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2">
+              <TruckIcon className="w-4 h-4 text-brand-maroon flex-shrink-0" />
+              {isCashbackUnlocked ? (
+                <span className="font-semibold text-emerald-800">
+                  🎉 VIP Rewards Unlocked: Complimentary Insured Shipping + ₹250 Instant NAVA Wallet Cashback!
+                </span>
+              ) : isFreeShippingUnlocked ? (
+                <span className="text-stone-700">
+                  <strong className="text-emerald-700">✓ Complimentary Insured Shipping Unlocked!</strong>{' '}
+                  Add <strong className="text-brand-maroon">{formatPrice(remainingForM2)}</strong> more to unlock <strong className="text-amber-700">+₹250 NAVA Wallet Cashback</strong>.
+                </span>
+              ) : (
+                <span className="text-stone-700">
+                  Add <strong className="text-brand-maroon">{formatPrice(remainingForM1)}</strong> more for <strong>Complimentary Insured Shipping</strong> (over {formatPrice(MILESTONE_1_PAISE)})
+                </span>
+              )}
+            </div>
+            <span className="font-mono text-[11px] font-semibold text-stone-600 bg-stone-100 px-2 py-0.5 rounded">
+              {percentComplete}%
+            </span>
+          </div>
+
+          <div className="relative w-full bg-stone-100 rounded-full h-3 overflow-hidden">
+            <div
+              className={`h-3 rounded-full transition-all duration-500 ${
+                isCashbackUnlocked
+                  ? 'bg-gradient-to-r from-emerald-500 to-amber-500'
+                  : isFreeShippingUnlocked
+                  ? 'bg-emerald-600'
+                  : 'bg-brand-maroon'
+              }`}
+              style={{ width: `${percentComplete}%` }}
+            />
+          </div>
+
+          {/* Milestone Badges Strip */}
+          <div className="flex items-center justify-between text-[11px] pt-1 border-t border-stone-100 text-stone-500">
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isFreeShippingUnlocked ? 'bg-emerald-600' : 'bg-stone-300'
+                }`}
+              />
+              <span className={isFreeShippingUnlocked ? 'text-emerald-800 font-semibold' : ''}>
+                ₹1,999: Free Insured Courier
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isCashbackUnlocked ? 'bg-amber-500' : 'bg-stone-300'
+                }`}
+              />
+              <span className={isCashbackUnlocked ? 'text-amber-800 font-semibold' : ''}>
+                ₹3,499: +₹250 Wallet Cashback
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {warnings.length > 0 && (
         <div className="p-4 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg text-xs space-y-1">
@@ -164,7 +246,10 @@ export default function CartPage() {
 
                       <div className="flex flex-wrap items-center gap-2 mt-1">
                         {item.size && (
-                          <span className="px-2 py-0.5 text-xs bg-brand-cream text-stone-800 rounded font-medium">
+                          <span
+                            data-testid="cart-item-size-badge"
+                            className="px-2 py-0.5 text-xs bg-brand-cream text-stone-800 rounded font-medium"
+                          >
                             Size: {item.size}
                           </span>
                         )}
@@ -217,7 +302,12 @@ export default function CartPage() {
             </div>
 
             <div className="flex justify-between items-center text-xs text-stone-500 pt-2">
-              <Link href="/shop" prefetch={true} className="hover:text-brand-maroon underline">
+              <Link
+                href="/shop"
+                prefetch={true}
+                data-testid="cart-continue-shopping-btn"
+                className="hover:text-brand-maroon underline font-medium"
+              >
                 &larr; Continue Shopping
               </Link>
               <button
@@ -266,6 +356,7 @@ export default function CartPage() {
                 <Link
                   href={isValidating ? '#' : '/checkout'}
                   prefetch={true}
+                  onClick={() => trackFunnelEvent('start_checkout', { subtotalPaise, totalItems })}
                   className={`w-full flex items-center justify-center gap-2 py-3.5 px-4 bg-brand-maroon text-white rounded-lg text-sm font-semibold hover:bg-brand-deepMaroon transition-all shadow-sm hover:shadow ${
                     isValidating ? 'opacity-70 cursor-not-allowed pointer-events-none' : ''
                   }`}

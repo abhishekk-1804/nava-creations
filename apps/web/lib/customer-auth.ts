@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import { createServerClient } from '@supabase/ssr';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { ConflictError, ValidationError, NotFoundError } from '@nava/shared';
+import { compareIndianPhones } from './format-utils';
 
 /**
  * Verifies a plaintext password against a stored scrypt hash using timingSafeEqual.
@@ -455,11 +456,10 @@ export async function claimGuestOrder(params: {
 
   // 2. Check verified phone match
   if (!isAuthorized && claimantPhone) {
-    const cleanClaimantPhone = claimantPhone.replace(/[^\d]/g, '').slice(-10);
     const shippingAddr = (order.shippingAddress as Record<string, any>) || {};
-    const orderPhone = (shippingAddr.phone || '').replace(/[^\d]/g, '').slice(-10);
+    const orderPhone = shippingAddr.phone || '';
 
-    if (cleanClaimantPhone && orderPhone && cleanClaimantPhone === orderPhone) {
+    if (compareIndianPhones(claimantPhone, orderPhone)) {
       isAuthorized = true;
     }
   }
@@ -492,6 +492,56 @@ export async function claimGuestOrder(params: {
     orderNumber,
     message: `Order ${orderNumber} has been successfully claimed and linked to your account.`,
   };
+}
+
+/**
+ * Automatically links unassigned guest orders (where userId === null)
+ * to an authenticated customer account matching by verified email or mobile phone.
+ */
+export async function autoLinkGuestOrders(params: {
+  userId: string;
+  email?: string | null;
+  phone?: string | null;
+}): Promise<number> {
+  const { userId, email, phone } = params;
+  if (!userId || (!email && !phone)) return 0;
+
+  const cleanEmail = email ? email.trim().toLowerCase() : null;
+
+  try {
+    const unlinkedOrders = await prisma.order.findMany({
+      where: { userId: null },
+      select: { id: true, shippingAddress: true, billingAddress: true },
+    });
+
+    const matchingIds: string[] = [];
+    for (const ord of unlinkedOrders) {
+      const sAddr = (ord.shippingAddress as Record<string, any>) || {};
+      const bAddr = (ord.billingAddress as Record<string, any>) || {};
+
+      const ordEmail = (sAddr.email || bAddr.email || '').trim().toLowerCase();
+      const ordPhone = sAddr.phone || bAddr.phone || '';
+
+      const emailMatches = Boolean(cleanEmail && ordEmail && cleanEmail === ordEmail);
+      const phoneMatches = Boolean(phone && ordPhone && compareIndianPhones(phone, ordPhone));
+
+      if (emailMatches || phoneMatches) {
+        matchingIds.push(ord.id);
+      }
+    }
+
+    if (matchingIds.length > 0) {
+      await prisma.order.updateMany({
+        where: { id: { in: matchingIds }, userId: null },
+        data: { userId },
+      });
+    }
+
+    return matchingIds.length;
+  } catch (err) {
+    console.error('[autoLinkGuestOrders] Failed to link orders:', err);
+    return 0;
+  }
 }
 
 /**

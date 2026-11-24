@@ -5,6 +5,11 @@ import Link from 'next/link';
 import { ShoppingBagIcon, AlertCircleIcon } from '@/components/admin-icons';
 import { CheckIcon } from '@/components/icons';
 import { OrderDto } from '@/lib/order-service';
+import {
+  exportOrdersToExcel,
+  exportOrdersToPdf,
+  exportOrdersToWord,
+} from '@/lib/export-reports';
 
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<OrderDto[]>([]);
@@ -22,6 +27,7 @@ export default function AdminOrdersPage() {
   // AWB Fulfillment Modal State
   const [shippingOrder, setShippingOrder] = useState<OrderDto | null>(null);
   const [courierAwb, setCourierAwb] = useState('');
+  const [selectedCourier, setSelectedCourier] = useState('BlueDart Express');
   const [isShipping, setIsShipping] = useState(false);
 
   // Refund Modal State
@@ -30,6 +36,51 @@ export default function AdminOrdersPage() {
   const [refundReason, setRefundReason] = useState('Customer cancellation request');
   const [refundBankRef, setRefundBankRef] = useState('');
   const [isRefunding, setIsRefunding] = useState(false);
+
+  // Return & Size Exchange State
+  const [returnRequests, setReturnRequests] = useState<Array<{
+    id: string;
+    orderId: string;
+    reason: string;
+    status: string;
+    createdAt: string;
+    order?: { orderNumber: string; totalPaise: number };
+  }>>([]);
+  const [isProcessingReturn, setIsProcessingReturn] = useState<string | null>(null);
+
+  const fetchReturns = async () => {
+    try {
+      const res = await fetch('/api/admin/returns');
+      if (res.ok) {
+        const data = await res.json();
+        setReturnRequests(data.returns || []);
+      }
+    } catch {}
+  };
+
+  const handleUpdateReturnStatus = async (returnId: string, newStatus: 'APPROVED' | 'REJECTED') => {
+    setIsProcessingReturn(returnId);
+    try {
+      const res = await fetch(`/api/admin/returns/${returnId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (res.ok) {
+        setActionMessage(`Return request #${returnId.slice(0, 8)} ${newStatus.toLowerCase()} successfully.`);
+        fetchOrders(statusFilter);
+        fetchReturns();
+        setTimeout(() => setActionMessage(null), 4000);
+      } else {
+        const err = await res.json();
+        setErrorMessage(err.error || 'Failed to update return request');
+      }
+    } catch {
+      setErrorMessage('Network error while updating return request');
+    } finally {
+      setIsProcessingReturn(null);
+    }
+  };
 
   const fetchOrders = async (status?: string) => {
     setLoading(true);
@@ -48,6 +99,7 @@ export default function AdminOrdersPage() {
 
   useEffect(() => {
     fetchOrders(statusFilter);
+    fetchReturns();
   }, [statusFilter]);
 
   const handleOpenVerifyModal = (order: OrderDto) => {
@@ -132,6 +184,7 @@ export default function AdminOrdersPage() {
         body: JSON.stringify({
           status: 'SHIPPED',
           courierAwb: courierAwb.trim(),
+          courierName: selectedCourier,
           reason: 'Order dispatched via courier partner',
         }),
       });
@@ -225,6 +278,7 @@ export default function AdminOrdersPage() {
             { label: 'Confirmed', value: 'PAYMENT_CONFIRMED' },
             { label: 'Processing', value: 'PROCESSING' },
             { label: 'Shipped', value: 'SHIPPED' },
+            { label: 'Returns & Exchanges', value: 'RETURN_REQUESTED' },
             { label: 'Cancelled', value: 'CANCELLED' },
           ].map((tab) => (
             <button
@@ -256,16 +310,117 @@ export default function AdminOrdersPage() {
         </div>
       )}
 
+      {/* Return & Size Exchange Requests Section */}
+      {(statusFilter === 'RETURN_REQUESTED' || returnRequests.some((r) => r.status === 'REQUESTED')) && (
+        <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif text-base font-semibold text-amber-950 flex items-center gap-2">
+              <AlertCircleIcon className="w-5 h-5 text-amber-700" />
+              <span>
+                Return &amp; Size Exchange Requests (
+                {returnRequests.filter((r) => r.status === 'REQUESTED').length} pending)
+              </span>
+            </h2>
+            <span className="text-xs text-amber-800 font-medium">Customer Self-Service Oversight</span>
+          </div>
+
+          {returnRequests.length === 0 ? (
+            <p className="text-xs text-stone-500 py-2">No return or exchange requests recorded.</p>
+          ) : (
+            <div className="divide-y divide-amber-200/60">
+              {returnRequests.map((ret) => (
+                <div key={ret.id} className="pt-3 pb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-brand-maroon">
+                        Order {ret.order?.orderNumber || ret.orderId}
+                      </span>
+                      <span
+                        className={`text-[10px] px-2 py-0.2 rounded-full font-bold uppercase tracking-wider ${
+                          ret.status === 'APPROVED'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : ret.status === 'REJECTED'
+                            ? 'bg-stone-200 text-stone-700'
+                            : 'bg-amber-200 text-amber-900'
+                        }`}
+                      >
+                        {ret.status}
+                      </span>
+                    </div>
+                    <p className="text-stone-700 mt-0.5">
+                      <span className="font-semibold">Reason:</span> {ret.reason}
+                    </p>
+                    <p className="text-[11px] text-stone-500">
+                      Submitted on {new Date(ret.createdAt).toLocaleDateString('en-IN', { dateStyle: 'medium' })}
+                    </p>
+                  </div>
+
+                  {ret.status === 'REQUESTED' && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid={`approve-return-btn-${ret.id}`}
+                        disabled={isProcessingReturn === ret.id}
+                        onClick={() => handleUpdateReturnStatus(ret.id, 'APPROVED')}
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                      >
+                        {isProcessingReturn === ret.id ? 'Processing...' : 'Approve Exchange / Return'}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`reject-return-btn-${ret.id}`}
+                        disabled={isProcessingReturn === ret.id}
+                        onClick={() => handleUpdateReturnStatus(ret.id, 'REJECTED')}
+                        className="px-3 py-1.5 bg-white border border-stone-300 hover:bg-stone-50 text-stone-700 rounded-lg text-xs font-medium transition-colors disabled:opacity-50"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Orders Table */}
       <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-stone-100 flex items-center justify-between">
+        <div className="p-4 sm:p-5 border-b border-stone-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <ShoppingBagIcon className="w-5 h-5 text-brand-maroon" />
             <h2 className="font-serif text-base font-medium text-stone-900">
               Customer Orders ({orders.length})
             </h2>
           </div>
-          <span className="text-xs text-stone-500">Zero-Fee BharatPe UPI QR &amp; COD Active</span>
+
+          {/* Orders and UTR Ledger Multi-Format Export Suite */}
+          <div className="flex items-center gap-2 flex-wrap" data-testid="orders-export-toolbar">
+            <button
+              onClick={() => exportOrdersToExcel(orders)}
+              data-testid="orders-export-excel-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-emerald-300 text-emerald-800 rounded-lg text-xs font-semibold hover:bg-emerald-50 transition-colors shadow-sm"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+              <span>Export Excel (.xlsx)</span>
+            </button>
+            <button
+              onClick={() => exportOrdersToPdf(orders)}
+              data-testid="orders-export-pdf-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-red-300 text-red-800 rounded-lg text-xs font-semibold hover:bg-red-50 transition-colors shadow-sm"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-red-600"></span>
+              <span>Export PDF (.pdf)</span>
+            </button>
+            <button
+              onClick={() => exportOrdersToWord(orders)}
+              data-testid="orders-export-word-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-blue-300 text-blue-800 rounded-lg text-xs font-semibold hover:bg-blue-50 transition-colors shadow-sm"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+              <span>Export Word (.doc)</span>
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -328,10 +483,12 @@ export default function AdminOrdersPage() {
                     <td className="p-3.5 whitespace-nowrap">
                       <span
                         className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
-                          ord.status === 'PAYMENT_CONFIRMED' || ord.status === 'PROCESSING'
+                          ord.status === 'RETURN_REQUESTED'
+                            ? 'bg-rose-100 text-rose-900 border border-rose-200'
+                            : ord.status === 'PAYMENT_CONFIRMED' || ord.status === 'PROCESSING'
                             ? 'bg-blue-100 text-blue-800'
-                            : ord.status === 'SHIPPED'
-                            ? 'bg-purple-100 text-purple-800'
+                            : ord.status === 'SHIPPED' || ord.status === 'DELIVERED'
+                            ? 'bg-emerald-100 text-emerald-800'
                             : ord.status === 'CANCELLED'
                             ? 'bg-red-100 text-red-800'
                             : 'bg-amber-100 text-amber-800'
@@ -531,11 +688,28 @@ export default function AdminOrdersPage() {
             <form onSubmit={handleConfirmShipping} className="space-y-4 text-xs">
               <div>
                 <label className="block font-medium text-stone-700 mb-1">
+                  Courier Logistics Partner *
+                </label>
+                <select
+                  data-testid="courier-partner-select"
+                  value={selectedCourier}
+                  onChange={(e) => setSelectedCourier(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon"
+                >
+                  <option value="BlueDart Express">BlueDart Express (Air Priority)</option>
+                  <option value="Delhivery">Delhivery Direct</option>
+                  <option value="DTDC Express">DTDC Express Premium</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-medium text-stone-700 mb-1">
                   Courier AWB / Tracking Reference *
                 </label>
                 <input
                   type="text"
                   required
+                  data-testid="courier-awb-input"
                   value={courierAwb}
                   onChange={(e) => setCourierAwb(e.target.value)}
                   placeholder="e.g. DELHIVERY-BLR-99812"

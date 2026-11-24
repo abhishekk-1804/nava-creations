@@ -8,7 +8,23 @@ import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
 
 function LoginForm() {
   const searchParams = useSearchParams();
-  const redirectUrl = searchParams.get('redirect') || '/account';
+  const rawRedirect = searchParams.get('redirect');
+  let redirectUrl = '/account';
+  if (rawRedirect) {
+    try {
+      const decoded = decodeURIComponent(rawRedirect);
+      if (
+        decoded.startsWith('/') &&
+        !decoded.startsWith('//') &&
+        !decoded.startsWith('/login') &&
+        !decoded.startsWith('/register')
+      ) {
+        redirectUrl = decoded;
+      }
+    } catch {
+      redirectUrl = '/account';
+    }
+  }
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -80,7 +96,7 @@ function LoginForm() {
 
         if (data?.session) {
           // Sync customer session to server cookie
-          await fetch('/api/auth/login', {
+          await fetch('/api/customer/login', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ identifier: formattedIdentifier, password }),
@@ -94,8 +110,8 @@ function LoginForm() {
         }
       }
 
-      // Prototype / Offline Test Mode fallback
-      const res = await fetch('/api/auth/login', {
+      // Customer credentials authentication
+      const res = await fetch('/api/customer/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -142,32 +158,6 @@ function LoginForm() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign-in failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Fast Test Customer Login (for E2E automated testing / local prototype verification)
-  const handleTestCustomerLogin = async () => {
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: 'customer@nava-creations.in',
-          password: 'Password123!',
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Test login failed');
-
-      setSuccess('Logged in as test customer. Redirecting...');
-      window.location.href = redirectUrl;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Test login failed');
     } finally {
       setLoading(false);
     }
@@ -305,7 +295,7 @@ function LoginForm() {
           </button>
 
           {/* Footer Actions */}
-          <div className="pt-4 border-t border-stone-100 space-y-3">
+          <div className="pt-4 border-t border-stone-100">
             <div className="flex items-center justify-between text-xs text-stone-500">
               <span>New to NAVA Creations?</span>
               <Link
@@ -316,30 +306,7 @@ function LoginForm() {
                 Join Atelier Account
               </Link>
             </div>
-
-            {/* Test Helper for automated E2E & Local Verification */}
-            <div className="pt-2 border-t border-dashed border-stone-200 text-center">
-              <button
-                type="button"
-                onClick={handleTestCustomerLogin}
-                className="text-[11px] text-stone-400 hover:text-brand-maroon transition-colors"
-              >
-                Prototype Mode: Instant Seed Login (Priya Sharma)
-              </button>
-            </div>
           </div>
-        </div>
-
-        {/* Discrete Admin Gateway Link for Store Owners & Management */}
-        <div className="mt-6 text-center">
-          <Link
-            href="/admin/login"
-            prefetch={true}
-            className="inline-flex items-center gap-1.5 text-xs text-stone-500 hover:text-brand-maroon transition-colors py-1.5 px-3.5 rounded-full hover:bg-white/80 border border-transparent hover:border-brand-sand shadow-none hover:shadow-sm"
-          >
-            <span>Studio Admin Login</span>
-            <span aria-hidden="true">&rarr;</span>
-          </Link>
         </div>
       </div>
     </div>

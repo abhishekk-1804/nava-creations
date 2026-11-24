@@ -508,6 +508,12 @@ export class CatalogService {
 
       for (const cat of memoryCategories) {
         if (!cat.isActive) continue;
+        if (
+          cat.name.startsWith('Conc Cat') ||
+          cat.slug.startsWith('conc-cat-') ||
+          cat.name.startsWith('Integration Test') ||
+          cat.slug.startsWith('integration-test')
+        ) continue;
         categoryMap.set(cat.id, {
           ...cat,
           children: [],
@@ -526,7 +532,15 @@ export class CatalogService {
     }
 
     const categories = await prisma.category.findMany({
-      where: { isActive: true },
+      where: {
+        isActive: true,
+        NOT: [
+          { name: { startsWith: 'Conc Cat' } },
+          { slug: { startsWith: 'conc-cat-' } },
+          { name: { startsWith: 'Integration Test' } },
+          { slug: { startsWith: 'integration-test' } },
+        ],
+      },
       orderBy: { name: 'asc' },
     });
 
@@ -534,6 +548,12 @@ export class CatalogService {
     const roots: CategoryDto[] = [];
 
     for (const cat of categories) {
+      if (
+        cat.name.startsWith('Conc Cat') ||
+        cat.slug.startsWith('conc-cat-') ||
+        cat.name.startsWith('Integration Test') ||
+        cat.slug.startsWith('integration-test')
+      ) continue;
       categoryMap.set(cat.id, {
         id: cat.id,
         name: cat.name,

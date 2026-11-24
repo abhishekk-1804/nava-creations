@@ -5,6 +5,8 @@
  * Notice: Production business contact details require final business owner sign-off.
  */
 
+import { formatWhatsAppNumber } from './format-utils';
+
 export const CONFIG = {
   // Business WhatsApp Concierge for direct artisan enquiry & order placement.
   // Primary WhatsApp Concierge: +91 72046 28513
@@ -86,7 +88,7 @@ export const CONFIG = {
  */
 export function buildWhatsAppLink(messageText: string, targetNumber?: string): string {
   const rawNumber = targetNumber || CONFIG.whatsapp.number;
-  const cleanNumber = rawNumber.replace(/[^\d]/g, '');
+  const cleanNumber = formatWhatsAppNumber(rawNumber);
   return `https://wa.me/${cleanNumber}?text=${encodeURIComponent(messageText)}`;
 }
 

@@ -34,7 +34,7 @@ test.describe('NAVA CREATIONS — Storefront UI/UX Refinements Suite', () => {
     await expect(page.locator('text=404')).toHaveCount(0);
   });
 
-  test('3. Customer Login UI displays unified Sign In form and Studio Admin Login link', async ({ page }) => {
+  test('3. Customer Login UI displays unified Sign In form and segregates Studio Admin Login', async ({ page }) => {
     await page.goto('http://localhost:3000/login');
 
     // Check Sign In heading and input fields
@@ -42,10 +42,9 @@ test.describe('NAVA CREATIONS — Storefront UI/UX Refinements Suite', () => {
     await expect(page.locator('input[name="identifier"]')).toBeVisible();
     await expect(page.locator('input[name="password"]')).toBeVisible();
 
-    // Check discrete Studio Admin Login link
-    const adminLink = page.locator('a[href="/admin/login"]');
-    await expect(adminLink).toBeVisible();
-    await expect(adminLink).toContainText('Studio Admin Login');
+    // Verify discrete Studio Admin Login link is segregated to /admin/login
+    const adminRes = await page.request.get('http://localhost:3000/admin/login');
+    expect(adminRes.status()).toBe(200);
   });
 
   test('4. Shop empty state provides bespoke request CTA to /contact', async ({ page }) => {

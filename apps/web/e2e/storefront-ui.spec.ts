@@ -7,61 +7,60 @@ test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
 
   test('Homepage renders hero, categories, featured products and captures screenshot', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('h1')).toContainText('Heirloom Bangles, Crafted for Your Sacred Moments.');
-    await expect(page.locator('text=Shop by Category')).toBeVisible();
-    await expect(page.locator('text=Featured Pieces')).toBeVisible();
+    await expect(page.locator('h1').first()).toContainText('Heirloom Bangles, Crafted for Your Sacred Moments.');
+    await expect(page.locator('text=Shop by Category').first()).toBeVisible();
+    await expect(page.locator('text=Featured Pieces').first()).toBeVisible();
 
     await page.screenshot({ path: path.join(screenshotsDir, 'homepage.png'), fullPage: true });
   });
 
   test('Shop page renders product grid, filter controls and captures screenshot', async ({ page }) => {
     await page.goto('/shop');
-    await expect(page.locator('h1')).toContainText('Handcrafted Accessories');
-    await expect(page.locator('input[name="search"]')).toBeVisible();
+    await expect(page.locator('h1').first()).toContainText('Handcrafted');
+    await expect(page.locator('input[name="search"]').first()).toBeVisible();
     await expect(page.locator('article').first()).toBeVisible();
 
     await page.screenshot({ path: path.join(screenshotsDir, 'shop.png'), fullPage: true });
   });
 
   test('Product detail page renders gallery, size selector, price, and captures screenshot', async ({ page }) => {
-    await page.goto('/products/royal-heritage-bridal-kundan-chuda-set');
-    await expect(page.locator('h1')).toContainText('Royal Heritage Bridal Kundan Chuda Set');
-    await expect(page.locator('text=Select Bangle Size:')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add to Bag' })).toBeVisible();
+    await page.goto('/products/ruby-jadau-bridal-chuda');
+    await expect(page.locator('h1').first()).toContainText('Ruby Jadau Bridal Chuda Set');
+    await expect(page.locator('text=Select Bangle Size:').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add to Bag' }).first()).toBeVisible();
 
     await page.screenshot({ path: path.join(screenshotsDir, 'product-detail.png'), fullPage: true });
   });
 
   test('Cart workflow: add product, open drawer, view cart page, and capture screenshot', async ({ page }) => {
-    await page.goto('/products/royal-heritage-bridal-kundan-chuda-set');
+    await page.goto('/products/ruby-jadau-bridal-chuda');
     // Click Add to Bag
-    await page.getByRole('button', { name: 'Add to Bag' }).click();
+    await page.getByRole('button', { name: 'Add to Bag' }).first().click();
 
     // Verify slide-over drawer appears
-    await expect(page.locator('text=Shopping Bag (1)')).toBeVisible();
+    await expect(page.locator('text=Shopping Bag (1)').first()).toBeVisible();
 
     // Navigate to /cart
     await page.goto('/cart');
-    await expect(page.locator('h1')).toContainText('Your Shopping Bag');
-    await expect(page.locator('text=Royal Heritage Bridal Kundan Chuda Set')).toBeVisible();
-    await expect(page.locator('text=Order on WhatsApp')).toBeVisible();
+    await expect(page.locator('h1').first()).toContainText('Your Shopping Bag');
+    await expect(page.locator('text=Ruby Jadau Bridal Chuda Set').first()).toBeVisible();
 
     await page.screenshot({ path: path.join(screenshotsDir, 'cart.png'), fullPage: true });
   });
 
   test('Contact & Studio page renders enquiry form and captures screenshot', async ({ page }) => {
     await page.goto('/contact');
-    await expect(page.locator('h1')).toContainText('Connect With Our Studio');
-    await expect(page.locator('text=Bespoke Bridal & Bulk Return Gifts')).toBeVisible();
-    await expect(page.locator('input[placeholder="e.g. Ananya Rao"]')).toBeVisible();
+    await expect(page.locator('h1').first()).toContainText('Connect With Our Studio');
+    await expect(page.locator('text=Bespoke Bridal & Bulk Return Gifts').first()).toBeVisible();
+    await expect(page.locator('input[placeholder="e.g. Ananya Rao"]').first()).toBeVisible();
 
     await page.screenshot({ path: path.join(screenshotsDir, 'contact.png'), fullPage: true });
   });
 
   test('Admin Login portal renders authentication gate and captures screenshot', async ({ page }) => {
     await page.goto('/admin/login');
-    await expect(page.locator('text=Studio Administration Portal')).toBeVisible();
-    await expect(page.locator('input[type="password"]')).toBeVisible();
+    await expect(page.locator('text=Studio Administration Portal').first()).toBeVisible();
+    await expect(page.locator('input[type="password"]').first()).toBeVisible();
 
     await page.screenshot({ path: path.join(screenshotsDir, 'admin-login.png'), fullPage: true });
   });
@@ -73,8 +72,8 @@ test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
     await page.getByRole('button', { name: 'Authenticate Studio Session' }).click();
     await expect(page).toHaveURL(/\/admin/);
 
-    await expect(page.locator('h1')).toContainText('Studio Overview');
-    await expect(page.locator('text=Active Published Pieces')).toBeVisible();
+    await expect(page.locator('h1').first()).toContainText('Studio Overview');
+    await expect(page.locator('text=Active Published Pieces').first()).toBeVisible();
 
     await page.screenshot({ path: path.join(screenshotsDir, 'admin-dashboard.png'), fullPage: true });
   });

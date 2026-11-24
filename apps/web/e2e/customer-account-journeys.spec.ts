@@ -54,7 +54,9 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
   test('CJ-4: Saved Delivery Address Creation and Listing', async ({ page }) => {
     // Login as seeded customer
     await page.goto('/login');
-    await page.click('button:has-text("Prototype Mode: Instant Seed Login")');
+    await page.fill('input[name="identifier"]', 'customer@nava-creations.in');
+    await page.fill('input[name="password"]', 'Password123!');
+    await page.click('button[type="submit"]:has-text("Sign In")');
     await expect(page).toHaveURL(/\/account/);
 
     // Switch to Saved Addresses tab
@@ -79,12 +81,14 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
     test.setTimeout(90000);
     // 1. Log in first so checkout links to customer
     await page.goto('/login');
-    await page.click('button:has-text("Prototype Mode: Instant Seed Login")');
+    await page.fill('input[name="identifier"]', 'customer@nava-creations.in');
+    await page.fill('input[name="password"]', 'Password123!');
+    await page.click('button[type="submit"]:has-text("Sign In")');
     await expect(page).toHaveURL(/\/account/);
 
     // 2. Browse catalogue
     await page.goto('/shop');
-    await expect(page.getByRole('heading', { name: 'Handcrafted Accessories' })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: /Handcrafted/i }).first()).toBeVisible({ timeout: 10000 });
 
     // 3. Click first product card
     const firstProduct = page.locator('a[href^="/products/"]').first();
@@ -119,14 +123,19 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
     }
 
     // Submit order
-    await page.click('button:has-text("Confirm & Place Order")');
+    const submitBtn = page.locator('[data-testid="checkout-submit-btn"], button:has-text("Confirm & Place Order")');
+    await submitBtn.click();
 
     // Should land on order tracking page
     await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
     await expect(page.locator('h1:has-text("Order NAV-")')).toBeVisible({ timeout: 10000 });
 
     // Check for UTR submission input
+    const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
     const utrInput = page.locator('input[placeholder*="12 digits"]');
+    if ((await toggleUtr.isVisible()) && !(await utrInput.isVisible())) {
+      await toggleUtr.click();
+    }
     await expect(utrInput).toBeVisible({ timeout: 10000 });
 
     // Submit valid 12-digit UTR
@@ -140,7 +149,9 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
 
   test('CJ-6: Customer Account reflects newly placed order', async ({ page }) => {
     await page.goto('/login');
-    await page.click('button:has-text("Prototype Mode: Instant Seed Login")');
+    await page.fill('input[name="identifier"]', 'customer@nava-creations.in');
+    await page.fill('input[name="password"]', 'Password123!');
+    await page.click('button[type="submit"]:has-text("Sign In")');
     await expect(page).toHaveURL(/\/account/);
 
     // Orders tab is default
@@ -307,8 +318,10 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
   test('CJ-10: Defensive rendering on /account when user has null name and phone', async ({ page }) => {
     // 1. Authenticate customer first
     await page.goto('/login');
-    await page.click('button:has-text("Prototype Mode: Instant Seed Login")');
-    await expect(page).toHaveURL('http://localhost:3000/account', { timeout: 10000 });
+    await page.fill('input[name="identifier"]', 'customer@nava-creations.in');
+    await page.fill('input[name="password"]', 'Password123!');
+    await page.click('button[type="submit"]:has-text("Sign In")');
+    await expect(page).toHaveURL(/\/account/, { timeout: 10000 });
 
     // 2. Intercept /api/auth/me to return a user with null name and null phone
     await page.route('**/api/auth/me', async (route) => {

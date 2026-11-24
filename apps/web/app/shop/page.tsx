@@ -61,10 +61,10 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
             Catalogue
           </span>
           <h1 className="font-serif text-3xl sm:text-4xl font-normal text-stone-900">
-            Handcrafted Accessories
+            Handcrafted Bengaluru Bangles &amp; Atelier Jewellery
           </h1>
           <p className="text-xs sm:text-sm text-stone-500 mt-1">
-            Showing {products.length} of {total} pieces handcrafted in Bengaluru.
+            Showing {products.length} of {total} pieces handcrafted in Bengaluru with precision Indian sizing (2.2&ndash;2.8), insured pan-India delivery, and protective keepsake packaging.
           </p>
         </div>
 

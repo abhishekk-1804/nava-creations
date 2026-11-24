@@ -45,6 +45,7 @@ export async function POST(request: NextRequest) {
       userId: customerSession?.userId,
       channel: body.channel || 'WEB',
       idempotencyKey: idempotencyKey || undefined,
+      walletDeductionPaise: typeof body.walletDeductionPaise === 'number' ? body.walletDeductionPaise : undefined,
     });
 
     const guestAccessToken = order.guestAccessToken || OrderService.generateGuestAccessToken(order.orderNumber, order.createdAt);

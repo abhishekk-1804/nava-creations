@@ -2,9 +2,19 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ProductDto } from '@nava/domain';
 import { useCart } from '@/lib/cart-context';
 import { BangleSizeGuide } from './bangle-size-guide';
+import { ProductReviewsSection } from './product-reviews-section';
+import { ReviewSummaryDto, getDeterministicBaselineReviews } from '@/lib/review-service';
+import { trackFunnelEvent } from '@/lib/analytics';
+import dynamic from 'next/dynamic';
+
+const BangleSizeGuideModal = dynamic(
+  () => import('./bangle-size-guide-modal').then((mod) => mod.BangleSizeGuideModal),
+  { ssr: false }
+);
 import {
   ShoppingBagIcon,
   WhatsAppIcon,
@@ -20,10 +30,19 @@ import { buildWhatsAppLink } from '@/lib/config';
 interface ProductDetailViewProps {
   product: ProductDto & { isDevelopmentPlaceholder?: boolean };
   relatedProducts: ProductDto[];
+  initialReviewSummary?: ReviewSummaryDto;
 }
 
-export function ProductDetailView({ product, relatedProducts }: ProductDetailViewProps) {
+export function ProductDetailView({
+  product,
+  relatedProducts,
+  initialReviewSummary,
+}: ProductDetailViewProps) {
+  const router = useRouter();
   const { addItem, formatPrice } = useCart();
+  const reviewSummary =
+    initialReviewSummary ||
+    getDeterministicBaselineReviews(product.id, product.slug, product.name);
 
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const images = product.images && product.images.length > 0 ? product.images : [];
@@ -48,6 +67,17 @@ export function ProductDetailView({ product, relatedProducts }: ProductDetailVie
   const selectedVariant = variants.find((v) => v.id === selectedVariantId) || variants[0];
   const [quantity, setQuantity] = useState(1);
   const [addedNotice, setAddedNotice] = useState(false);
+  const [sizeConfidenceModalOpen, setSizeConfidenceModalOpen] = useState(false);
+
+  // Track view_product on mount
+  useEffect(() => {
+    trackFunnelEvent('view_product', {
+      productId: product.id,
+      name: product.name,
+      slug: product.slug,
+      pricePaise: product.pricePaise,
+    });
+  }, [product.id, product.name, product.slug, product.pricePaise]);
 
   const currentPricePaise = selectedVariant?.pricePaise || product.pricePaise;
   const currentMrpPaise = selectedVariant?.mrpPaise || product.compareAtPricePaise;
@@ -61,6 +91,14 @@ export function ProductDetailView({ product, relatedProducts }: ProductDetailVie
 
   const handleAddToCart = () => {
     if (isOutOfStock) return;
+
+    trackFunnelEvent('add_to_bag', {
+      productId: product.id,
+      variantId: selectedVariant?.id || 'standard',
+      size: selectedVariant?.size || null,
+      quantity,
+      pricePaise: currentPricePaise,
+    });
 
     addItem({
       productId: product.id,
@@ -77,6 +115,33 @@ export function ProductDetailView({ product, relatedProducts }: ProductDetailVie
 
     setAddedNotice(true);
     setTimeout(() => setAddedNotice(false), 2500);
+  };
+
+  const handleBuyNow = () => {
+    if (isOutOfStock) return;
+    trackFunnelEvent('click_buy_now', {
+      productId: product.id,
+      variantId: selectedVariant?.id,
+      pricePaise: currentPricePaise,
+    });
+
+    addItem(
+      {
+        productId: product.id,
+        variantId: selectedVariant?.id || 'standard',
+        name: product.name,
+        size: selectedVariant?.size || null,
+        sku: selectedVariant?.sku || product.sku || product.id,
+        pricePaise: currentPricePaise,
+        compareAtPricePaise: currentMrpPaise,
+        imageUrl: activeImage?.url || null,
+        quantity,
+        maxStock: availableStock,
+      },
+      false
+    );
+
+    router.push('/checkout');
   };
 
   const generateWhatsAppInquiry = () => {
@@ -168,8 +233,37 @@ export function ProductDetailView({ product, relatedProducts }: ProductDetailVie
               <h1 className="font-serif text-2xl sm:text-4xl font-normal text-stone-900 tracking-tight leading-tight">
                 {product.name}
               </h1>
+
+              {/* Amazon-Style Rating Summary Link */}
+              <a
+                href="#reviews"
+                onClick={(e) => {
+                  e.preventDefault();
+                  const el = document.getElementById('reviews');
+                  if (el) {
+                    el.scrollIntoView({ behavior: 'smooth' });
+                  }
+                }}
+                data-testid="product-rating-summary-link"
+                className="inline-flex items-center gap-2 mt-2 group cursor-pointer text-xs"
+              >
+                <div className="flex items-center text-amber-500 text-sm">
+                  {'★'.repeat(Math.round(reviewSummary.averageRating))}
+                </div>
+                <span className="font-semibold text-stone-900 group-hover:text-brand-maroon transition-colors">
+                  {reviewSummary.averageRating.toFixed(1)} ★
+                </span>
+                <span className="text-stone-300">&bull;</span>
+                <span className="text-stone-600 underline underline-offset-2 group-hover:text-brand-maroon transition-colors">
+                  {reviewSummary.totalReviews} reviews
+                </span>
+                <span className="hidden sm:inline-flex items-center text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/60 font-medium">
+                  {reviewSummary.fitBreakdown.trueToSizePercent}% say {reviewSummary.fitBreakdown.dominantSentiment}
+                </span>
+              </a>
+
               {selectedVariant?.sku && (
-                <span className="text-[11px] text-stone-400 font-mono block mt-1">
+                <span className="text-[11px] text-stone-400 font-mono block mt-2">
                   SKU: {selectedVariant.sku}
                 </span>
               )}
@@ -220,7 +314,14 @@ export function ProductDetailView({ product, relatedProducts }: ProductDetailVie
                       <button
                         key={v.id}
                         type="button"
-                        onClick={() => React.startTransition(() => setSelectedVariantId(v.id))}
+                        onClick={() => {
+                          trackFunnelEvent('select_size', {
+                            productId: product.id,
+                            size: v.size,
+                            variantId: v.id,
+                          });
+                          React.startTransition(() => setSelectedVariantId(v.id));
+                        }}
                         disabled={vOutOfStock}
                         className={`p-3 text-left rounded-lg border transition-all ${
                           isSelected
@@ -242,6 +343,23 @@ export function ProductDetailView({ product, relatedProducts }: ProductDetailVie
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Interactive Wrist Fit & Size Confidence Reassurance */}
+                <div
+                  data-testid="size-confidence-badge"
+                  onClick={() => setSizeConfidenceModalOpen(true)}
+                  className="p-3 bg-emerald-50/90 hover:bg-emerald-100 border border-emerald-200/90 rounded-xl flex items-center justify-between text-xs text-emerald-900 cursor-pointer transition-all shadow-xs"
+                >
+                  <div className="flex items-center gap-2">
+                    <ShieldCheckIcon className="w-4 h-4 text-emerald-700 flex-shrink-0" />
+                    <span>
+                      <strong>Not sure? Free 7-day size exchange</strong> &bull; Bengaluru Atelier Fit Guarantee
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-semibold underline text-emerald-800 flex-shrink-0">
+                    Wrist Guide (mm / in) &rarr;
+                  </span>
                 </div>
               </div>
             )}
@@ -311,6 +429,16 @@ export function ProductDetailView({ product, relatedProducts }: ProductDetailVie
                 <span>{isOutOfStock ? 'Currently Sold Out' : 'Add to Bag'}</span>
               </button>
 
+              <button
+                type="button"
+                data-testid="buy-now-btn"
+                onClick={handleBuyNow}
+                disabled={isOutOfStock}
+                className="w-full flex items-center justify-center gap-2 py-3.5 px-6 bg-stone-900 text-white rounded-lg text-sm font-semibold hover:bg-stone-800 transition-all shadow-sm hover:shadow disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <span>{isOutOfStock ? 'Currently Sold Out' : '⚡ Buy Now with 1-Tap UPI'}</span>
+              </button>
+
               {addedNotice && (
                 <div className="p-2 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded text-center text-xs font-medium animate-fadeIn">
                   Piece added to your shopping bag!
@@ -326,6 +454,31 @@ export function ProductDetailView({ product, relatedProducts }: ProductDetailVie
                 <WhatsAppIcon className="w-4 h-4" />
                 <span>Enquire Directly on WhatsApp</span>
               </a>
+
+              {/* High-Trust Conversion Micro-Copy */}
+              <div className="p-3.5 bg-stone-50 rounded-xl border border-stone-200 divide-y divide-stone-200/80 text-xs text-stone-700 space-y-2 mt-3">
+                <div className="flex items-center gap-2.5 pt-1 first:pt-0">
+                  <ShieldCheckIcon className="w-4 h-4 text-brand-maroon flex-shrink-0" />
+                  <div>
+                    <span className="font-semibold text-stone-900">Zero-Fee Instant UPI:</span>{' '}
+                    <span>Google Pay, PhonePe, Paytm, or BHIM direct with 0% gateway commission.</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 pt-2">
+                  <TruckIcon className="w-4 h-4 text-brand-maroon flex-shrink-0" />
+                  <div>
+                    <span className="font-semibold text-stone-900">Insured Keepsake Packaging:</span>{' '}
+                    <span>Shipped in sturdy keepsake jewellery boxes for transit protection across India.</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 pt-2">
+                  <CheckIcon className="w-4 h-4 text-brand-maroon flex-shrink-0" />
+                  <div>
+                    <span className="font-semibold text-stone-900">Hand-Inspected in Bengaluru:</span>{' '}
+                    <span>Every Kundan setting, Lac finish, and velvet layer checked by master artisans.</span>
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* Description & Craftsmanship Details */}
@@ -358,6 +511,9 @@ export function ProductDetailView({ product, relatedProducts }: ProductDetailVie
           </div>
         </div>
       </div>
+
+      {/* Customer Reviews, Fit Sentiment & Verified Buyer Section */}
+      <ProductReviewsSection product={product} initialSummary={reviewSummary} />
 
       {/* Related Pieces Grid */}
       {relatedProducts.length > 0 && (
@@ -406,6 +562,11 @@ export function ProductDetailView({ product, relatedProducts }: ProductDetailVie
           </div>
         </div>
       )}
+      <BangleSizeGuideModal
+        isOpen={sizeConfidenceModalOpen}
+        onClose={() => setSizeConfidenceModalOpen(false)}
+        initialSize={selectedVariant?.size || '2.6'}
+      />
     </div>
   );
 }

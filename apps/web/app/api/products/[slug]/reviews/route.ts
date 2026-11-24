@@ -1,0 +1,72 @@
+import { NextResponse } from 'next/server';
+import { ReviewService } from '@/lib/review-service';
+import { verifyCustomerSession } from '@/lib/customer-auth';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ slug: string }> }
+) {
+  try {
+    const { slug } = await params;
+    if (!slug) {
+      return NextResponse.json({ error: 'Product slug is required' }, { status: 400 });
+    }
+
+    const summary = await ReviewService.getProductReviews(slug);
+    return NextResponse.json({ summary });
+  } catch (error) {
+    console.error('[API GET /api/products/[slug]/reviews] Error:', error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Internal server error' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ slug: string }> }
+) {
+  try {
+    const { slug } = await params;
+    if (!slug) {
+      return NextResponse.json({ error: 'Product slug is required' }, { status: 400 });
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const customer = await verifyCustomerSession(request);
+
+    const review = await ReviewService.submitReview({
+      productSlug: slug,
+      rating: Number(body.rating),
+      title: body.title,
+      comment: body.comment,
+      reviewerName: body.reviewerName || customer?.name || 'Verified Patron',
+      reviewerEmail: body.reviewerEmail || customer?.email || undefined,
+      reviewerPhone: body.reviewerPhone || customer?.phone || undefined,
+      bangleSize: body.bangleSize,
+      wristFit: body.wristFit,
+      orderNumber: body.orderNumber,
+      userId: customer?.userId,
+    });
+
+    const updatedSummary = await ReviewService.getProductReviews(slug);
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Thank you! Your verified review has been published.',
+        review,
+        summary: updatedSummary,
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error('[API POST /api/products/[slug]/reviews] Error:', error);
+    const message = error instanceof Error ? error.message : 'Failed to submit review';
+    const status = message.includes('required') || message.includes('Rating') ? 400 : 500;
+    return NextResponse.json({ error: message }, { status });
+  }
+}
