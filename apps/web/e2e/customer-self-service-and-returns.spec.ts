@@ -381,7 +381,7 @@ test.describe('AMAZON/ZOMATO CUSTOMER SELF-SERVICE, ADDRESSES, CANCELLATIONS & R
   test('6. Admin Portal Return & Size Exchange Oversight & Approval', async ({ page }) => {
     // Log into Admin Studio
     await page.goto('http://localhost:3000/admin/login');
-    await page.fill('input[placeholder="admin@nava-creations.internal"]', 'admin@nava-creations.internal');
+    await page.fill('input[type="email"]', 'admin@nava-creations.internal');
     await page.fill('input[type="password"]', 'Admin@Nava2026!');
     await page.click('button:has-text("Authenticate Studio Session")');
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });

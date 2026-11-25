@@ -6,6 +6,7 @@ const { loadEnvTest, verifyTestDatabaseSafeguards } = require('./test-db-guard')
 const guard = verifyTestDatabaseSafeguards();
 console.log(`[PASS] Environment Guard: Verified target DB "${guard.database}" on "${guard.host}".`);
 
+const crypto = require('node:crypto');
 const env = loadEnvTest();
 const repoRoot = path.resolve(__dirname, '..');
 const webDir = path.resolve(repoRoot, 'apps/web');
@@ -28,12 +29,16 @@ if (process.platform === 'win32') {
   }
 }
 
+const ephemeralKey = crypto.randomBytes(32).toString('hex');
 const serverEnv = {
   ...process.env,
   DATABASE_URL: env.DATABASE_URL,
   DIRECT_URL: env.DIRECT_URL,
-  ADMIN_AUTH_SECRET: env.ADMIN_AUTH_SECRET || 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
-  CRON_SECRET: env.CRON_SECRET || 'c1d2e3f4a5b60718293a4b5c6d7e8f90c1d2e3f4a5b60718293a4b5c6d7e8f90',
+  ADMIN_AUTH_SECRET: env.ADMIN_AUTH_SECRET || ephemeralKey,
+  SESSION_SIGNING_SECRET: env.SESSION_SIGNING_SECRET || ephemeralKey,
+  UPI_WEBHOOK_SECRET: env.UPI_WEBHOOK_SECRET || ephemeralKey,
+  CRON_SECRET: env.CRON_SECRET || ephemeralKey,
+  NEXT_PUBLIC_SITE_URL: env.NEXT_PUBLIC_SITE_URL || 'https://navacreations.com',
   NODE_ENV: 'production',
   PORT: '3000',
   COD_POLICY_APPROVED: 'true',

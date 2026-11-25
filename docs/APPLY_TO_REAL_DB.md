@@ -18,14 +18,24 @@ pg_dump -Fc -h 127.0.0.1 -U postgres -d nava_prototype_dev -f ../nava-db-backup/
 
 ---
 
-## Step 2: Apply Additive Schema Migration (`nava_migrator` / `DIRECT_URL`)
+## Step 2: Test on a Scratch Copy & Apply Schema Migrations (`nava_migrator` / `DIRECT_URL`)
 
-Migration `packages/db/prisma/migrations/2026112501_v2_security_and_payment_state/migration.sql` is additive (`ALTER TABLE orders ADD COLUMN ...`, `CREATE TABLE otp_verifications ...`).
-
-**Note for Phases 3–10:** All Phases 3–10 features (verified photo reviews & moderation status, WhatsApp opt-out preferences, analytics consent settings, cron health telemetry, pincode checks, and audit viewer) store state inside existing schema models (`AuditLog`, `StoreSetting`, `InventoryItem`) with zero extra Prisma schema changes required beyond the Phase 1–2 migration.
+Always restore your backup into a disposable scratch database and run migrations twice (to verify idempotency) before touching the real database:
 
 ```bash
-# Using DIRECT_URL (nava_migrator / owner credentials)
+createdb -h 127.0.0.1 -U postgres nava_migration_scratch
+pg_restore -c -h 127.0.0.1 -U postgres -d nava_migration_scratch ../nava-db-backup/nava_prototype_dev_pre_v2.dump
+DIRECT_URL="postgresql://nava_migrator:<password>@127.0.0.1:5432/nava_migration_scratch" npx prisma migrate deploy --schema=packages/db/prisma/schema.prisma
+DIRECT_URL="postgresql://nava_migrator:<password>@127.0.0.1:5432/nava_migration_scratch" npx prisma migrate deploy --schema=packages/db/prisma/schema.prisma
+dropdb -h 127.0.0.1 -U postgres nava_migration_scratch
+```
+
+Migrations included on `feat/nava-v2`:
+1. `packages/db/prisma/migrations/2026112501_v2_security_and_payment_state/migration.sql` — additive `orders` columns (`payment_state`, `timer_paused_at`, `verification_deadline_at`, `legacy_order_number`, `idempotency_key`), `payments_verified_transaction_id_key` unique index on `payments(verified_transaction_id)`, and `otp_verifications` table.
+2. `packages/db/prisma/migrations/2026112502_wallet_ledger_table/migration.sql` — normalized `wallet_ledger` table with positive-amount & direction checks, unique `idempotency_key`, idempotent backfill from legacy `audit_logs` (`entity = 'WALLET_LEDGER'`), and `nava_app` RLS policies.
+
+```bash
+# Apply to target real database using DIRECT_URL (nava_migrator / table owner)
 npx prisma migrate deploy --schema=packages/db/prisma/schema.prisma
 ```
 
@@ -33,17 +43,17 @@ npx prisma migrate deploy --schema=packages/db/prisma/schema.prisma
 
 ## Step 3: Apply & Verify RLS Policies for `nava_app`
 
-Ensure `otp_verifications` has RLS enabled and a permissive `nava_app_all` policy so runtime `nava_app` succeeds while `anon` and `authenticated` remain locked out:
+Ensure `otp_verifications` and `wallet_ledger` both have RLS enabled, `nava_app_all` policy active, and `anon` / `authenticated` revoked:
 
 ```bash
-psql "$DIRECT_URL" -c "ALTER TABLE otp_verifications ENABLE ROW LEVEL SECURITY;"
-psql "$DIRECT_URL" -c "CREATE POLICY nava_app_all ON otp_verifications FOR ALL TO nava_app USING (true) WITH CHECK (true);"
-psql "$DIRECT_URL" -c "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE otp_verifications TO nava_app;"
+psql "$DIRECT_URL" -c "ALTER TABLE otp_verifications ENABLE ROW LEVEL SECURITY; ALTER TABLE wallet_ledger ENABLE ROW LEVEL SECURITY;"
+psql "$DIRECT_URL" -c "REVOKE ALL ON TABLE otp_verifications, wallet_ledger FROM anon, authenticated;"
+psql "$DIRECT_URL" -c "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE otp_verifications, wallet_ledger TO nava_app;"
 ```
 
 Verify RLS boundaries (`scripts/verify-gateb-roles-and-rls.js` validates this against `nava_gateb_test`):
-- `nava_app` cannot execute DDL (`DROP TABLE` / `ALTER TABLE` / `TRUNCATE`).
-- `anon` and `authenticated` cannot query `orders`, `payments`, `users`, or `otp_verifications`.
+- `nava_app` cannot execute DDL (`DROP TABLE` / `ALTER TABLE` / `TRUNCATE`) or read `_prisma_migrations`.
+- `anon` and `authenticated` cannot query `orders`, `payments`, `users`, `otp_verifications`, or `wallet_ledger`.
 
 ---
 
@@ -78,10 +88,19 @@ WHERE name LIKE 'Test Category%'
 
 ---
 
-## Step 6: Ensure Variant Inventory & Real Admin Password Hashes
+## Step 6: Ensure Variant Inventory & Bootstrap Real Admin Accounts
 
 1. Confirm every active `ProductVariant` has an `InventoryItem` row populated so `/admin/inventory` displays accurate live quantities.
 2. Confirm no active `ADMIN` / `STAFF` user has a `null` `passwordHash` (`apps/web/lib/auth.ts` rejects all password logins when `passwordHash` is null).
+3. Bootstrap production `SUPER_ADMIN` / `STORE_MANAGER` / `ORDER_OPERATOR` accounts cleanly via `scripts/create-admin.js` (never logs passwords and refuses `nava_gateb_test` without explicit `--allow-test-db`):
+
+```bash
+DIRECT_URL="$DIRECT_URL" node scripts/create-admin.js \
+  --email "owner@navacreations.com" \
+  --name "Studio Owner" \
+  --role SUPER_ADMIN \
+  --password "<min-12-char-secret-password>"
+```
 
 ---
 

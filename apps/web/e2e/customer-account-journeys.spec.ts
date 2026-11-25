@@ -169,7 +169,7 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
     await expect(page.locator('text=Studio Administration Portal')).toBeVisible();
 
     // 2. Login with Seed Admin Credentials
-    await page.fill('input[placeholder="admin@nava-creations.internal"]', 'admin@nava-creations.internal');
+    await page.fill('input[type="email"]', 'admin@nava-creations.internal');
     await page.fill('input[type="password"]', 'Admin@Nava2026!');
     await page.click('button:has-text("Authenticate Studio Session")');
 

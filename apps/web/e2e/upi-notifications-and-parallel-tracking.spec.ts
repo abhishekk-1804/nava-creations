@@ -241,7 +241,7 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
 
     // Login as Admin
     await page.goto('http://localhost:3000/admin/login');
-    await page.fill('input[placeholder="admin@nava-creations.internal"]', 'admin@nava-creations.internal');
+    await page.fill('input[type="email"]', 'admin@nava-creations.internal');
     await page.fill('input[type="password"]', 'Admin@Nava2026!');
     await page.click('button:has-text("Authenticate Studio Session")');
 

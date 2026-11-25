@@ -4,7 +4,7 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
   test('1. Admin Executive Dashboard renders Recharts Financial Analytics with Indian Rupee formatting', async ({ page }) => {
     // 1. Authenticate as Studio Admin
     await page.goto('http://localhost:3000/admin/login');
-    await page.fill('input[placeholder="admin@nava-creations.internal"]', 'admin@nava-creations.internal');
+    await page.fill('input[type="email"]', 'admin@nava-creations.internal');
     await page.fill('input[type="password"]', 'Admin@Nava2026!');
     await page.click('button:has-text("Authenticate Studio Session")');
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
@@ -45,7 +45,7 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
   test('2. Admin Settings Form allows updating UPI VPA and Store Configuration', async ({ page }) => {
     // 1. Authenticate as Studio Admin
     await page.goto('http://localhost:3000/admin/login');
-    await page.fill('input[placeholder="admin@nava-creations.internal"]', 'admin@nava-creations.internal');
+    await page.fill('input[type="email"]', 'admin@nava-creations.internal');
     await page.fill('input[type="password"]', 'Admin@Nava2026!');
     await page.click('button:has-text("Authenticate Studio Session")');
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
@@ -108,7 +108,7 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
   test('5. Executive Dashboard renders Period Filters, 3 Pie Charts, CM1/CM2/CM3 Waterfall, Stockout Radar & What-If Simulator', async ({ page }) => {
     // 1. Authenticate as Studio Admin
     await page.goto('http://localhost:3000/admin/login');
-    await page.fill('input[placeholder="admin@nava-creations.internal"]', 'admin@nava-creations.internal');
+    await page.fill('input[type="email"]', 'admin@nava-creations.internal');
     await page.fill('input[type="password"]', 'Admin@Nava2026!');
     await page.click('button:has-text("Authenticate Studio Session")');
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
@@ -172,7 +172,7 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
   test('6. Multi-Format Export Buttons exist and render in /admin and /admin/orders', async ({ page }) => {
     // 1. Authenticate as Studio Admin
     await page.goto('http://localhost:3000/admin/login');
-    await page.fill('input[placeholder="admin@nava-creations.internal"]', 'admin@nava-creations.internal');
+    await page.fill('input[type="email"]', 'admin@nava-creations.internal');
     await page.fill('input[type="password"]', 'Admin@Nava2026!');
     await page.click('button:has-text("Authenticate Studio Session")');
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });

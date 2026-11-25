@@ -2066,4 +2066,60 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     const pauseDbAfter = await prisma.order.findUnique({ where: { id: pauseDb.id } });
     expect(pauseDbAfter.paymentState).toBe('under_review');
   });
+
+  test('26. Section 10: Production bundle excludes test credentials, validateEnvironment rejects missing/weak/localhost env, and create-admin guards nava_gateb_test', async () => {
+    const { spawnSync } = require('node:child_process');
+    const { validateEnvironment } = require('../lib/env-validator');
+
+    // 26a. Verify zero Admin@Nava2026!, Password123!, or @nava-creations.internal in compiled .next JS bundles
+    const nextDir = path.resolve(__dirname, '..', '.next');
+    const scanDirs = [path.join(nextDir, 'server'), path.join(nextDir, 'static')];
+    const forbidden = ['Admin@Nava2026!', 'Password123!', '@nava-creations.internal'];
+
+    function collectJs(dir: string, list: string[] = []): string[] {
+      if (!fs.existsSync(dir)) return list;
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) collectJs(p, list);
+        else if (e.name.endsWith('.js')) list.push(p);
+      }
+      return list;
+    }
+
+    for (const root of scanDirs) {
+      for (const file of collectJs(root)) {
+        const content = fs.readFileSync(file, 'utf8');
+        for (const str of forbidden) {
+          expect(content.includes(str), `Found "${str}" in production bundle ${file}`).toBe(false);
+        }
+      }
+    }
+
+    // 26b. validateEnvironment rejects missing SESSION_SIGNING_SECRET, UPI_WEBHOOK_SECRET, or localhost NEXT_PUBLIC_SITE_URL in production
+    const baseProdEnv = {
+      NODE_ENV: 'production',
+      ADMIN_AUTH_SECRET: 'prod_sec_admin_9f8e7d6c5b4a32109f8e7d6c5b4a3210',
+      SESSION_SIGNING_SECRET: 'prod_sec_sign_7e6d5c4b3a2910879e8d7c6b5a493827',
+      UPI_WEBHOOK_SECRET: 'prod_sec_hook_5c4b3a2910879e8d7c6b5a4938271605',
+      CRON_SECRET: 'prod_sec_cron_1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d',
+      NEXT_PUBLIC_SITE_URL: 'https://navacreations.com',
+      DATABASE_URL: 'postgresql://nava_app:pass@127.0.0.1:5432/nava_prod',
+    };
+
+    expect(validateEnvironment(baseProdEnv).isValid).toBe(true);
+    expect(validateEnvironment({ ...baseProdEnv, SESSION_SIGNING_SECRET: undefined }).isValid).toBe(false);
+    expect(validateEnvironment({ ...baseProdEnv, UPI_WEBHOOK_SECRET: 'short' }).isValid).toBe(false);
+    expect(validateEnvironment({ ...baseProdEnv, NEXT_PUBLIC_SITE_URL: 'http://localhost:3000' }).isValid).toBe(false);
+    expect(validateEnvironment({ ...baseProdEnv, NEXT_PUBLIC_SITE_URL: '' }).isValid).toBe(false);
+
+    // 26c. scripts/create-admin.js refuses nava_gateb_test unless --allow-test-db is explicitly passed
+    const repoRoot = path.resolve(__dirname, '..', '..', '..');
+    const guardRun = spawnSync('node', ['scripts/create-admin.js', '--email', 'realowner@navacreations.com', '--password', 'StrongProdPass!9921', '--role', 'SUPER_ADMIN'], {
+      cwd: repoRoot,
+      env: { ...process.env, DIRECT_URL: 'postgresql://user:pass@127.0.0.1:5432/nava_gateb_test' },
+      encoding: 'utf8',
+    });
+    expect(guardRun.status).not.toBe(0);
+    expect(`${guardRun.stdout}\n${guardRun.stderr}`).toContain('nava_gateb_test');
+  });
 });

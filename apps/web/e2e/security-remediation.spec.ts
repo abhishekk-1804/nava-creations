@@ -410,7 +410,10 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     const res5 = validateEnvironment({
       NODE_ENV: 'production',
       ADMIN_AUTH_SECRET: 'prod_sec16_random_key_9f8e7d6c5b4a32109f8e7d6c5b4a3210',
+      SESSION_SIGNING_SECRET: 'prod_sec16_sign_key_7e6d5c4b3a2910879e8d7c6b5a493827',
+      UPI_WEBHOOK_SECRET: 'prod_sec16_hook_key_5c4b3a2910879e8d7c6b5a4938271605',
       CRON_SECRET: 'prod_sec16_cron_key_1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d',
+      NEXT_PUBLIC_SITE_URL: 'https://navacreations.com',
       DATABASE_URL: 'postgresql://nava_app:pass@127.0.0.1:5432/nava_test',
     });
     expect(res5.isValid).toBe(true);

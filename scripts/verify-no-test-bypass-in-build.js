@@ -47,9 +47,42 @@ for (const rel of TARGET_FILES) {
   }
 }
 
+function walkJsFiles(dir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkJsFiles(full, out);
+    } else if (entry.name.endsWith('.js')) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+const nextRootDir = path.resolve(__dirname, '..', 'apps', 'web', '.next');
+const CREDENTIAL_PATTERNS = [
+  { label: 'Seeded test password Admin@Nava2026!', pattern: /Admin@Nava2026!/ },
+  { label: 'Seeded customer password Password123!', pattern: /Password123!/ },
+  { label: 'Internal test user domain @nava-creations.internal', pattern: /@nava-creations\.internal/ },
+];
+
+for (const jsFile of [
+  ...walkJsFiles(path.join(nextRootDir, 'server')),
+  ...walkJsFiles(path.join(nextRootDir, 'static')),
+]) {
+  const bundleText = fs.readFileSync(jsFile, 'utf8');
+  for (const check of CREDENTIAL_PATTERNS) {
+    if (check.pattern.test(bundleText)) {
+      console.error(`[FAIL] Test credential/user (${check.label}) detected in compiled production bundle: ${path.relative(nextRootDir, jsFile)}`);
+      failures++;
+    }
+  }
+}
+
 if (failures > 0) {
   console.error(`\n[FATAL] Production bundle security check failed with ${failures} violation(s).`);
   process.exit(1);
 }
 
-console.log('[PASS] Verified zero test OTP/auth/webhook bypasses in production .next server bundles.');
+console.log('[PASS] Verified zero test OTP/auth/webhook bypasses or test credentials in production .next server & static bundles.');

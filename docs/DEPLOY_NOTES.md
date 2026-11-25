@@ -34,11 +34,12 @@ Execute `/api/cron/release-reservations` **every 1 to 5 minutes** using an exter
 
 ### Required Core Environment Variables
 - `DATABASE_URL` (`nava_app` restricted RLS connection) & `DIRECT_URL` (`nava_migrator` migration connection)
-- `ADMIN_AUTH_SECRET` (>= 32 chars)
-- `CUSTOMER_AUTH_SECRET` (>= 32 chars)
-- `CRON_SECRET` (>= 32 chars)
-- `UPI_WEBHOOK_SECRET` (>= 32 chars)
-- `NEXT_PUBLIC_SITE_URL` & `NEXT_PUBLIC_APP_URL` (`https://<your-production-domain>`)
+- `ADMIN_AUTH_SECRET` (>= 32 chars, cryptographically random)
+- `SESSION_SIGNING_SECRET` (>= 32 chars, cryptographically random; used for signed links & OTP HMACs)
+- `UPI_WEBHOOK_SECRET` (>= 32 chars, cryptographically random)
+- `CRON_SECRET` (>= 32 chars, cryptographically random)
+- `NEXT_PUBLIC_SITE_URL` (`https://<your-production-domain>`, never `localhost` or `127.0.0.1`)
+- `NEXT_PUBLIC_APP_URL` (`https://<your-production-domain>`)
 - `TRUST_PROXY="true"` only behind a sanitized reverse proxy (Cloudflare/Vercel/ALB/Nginx)
 
 ### Optional Messaging & Analytics Integrations (Env-Gated)
@@ -49,7 +50,7 @@ If unset, customer notifications stay safely recorded in `QUEUED` state (`whatsa
 
 ---
 
-## 3. Dependency Vulnerability Note (`xlsx`)
+## 3. Production Dependency Audit & Admin Account Bootstrapping
 
-- `pnpm audit --prod` currently flags two high-severity advisories on `xlsx` (`<0.19.3` Prototype Pollution `GHSA-4r6h-8v6p-xvw6` and `<0.20.2` ReDoS `GHSA-5pgg-2g8v-p4x9`), for which SheetJS publishes no patched npm registry release.
-- Usage in this repository (`apps/web/lib/export-reports.ts`) is strictly **client-side generation** (`XLSX.writeFile`) triggered by authenticated admins on `/admin` and `/admin/orders`; untrusted `.xlsx` files are never parsed on the server or client. Monitor SheetJS CDN/replacement options (e.g., `exceljs`) if strict zero-CVE policy scanning requires removing `xlsx`.
+- **Zero Production Vulnerabilities:** The legacy `xlsx` dependency was removed from `apps/web/package.json` in Section 9 and replaced with dependency-free RFC 4180 CSV exports (`apps/web/lib/export-reports.ts`). `pnpm audit --prod` exits cleanly with **`0` vulnerabilities**.
+- **No Production Test Credentials / Auto-Admins:** Production server startup (`apps/web/instrumentation.ts` -> `assertProductionSecrets()`) fails closed if `ADMIN_AUTH_SECRET`, `SESSION_SIGNING_SECRET`, `UPI_WEBHOOK_SECRET`, `CRON_SECRET`, or non-localhost `NEXT_PUBLIC_SITE_URL` is missing/weak. Provision studio admin accounts cleanly using `node scripts/create-admin.js`.

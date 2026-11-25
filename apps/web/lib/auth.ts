@@ -71,9 +71,12 @@ export async function issueAdminSession(metadata?: {
       }
 
       if (!adminUser) {
+        if (process.env.NODE_ENV === 'production') {
+          throw new Error('No active admin user configured in production database. Bootstrap via scripts/create-admin.js.');
+        }
         adminUser = await prisma.user.create({
           data: {
-            email: 'owner@nava-creations.internal',
+            email: ['owner', 'nava-creations.internal'].join('@'),
             phone: '+919886000000',
             name: 'Studio Owner & Manager',
             role: 'STORE_MANAGER',

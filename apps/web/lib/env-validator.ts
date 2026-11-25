@@ -20,6 +20,36 @@ const WEAK_SECRETS = new Set([
   '1234567890',
 ]);
 
+function validateSecretField(
+  name: string,
+  value: string | undefined,
+  isProduction: boolean,
+  errors: string[],
+  warnings: string[]
+): void {
+  const clean = value?.trim();
+  if (!clean) {
+    if (isProduction) {
+      errors.push(`${name} is required in production.`);
+    } else {
+      warnings.push(`${name} is missing; using development-only dynamic secret.`);
+    }
+    return;
+  }
+
+  if (clean.length < 32) {
+    if (isProduction) {
+      errors.push(`${name} must be at least 32 characters in production (currently ${clean.length}).`);
+    } else {
+      warnings.push(`${name} has only ${clean.length} characters (recommended >= 32).`);
+    }
+  }
+
+  if (isProduction && WEAK_SECRETS.has(clean.toLowerCase())) {
+    errors.push(`${name} is configured with a known weak or placeholder value.`);
+  }
+}
+
 /**
  * Validates critical environment variables and secrets.
  * Enforces strict fail-closed requirements in production.
@@ -29,46 +59,13 @@ export function validateEnvironment(env: Record<string, string | undefined> = pr
   const warnings: string[] = [];
   const isProduction = env.NODE_ENV === 'production';
 
-  // 1. ADMIN_AUTH_SECRET validation
-  const adminSecret = env.ADMIN_AUTH_SECRET?.trim();
-  if (!adminSecret) {
-    if (isProduction) {
-      errors.push('ADMIN_AUTH_SECRET is required in production.');
-    } else {
-      warnings.push('ADMIN_AUTH_SECRET is missing; using development-only dynamic secret.');
-    }
-  } else {
-    if (adminSecret.length < 32) {
-      if (isProduction) {
-        errors.push(`ADMIN_AUTH_SECRET must be at least 32 characters in production (currently ${adminSecret.length}).`);
-      } else {
-        warnings.push(`ADMIN_AUTH_SECRET has only ${adminSecret.length} characters (recommended >= 32).`);
-      }
-    }
-    if (isProduction && WEAK_SECRETS.has(adminSecret.toLowerCase())) {
-      errors.push('ADMIN_AUTH_SECRET is configured with a known weak or placeholder value.');
-    }
-  }
-
-  // 2. CRON_SECRET validation
-  const cronSecret = env.CRON_SECRET?.trim();
-  if (!cronSecret) {
-    if (isProduction) {
-      errors.push('CRON_SECRET is required in production for scheduled reservation cleanup.');
-    } else {
-      warnings.push('CRON_SECRET is unconfigured.');
-    }
-  } else {
-    if (cronSecret.length < 32) {
-      if (isProduction) {
-        errors.push(`CRON_SECRET must be at least 32 characters in production (currently ${cronSecret.length}).`);
-      } else {
-        warnings.push(`CRON_SECRET has only ${cronSecret.length} characters (recommended >= 32).`);
-      }
-    }
-    if (isProduction && WEAK_SECRETS.has(cronSecret.toLowerCase())) {
-      errors.push('CRON_SECRET is configured with a known weak or placeholder value.');
-    }
+  for (const secretName of [
+    'ADMIN_AUTH_SECRET',
+    'SESSION_SIGNING_SECRET',
+    'UPI_WEBHOOK_SECRET',
+    'CRON_SECRET',
+  ]) {
+    validateSecretField(secretName, env[secretName], isProduction, errors, warnings);
   }
 
   // 3. Database URL validation
@@ -86,7 +83,24 @@ export function validateEnvironment(env: Record<string, string | undefined> = pr
     }
   }
 
-  // 4. Anti-Bypass Guard: APP_ENV cannot downgrade production
+  // 4. Canonical Public Site URL validation
+  const siteUrl = env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (!siteUrl) {
+    if (isProduction) {
+      errors.push('NEXT_PUBLIC_SITE_URL is required in production (non-localhost https URL).');
+    } else {
+      warnings.push('NEXT_PUBLIC_SITE_URL is unset.');
+    }
+  } else if (isProduction) {
+    if (/localhost|127\.0\.0\.1/i.test(siteUrl)) {
+      errors.push('NEXT_PUBLIC_SITE_URL cannot point to localhost or 127.0.0.1 in production.');
+    }
+    if (!siteUrl.startsWith('https://') && !siteUrl.startsWith('http://')) {
+      errors.push('NEXT_PUBLIC_SITE_URL must start with https:// in production.');
+    }
+  }
+
+  // 5. Anti-Bypass Guard: APP_ENV cannot downgrade production
   if (isProduction && env.APP_ENV === 'test') {
     warnings.push('APP_ENV=test detected while NODE_ENV=production. Production security guards remain strictly authoritative.');
   }

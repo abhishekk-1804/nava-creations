@@ -172,7 +172,7 @@ export default function AdminLoginPage() {
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="admin@nava-creations.internal"
+                    placeholder="studio@navacreations.com"
                     className="w-full px-4 py-2.5 bg-stone-900 border border-stone-700 rounded-lg text-xs text-white placeholder-stone-500 focus:outline-none focus:border-brand-gold"
                   />
                 </div>
