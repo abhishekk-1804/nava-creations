@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CatalogService } from '@/lib/catalog-service';
 import { ReviewService } from '@/lib/review-service';
+import { SettingsService } from '@/lib/settings-service';
 import { ProductDetailView } from '@/components/product-detail-view';
 import { ChevronRightIcon } from '@/components/icons';
 
@@ -53,10 +54,13 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
 
   const relatedProducts = relatedResult.items.filter((p) => p.id !== product.id);
 
-  // Fetch verified reviews & Amazon-style rating breakdown
-  const initialReviewSummary = await ReviewService.getProductReviews(product.slug);
+  // Fetch verified reviews & studio settings cleanly
+  const [initialReviewSummary, studioSettings] = await Promise.all([
+    ReviewService.getProductReviews(product.slug),
+    SettingsService.getSettings(),
+  ]);
 
-  const productJsonLd = {
+  const productJsonLd: Record<string, unknown> = {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: product.name,
@@ -67,13 +71,30 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
       '@type': 'Brand',
       name: 'NAVA CREATIONS',
     },
-    aggregateRating: {
-      '@type': 'AggregateRating',
-      ratingValue: initialReviewSummary.averageRating,
-      reviewCount: initialReviewSummary.totalReviews,
-      bestRating: 5,
-      worstRating: 1,
-    },
+    ...(initialReviewSummary.totalReviews > 0
+      ? {
+          aggregateRating: {
+            '@type': 'AggregateRating',
+            ratingValue: initialReviewSummary.averageRating,
+            reviewCount: initialReviewSummary.totalReviews,
+            bestRating: 5,
+            worstRating: 1,
+          },
+          review: initialReviewSummary.reviews.slice(0, 5).map((r) => ({
+            '@type': 'Review',
+            author: { '@type': 'Person', name: r.reviewerName },
+            reviewRating: {
+              '@type': 'Rating',
+              ratingValue: r.rating,
+              bestRating: 5,
+              worstRating: 1,
+            },
+            name: r.title,
+            reviewBody: r.comment,
+            datePublished: r.createdAt,
+          })),
+        }
+      : {}),
     offers: {
       '@type': 'Offer',
       priceCurrency: 'INR',
@@ -178,6 +199,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
         product={product}
         relatedProducts={relatedProducts}
         initialReviewSummary={initialReviewSummary}
+        standardLeadTimeDays={studioSettings.standardLeadTimeDays}
       />
     </div>
   );

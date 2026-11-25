@@ -2,9 +2,9 @@ import React from 'react';
 import Link from 'next/link';
 import { CatalogService } from '@/lib/catalog-service';
 import { ProductCard } from '@/components/product-card';
+import { ShopFiltersClient } from '@/components/shop-filters-client';
 import { SearchIcon, ChevronRightIcon, ArrowRightIcon } from '@/components/icons';
 
-// Edge-cached ISR: Revalidate catalog queries every hour to withstand 1M+ user traffic surges
 export const revalidate = 3600;
 
 interface ShopPageProps {
@@ -13,17 +13,37 @@ interface ShopPageProps {
     collection?: string;
     search?: string;
     featured?: string;
+    size?: string;
+    price?: string;
+    occasion?: string;
+    material?: string;
+    colour?: string;
+    sort?: string;
     page?: string;
   }>;
 }
 
+function parsePriceBounds(price?: string): { minPricePaise?: number; maxPricePaise?: number } {
+  if (price === 'under-1500') return { maxPricePaise: 150000 };
+  if (price === '1500-3000') return { minPricePaise: 150000, maxPricePaise: 300000 };
+  if (price === 'above-3000') return { minPricePaise: 300000 };
+  return {};
+}
+
 export default async function ShopPage({ searchParams }: ShopPageProps) {
   const params = await searchParams;
-  const page = params.page ? parseInt(params.page, 10) : 1;
+  const page = params.page ? Math.max(1, parseInt(params.page, 10) || 1) : 1;
   const search = params.search || undefined;
   const categoryId = params.category || undefined;
   const collectionId = params.collection || undefined;
   const isFeatured = params.featured === 'true' ? true : undefined;
+  const size = params.size || undefined;
+  const price = params.price || undefined;
+  const occasion = params.occasion || undefined;
+  const material = params.material || undefined;
+  const colour = params.colour || undefined;
+  const sort = (params.sort as 'featured' | 'price-asc' | 'price-desc' | 'newest' | undefined) || undefined;
+  const { minPricePaise, maxPricePaise } = parsePriceBounds(price);
 
   const [productsResult, categories, collections] = await Promise.all([
     CatalogService.getPublishedProducts({
@@ -33,6 +53,13 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
       collectionId,
       search,
       isFeatured,
+      size,
+      minPricePaise,
+      maxPricePaise,
+      occasion,
+      material,
+      colour,
+      sort,
     }),
     CatalogService.getCategories(),
     CatalogService.getPublishedCollections(),
@@ -43,9 +70,24 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
   const activeCategoryValue = categories.find((c) => c.id === categoryId || c.slug === categoryId)?.slug || categoryId || '';
   const activeCollectionValue = collections.find((c) => c.id === collectionId || c.slug === collectionId)?.slug || collectionId || '';
 
+  const buildPageHref = (targetPage: number) => {
+    const qs = new URLSearchParams();
+    qs.set('page', String(targetPage));
+    if (categoryId) qs.set('category', categoryId);
+    if (collectionId) qs.set('collection', collectionId);
+    if (search) qs.set('search', search);
+    if (isFeatured) qs.set('featured', 'true');
+    if (size) qs.set('size', size);
+    if (price) qs.set('price', price);
+    if (occasion) qs.set('occasion', occasion);
+    if (material) qs.set('material', material);
+    if (colour) qs.set('colour', colour);
+    if (sort) qs.set('sort', sort);
+    return `/shop?${qs.toString()}`;
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16 space-y-8">
-      {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center text-xs text-stone-500 gap-1.5">
         <Link href="/" className="hover:text-brand-maroon">
           Home
@@ -55,78 +97,26 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
       </nav>
 
       {/* Page Header */}
-      <div className="border-b border-brand-sand pb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <span className="text-xs uppercase tracking-widest text-brand-darkGold font-semibold block mb-1">
-            Catalogue
-          </span>
-          <h1 className="font-serif text-3xl sm:text-4xl font-normal text-stone-900">
-            Handcrafted Bengaluru Bangles &amp; Atelier Jewellery
-          </h1>
-          <p className="text-xs sm:text-sm text-stone-500 mt-1">
-            Showing {products.length} of {total} pieces handcrafted in Bengaluru with precision Indian sizing (2.2&ndash;2.8), insured pan-India delivery, and protective keepsake packaging.
-          </p>
-        </div>
-
-        {/* Search & Filter Form */}
-        <form method="GET" action="/shop" className="flex flex-wrap items-center gap-2" role="search">
-          <div className="relative">
-            <input
-              type="text"
-              name="search"
-              defaultValue={search || ''}
-              placeholder="Search accessories..."
-              aria-label="Search accessories by name or keyword"
-              className="pl-8 pr-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon w-48 sm:w-60"
-            />
-            <SearchIcon className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
-
-          <select
-            name="category"
-            defaultValue={activeCategoryValue}
-            aria-label="Filter by product category"
-            className="text-xs border border-stone-300 rounded px-2.5 py-1.5 bg-white text-stone-800 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon"
-          >
-            <option value="">All Categories</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.slug}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            name="collection"
-            defaultValue={activeCollectionValue}
-            aria-label="Filter by curated collection"
-            className="text-xs border border-stone-300 rounded px-2.5 py-1.5 bg-white text-stone-800 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon"
-          >
-            <option value="">All Collections</option>
-            {collections.map((c) => (
-              <option key={c.id} value={c.slug}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="submit"
-            className="px-4 py-1.5 bg-brand-maroon text-white text-xs font-medium rounded hover:bg-brand-deepMaroon transition-colors focus:outline-none focus:ring-2 focus:ring-brand-maroon focus:ring-offset-1"
-          >
-            Filter
-          </button>
-        </form>
+      <div className="border-b border-brand-sand pb-6 space-y-2">
+        <span className="text-xs uppercase tracking-widest text-brand-darkGold font-semibold block">
+          Catalogue
+        </span>
+        <h1 className="font-serif text-3xl sm:text-4xl font-normal text-stone-900">
+          Handcrafted Bengaluru Bangles &amp; Atelier Jewellery
+        </h1>
+        <p className="text-xs sm:text-sm text-stone-600 max-w-3xl leading-relaxed">
+          Precision Indian bangle sizes (2.2&ndash;2.10), cushioned keepsake packaging, and 7-day size exchange.
+        </p>
       </div>
 
       {/* Category Pills Navigation */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
         <Link
           href="/shop"
           prefetch={true}
-          className={`px-3 py-1 text-xs rounded-full whitespace-nowrap transition-colors ${
+          className={`px-3.5 py-1.5 text-xs rounded-full whitespace-nowrap transition-colors min-h-[34px] flex items-center ${
             !categoryId
-              ? 'bg-brand-maroon text-white font-medium'
+              ? 'bg-brand-maroon text-white font-semibold'
               : 'bg-white border border-stone-200 text-stone-700 hover:border-brand-maroon'
           }`}
         >
@@ -139,9 +129,9 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
               key={c.id}
               href={`/shop?category=${c.slug}`}
               prefetch={true}
-              className={`px-3 py-1 text-xs rounded-full whitespace-nowrap transition-colors ${
+              className={`px-3.5 py-1.5 text-xs rounded-full whitespace-nowrap transition-colors min-h-[34px] flex items-center ${
                 isSelected
-                  ? 'bg-brand-maroon text-white font-medium'
+                  ? 'bg-brand-maroon text-white font-semibold'
                   : 'bg-white border border-stone-200 text-stone-700 hover:border-brand-maroon'
               }`}
             >
@@ -150,6 +140,25 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
           );
         })}
       </div>
+
+      {/* Multi-Facet Search, Filters, Sort & Active Chips */}
+      <ShopFiltersClient
+        categories={categories}
+        collections={collections}
+        activeFilters={{
+          search,
+          category: activeCategoryValue || undefined,
+          collection: activeCollectionValue || undefined,
+          size,
+          price,
+          occasion,
+          material,
+          colour,
+          sort,
+        }}
+        totalCount={total}
+        shownCount={products.length}
+      />
 
       {/* Product Grid or Empty State */}
       {products.length === 0 ? (
@@ -166,7 +175,7 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
             </h3>
           </div>
           <p className="text-xs sm:text-sm text-stone-600 max-w-md mx-auto leading-relaxed">
-            We couldn&apos;t find any pieces matching your current filter. Our Bengaluru artisans craft bespoke bridal chuda, kadas, and custom sizes (2.2 &ndash; 2.10) to order.
+            We couldn&apos;t find any pieces matching your current filters. Our Bengaluru artisans craft bespoke bridal chuda, kadas, and custom sizes (2.2&ndash;2.10) to order.
           </p>
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
@@ -201,7 +210,7 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
           <div className="flex items-center gap-2">
             {hasPrevPage && (
               <Link
-                href={`/shop?page=${page - 1}${categoryId ? `&category=${categoryId}` : ''}${collectionId ? `&collection=${collectionId}` : ''}${search ? `&search=${encodeURIComponent(search)}` : ''}${isFeatured ? '&featured=true' : ''}`}
+                href={buildPageHref(page - 1)}
                 className="px-4 py-2 border border-stone-300 rounded text-stone-800 hover:bg-stone-50"
               >
                 Previous
@@ -209,7 +218,7 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
             )}
             {hasNextPage && (
               <Link
-                href={`/shop?page=${page + 1}${categoryId ? `&category=${categoryId}` : ''}${collectionId ? `&collection=${collectionId}` : ''}${search ? `&search=${encodeURIComponent(search)}` : ''}${isFeatured ? '&featured=true' : ''}`}
+                href={buildPageHref(page + 1)}
                 className="px-4 py-2 bg-brand-maroon text-white rounded font-medium hover:bg-brand-deepMaroon"
               >
                 Next Page

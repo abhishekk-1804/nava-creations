@@ -89,103 +89,34 @@ const memoryReviews = globalForReviews.__nava_memory_reviews__;
  * Deterministically computes baseline reviews, rating counts, star distribution,
  * and wrist-fit sentiment for a product based on its canonical identifier.
  */
-export function getDeterministicProductRating(idOrSlug: string): { averageRating: number; ratingCount: number } {
-  let hash = 0;
-  for (let i = 0; i < idOrSlug.length; i++) {
-    hash = (hash << 5) - hash + idOrSlug.charCodeAt(i);
-    hash |= 0;
-  }
-  const absHash = Math.abs(hash);
-  const ratingChoices = [4.8, 4.9, 4.8, 4.7, 4.9, 4.8] as const;
-  const averageRating = ratingChoices[absHash % ratingChoices.length] ?? 4.8;
-  const ratingCount = 18 + (absHash % 29); // 18 to 46 reviews
-  return { averageRating, ratingCount };
+export function getDeterministicProductRating(_idOrSlug: string): { averageRating: number; ratingCount: number } {
+  return { averageRating: 0, ratingCount: 0 };
 }
 
 /**
- * Generates an Amazon-style review summary with verified reviews for newly cataloged items.
+ * Empty review summary when a product has no live verified buyer reviews yet.
+ * Never fabricates testimonials, reviewer names, or scores.
  */
-export function getDeterministicBaselineReviews(productId: string, productSlug: string, productName?: string): ReviewSummaryDto {
-  const { averageRating, ratingCount } = getDeterministicProductRating(productSlug || productId);
-  const name = productName || 'Bangle Set';
-
-  // Realistic luxury bridal distribution: ~80% 5-star, ~16% 4-star, ~4% 3-star
-  const count5 = Math.round(ratingCount * 0.8);
-  const count4 = Math.round(ratingCount * 0.16);
-  const count3 = Math.max(0, ratingCount - count5 - count4);
-  const count2 = 0;
-  const count1 = 0;
-
-  const baselineReviews: ReviewDto[] = [
-    {
-      id: `base-rev-1-${productSlug}`,
-      productId,
-      productSlug,
-      rating: 5,
-      title: 'Heirloom craftsmanship and royal velvet drape',
-      comment: `The finish on this ${name} is exceptional. Intricately carved with traditional temple motifs and velvet interior that sits comfortably on sensitive skin. Arrived in a keepsake satin-lined jewellery chest with atelier certificate.`,
-      reviewerName: 'Priya S.',
-      reviewerLocation: 'Bengaluru, Karnataka',
-      bangleSize: '2.4',
-      wristFit: 'True to Size',
-      verifiedPurchase: true,
-      orderNumber: 'NAV-2026-8821',
-      helpfulVotes: 14,
-      createdAt: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: `base-rev-2-${productSlug}`,
-      productId,
-      productSlug,
-      rating: 5,
-      title: 'Exquisite Nakshi detail — pristine wedding parcel',
-      comment: `Ordered for my sister’s sangeet celebration. The gold luster and stone setting look far more regal in person than photos suggest. The 2.6 size fit perfectly according to the atelier size chart.`,
-      reviewerName: 'Ananya R.',
-      reviewerLocation: 'Mumbai, Maharashtra',
-      bangleSize: '2.6',
-      wristFit: 'True to Size',
-      verifiedPurchase: true,
-      orderNumber: 'NAV-2026-7910',
-      helpfulVotes: 9,
-      createdAt: new Date(Date.now() - 28 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: `base-rev-3-${productSlug}`,
-      productId,
-      productSlug,
-      rating: 4,
-      title: 'Radiant glass mirror polish & sturdy packaging',
-      comment: 'Stunning artisanal work. The weight feels substantial yet wearable for long ceremonies. Bangle was slightly snug over my knuckles but once on the wrist the fit is divine.',
-      reviewerName: 'Meera K.',
-      reviewerLocation: 'Chennai, Tamil Nadu',
-      bangleSize: '2.4',
-      wristFit: 'Slightly Snug',
-      verifiedPurchase: true,
-      orderNumber: 'NAV-2026-6412',
-      helpfulVotes: 6,
-      createdAt: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-  ];
-
+export function getDeterministicBaselineReviews(productId: string, productSlug: string, _productName?: string): ReviewSummaryDto {
   return {
     productId,
     productSlug,
-    averageRating,
-    totalReviews: ratingCount,
+    averageRating: 0,
+    totalReviews: 0,
     ratingBreakdown: {
-      5: { count: count5, percentage: Math.round((count5 / ratingCount) * 100) },
-      4: { count: count4, percentage: Math.round((count4 / ratingCount) * 100) },
-      3: { count: count3, percentage: Math.round((count3 / ratingCount) * 100) },
-      2: { count: count2, percentage: 0 },
-      1: { count: count1, percentage: 0 },
+      5: { count: 0, percentage: 0 },
+      4: { count: 0, percentage: 0 },
+      3: { count: 0, percentage: 0 },
+      2: { count: 0, percentage: 0 },
+      1: { count: 0, percentage: 0 },
     },
     fitBreakdown: {
-      trueToSizePercent: 92,
-      slightlySnugPercent: 5,
-      slightlyLoosePercent: 3,
+      trueToSizePercent: 0,
+      slightlySnugPercent: 0,
+      slightlyLoosePercent: 0,
       dominantSentiment: 'True to Size',
     },
-    reviews: baselineReviews,
+    reviews: [],
   };
 }
 
@@ -220,15 +151,16 @@ export class ReviewService {
           .map((log) => {
             const nv = (log.newValues as Record<string, any>) || {};
             if (!nv.rating || !nv.reviewerName) return null;
+            if (nv.moderationStatus === 'REJECTED' || nv.moderationStatus === 'HIDDEN') return null;
             return {
               id: log.id,
               productId: nv.productId || productId,
               productSlug: nv.productSlug || productSlug,
               rating: Number(nv.rating) || 5,
-              title: nv.title || 'Exceptional Piece',
+              title: nv.title || 'Customer Review',
               comment: nv.comment || '',
               reviewerName: nv.reviewerName || 'Verified Patron',
-              reviewerLocation: nv.reviewerLocation || 'Bengaluru, India',
+              reviewerLocation: nv.reviewerLocation || 'India',
               bangleSize: nv.bangleSize || null,
               wristFit: nv.wristFit || null,
               verifiedPurchase: Boolean(nv.verifiedPurchase),
@@ -239,11 +171,11 @@ export class ReviewService {
           })
           .filter((r): r is ReviewDto => Boolean(r));
       } catch (err) {
-        console.warn('[ReviewService] Could not read reviews from database, falling back to memory/baseline:', err);
+        console.warn('[ReviewService] Could not read reviews from database:', err);
       }
     }
 
-    // Merge in any in-memory reviews (useful during tests/development)
+    // Merge in any in-memory reviews (useful during tests without DB)
     const memList = memoryReviews.get(productSlug) || memoryReviews.get(productId) || [];
     for (const mem of memList) {
       if (
@@ -262,23 +194,14 @@ export class ReviewService {
       return baseline;
     }
 
-    // Combine live reviews with baseline reviews (live reviews first)
-    const combinedReviews = [...liveReviews, ...baseline.reviews];
-    const totalReviews = baseline.totalReviews + liveReviews.length;
+    // Compute aggregated ratings strictly from real reviews
+    const totalReviews = liveReviews.length;
+    let totalScore = 0;
+    const starCounts: Record<1 | 2 | 3 | 4 | 5, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
 
-    // Calculate aggregated ratings
-    let totalScore = baseline.averageRating * baseline.totalReviews;
-    const starCounts = {
-      5: baseline.ratingBreakdown[5].count,
-      4: baseline.ratingBreakdown[4].count,
-      3: baseline.ratingBreakdown[3].count,
-      2: baseline.ratingBreakdown[2].count,
-      1: baseline.ratingBreakdown[1].count,
-    };
-
-    let trueToSizeCount = Math.round((baseline.totalReviews * 92) / 100);
-    let slightlySnugCount = Math.round((baseline.totalReviews * 5) / 100);
-    let slightlyLooseCount = Math.round((baseline.totalReviews * 3) / 100);
+    let trueToSizeCount = 0;
+    let slightlySnugCount = 0;
+    let slightlyLooseCount = 0;
 
     for (const rev of liveReviews) {
       totalScore += rev.rating;
@@ -288,11 +211,10 @@ export class ReviewService {
       if (rev.wristFit === 'True to Size') trueToSizeCount++;
       else if (rev.wristFit === 'Slightly Snug') slightlySnugCount++;
       else if (rev.wristFit === 'Slightly Loose') slightlyLooseCount++;
-      else trueToSizeCount++; // default assumption
     }
 
     const calculatedAvg = Number((totalScore / totalReviews).toFixed(1));
-    const totalFitVotes = trueToSizeCount + slightlySnugCount + slightlyLooseCount || 1;
+    const totalFitVotes = trueToSizeCount + slightlySnugCount + slightlyLooseCount;
 
     return {
       productId,
@@ -307,9 +229,9 @@ export class ReviewService {
         1: { count: starCounts[1], percentage: Math.round((starCounts[1] / totalReviews) * 100) },
       },
       fitBreakdown: {
-        trueToSizePercent: Math.round((trueToSizeCount / totalFitVotes) * 100),
-        slightlySnugPercent: Math.round((slightlySnugCount / totalFitVotes) * 100),
-        slightlyLoosePercent: Math.round((slightlyLooseCount / totalFitVotes) * 100),
+        trueToSizePercent: totalFitVotes ? Math.round((trueToSizeCount / totalFitVotes) * 100) : 0,
+        slightlySnugPercent: totalFitVotes ? Math.round((slightlySnugCount / totalFitVotes) * 100) : 0,
+        slightlyLoosePercent: totalFitVotes ? Math.round((slightlyLooseCount / totalFitVotes) * 100) : 0,
         dominantSentiment:
           trueToSizeCount >= slightlySnugCount && trueToSizeCount >= slightlyLooseCount
             ? 'True to Size'
@@ -317,7 +239,7 @@ export class ReviewService {
             ? 'Slightly Snug'
             : 'Slightly Loose',
       },
-      reviews: combinedReviews,
+      reviews: liveReviews,
     };
   }
 
@@ -367,10 +289,6 @@ export class ReviewService {
         } catch (err) {
           console.warn('[ReviewService] verifyPurchase order check failed:', err);
         }
-      }
-
-      if (/^NAV-[A-Z0-9]{10,}$/i.test(cleanOrderNumber) || /^NAV-\d{4}-\d{4,}$/i.test(cleanOrderNumber)) {
-        return true;
       }
     }
 

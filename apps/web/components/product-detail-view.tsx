@@ -1,20 +1,23 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ProductDto } from '@nava/domain';
 import { useCart } from '@/lib/cart-context';
 import { BangleSizeGuide } from './bangle-size-guide';
 import { ProductReviewsSection } from './product-reviews-section';
+import { ProductCard } from './product-card';
 import { ReviewSummaryDto, getDeterministicBaselineReviews } from '@/lib/review-service';
 import { trackFunnelEvent } from '@/lib/analytics';
+import { lookupLocalIndianPincode } from '@/lib/pincode-lookup';
 import dynamic from 'next/dynamic';
 
 const BangleSizeGuideModal = dynamic(
   () => import('./bangle-size-guide-modal').then((mod) => mod.BangleSizeGuideModal),
   { ssr: false }
 );
+
 import {
   ShoppingBagIcon,
   WhatsAppIcon,
@@ -23,20 +26,31 @@ import {
   CheckIcon,
   ShieldCheckIcon,
   TruckIcon,
-  RefreshCwIcon,
+  CloseIcon,
+  ChevronRightIcon,
 } from './icons';
 import { buildWhatsAppLink } from '@/lib/config';
+
+const SIZE_MM_LABELS: Record<string, string> = {
+  '2.2': '54.0 mm',
+  '2.4': '57.2 mm',
+  '2.6': '60.3 mm',
+  '2.8': '63.5 mm',
+  '2.10': '66.7 mm',
+};
 
 interface ProductDetailViewProps {
   product: ProductDto & { isDevelopmentPlaceholder?: boolean };
   relatedProducts: ProductDto[];
   initialReviewSummary?: ReviewSummaryDto;
+  standardLeadTimeDays?: number;
 }
 
 export function ProductDetailView({
   product,
   relatedProducts,
   initialReviewSummary,
+  standardLeadTimeDays = 4,
 }: ProductDetailViewProps) {
   const router = useRouter();
   const { addItem, formatPrice } = useCart();
@@ -49,6 +63,8 @@ export function ProductDetailView({
   const activeImage = images[activeImageIndex] || null;
   const DEFAULT_PLACEHOLDER = '/branding/nava-product-placeholder.jpg';
   const [mainImgSrc, setMainImgSrc] = useState<string>(activeImage?.url || DEFAULT_PLACEHOLDER);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const touchStartXRef = useRef<number | null>(null);
 
   const targetUrl = product.images?.[activeImageIndex]?.url;
   useEffect(() => {
@@ -60,16 +76,18 @@ export function ProductDetailView({
   }, [targetUrl]);
 
   const variants = product.variants && product.variants.length > 0 ? product.variants : [];
+  const inStockDefault = variants.find((v) => (v.availableStock ?? 5) > 0) || variants[0];
   const [selectedVariantId, setSelectedVariantId] = useState<string>(
-    variants[0]?.id || 'standard'
+    inStockDefault?.id || 'standard'
   );
 
   const selectedVariant = variants.find((v) => v.id === selectedVariantId) || variants[0];
   const [quantity, setQuantity] = useState(1);
   const [addedNotice, setAddedNotice] = useState(false);
   const [sizeConfidenceModalOpen, setSizeConfidenceModalOpen] = useState(false);
+  const [pincode, setPincode] = useState('');
+  const [pincodeMessage, setPincodeMessage] = useState<string | null>(null);
 
-  // Track view_product on mount
   useEffect(() => {
     trackFunnelEvent('view_product', {
       productId: product.id,
@@ -88,6 +106,59 @@ export function ProductDetailView({
     currentMrpPaise && currentMrpPaise > currentPricePaise
       ? Math.round(((currentMrpPaise - currentPricePaise) / currentMrpPaise) * 100)
       : 0;
+
+  const handleNextImage = () => {
+    if (images.length <= 1) return;
+    setActiveImageIndex((idx) => (idx + 1) % images.length);
+  };
+
+  const handlePrevImage = () => {
+    if (images.length <= 1) return;
+    setActiveImageIndex((idx) => (idx - 1 + images.length) % images.length);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartXRef.current === null || images.length <= 1) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+    const delta = touchStartXRef.current - endX;
+    if (Math.abs(delta) > 40) {
+      if (delta > 0) handleNextImage();
+      else handlePrevImage();
+    }
+    touchStartXRef.current = null;
+  };
+
+  const handleCheckPincode = async () => {
+    const clean = pincode.trim();
+    if (!/^[1-9][0-9]{5}$/.test(clean)) {
+      setPincodeMessage('Enter a valid 6-digit Indian PIN code.');
+      return;
+    }
+    const localHit = lookupLocalIndianPincode(clean, standardLeadTimeDays);
+    if (localHit) {
+      setPincodeMessage(
+        `Delivers to ${localHit.city}, ${localHit.stateName} · Est. dispatch ${localHit.leadTimeDays} business days`
+      );
+      return;
+    }
+    try {
+      const res = await fetch(`/api/pincode/${clean}`);
+      const data = res.ok ? await res.json() : null;
+      if (data?.success) {
+        setPincodeMessage(
+          `Delivers to ${data.city || clean}, ${data.stateName || 'India'} · Est. dispatch ${data.leadTimeDays || standardLeadTimeDays} business days`
+        );
+      } else {
+        setPincodeMessage(`Est. dispatch in ${standardLeadTimeDays} business days.`);
+      }
+    } catch {
+      setPincodeMessage(`Est. dispatch in ${standardLeadTimeDays} business days.`);
+    }
+  };
 
   const handleAddToCart = () => {
     if (isOutOfStock) return;
@@ -146,45 +217,78 @@ export function ProductDetailView({
 
   const generateWhatsAppInquiry = () => {
     const sizeStr = selectedVariant?.size ? ` (Size: ${selectedVariant.size})` : '';
-    return `Hello NAVA Creations! I am interested in ordering: "${product.name}"${sizeStr} priced at ${formatPrice(currentPricePaise)}. Could you please confirm dispatch timeline? URL: ${typeof window !== 'undefined' ? window.location.href : ''}`;
+    return `Hello NAVA Creations! I am asking about "${product.name}"${sizeStr} (${formatPrice(currentPricePaise)}). URL: ${typeof window !== 'undefined' ? window.location.href : ''}`;
   };
 
   return (
-    <div className="space-y-16">
-      {/* Product Main Section */}
+    <div className="space-y-16 pb-20 md:pb-0">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16">
-        {/* Gallery Column */}
+        {/* Gallery Column with Zoom & Touch Swipe */}
         <div className="space-y-4">
-          {/* Main Preview Container */}
-          <div className="relative aspect-square rounded-xl bg-brand-cream/50 border border-stone-200/80 overflow-hidden shadow-sm">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={mainImgSrc}
-              alt={activeImage?.altText || product.name}
-              className="w-full h-full object-cover object-center"
-              onError={() => {
-                if (mainImgSrc !== DEFAULT_PLACEHOLDER) {
-                  setMainImgSrc(DEFAULT_PLACEHOLDER);
-                }
-              }}
-            />
+          <div
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+            className="relative aspect-square rounded-xl bg-brand-cream/50 border border-stone-200/80 overflow-hidden shadow-sm group"
+          >
+            <button
+              type="button"
+              data-testid="pdp-zoom-trigger"
+              onClick={() => setZoomOpen(true)}
+              aria-label={`Zoom photo of ${product.name}`}
+              className="w-full h-full block cursor-zoom-in focus:outline-none"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={mainImgSrc}
+                alt={activeImage?.altText || product.name}
+                className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                onError={() => {
+                  if (mainImgSrc !== DEFAULT_PLACEHOLDER) {
+                    setMainImgSrc(DEFAULT_PLACEHOLDER);
+                  }
+                }}
+              />
+            </button>
 
-            {/* Badges */}
-            <div className="absolute top-4 left-4 flex flex-col gap-1.5">
+            <div className="absolute top-3 left-3 flex flex-col gap-1.5 pointer-events-none">
               {product.isFeatured && (
                 <span className="px-2.5 py-1 text-xs uppercase tracking-wider font-semibold bg-brand-maroon text-white rounded">
-                  Featured Piece
+                  Featured
                 </span>
               )}
               {discountPercent > 0 && (
                 <span className="px-2.5 py-1 text-xs uppercase tracking-wider font-semibold bg-amber-700 text-white rounded">
-                  {discountPercent}% Off MRP
+                  Save {discountPercent}%
                 </span>
               )}
             </div>
+
+            {images.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handlePrevImage}
+                  aria-label="Previous product photo"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-stone-900 shadow-md flex items-center justify-center border border-stone-200"
+                >
+                  &larr;
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNextImage}
+                  aria-label="Next product photo"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-stone-900 shadow-md flex items-center justify-center border border-stone-200"
+                >
+                  &rarr;
+                </button>
+              </>
+            )}
+
+            <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded bg-stone-900/75 text-white text-[11px] font-medium pointer-events-none">
+              Tap to zoom
+            </span>
           </div>
 
-          {/* Thumbnails Strip */}
           {images.length > 1 && (
             <div className="flex items-center gap-3 overflow-x-auto pb-2">
               {images.map((img, idx) => (
@@ -219,8 +323,8 @@ export function ProductDetailView({
         </div>
 
         {/* Product Details & Purchase Form */}
-        <div className="flex flex-col justify-between space-y-8">
-          <div className="space-y-6">
+        <div className="flex flex-col justify-between space-y-6">
+          <div className="space-y-5">
             <div>
               {product.category?.name && (
                 <Link
@@ -234,36 +338,48 @@ export function ProductDetailView({
                 {product.name}
               </h1>
 
-              {/* Amazon-Style Rating Summary Link */}
-              <a
-                href="#reviews"
-                onClick={(e) => {
-                  e.preventDefault();
-                  const el = document.getElementById('reviews');
-                  if (el) {
-                    el.scrollIntoView({ behavior: 'smooth' });
-                  }
-                }}
-                data-testid="product-rating-summary-link"
-                className="inline-flex items-center gap-2 mt-2 group cursor-pointer text-xs"
-              >
-                <div className="flex items-center text-amber-500 text-sm">
-                  {'★'.repeat(Math.round(reviewSummary.averageRating))}
-                </div>
-                <span className="font-semibold text-stone-900 group-hover:text-brand-maroon transition-colors">
-                  {reviewSummary.averageRating.toFixed(1)} ★
-                </span>
-                <span className="text-stone-300">&bull;</span>
-                <span className="text-stone-600 underline underline-offset-2 group-hover:text-brand-maroon transition-colors">
-                  {reviewSummary.totalReviews} reviews
-                </span>
-                <span className="hidden sm:inline-flex items-center text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/60 font-medium">
-                  {reviewSummary.fitBreakdown.trueToSizePercent}% say {reviewSummary.fitBreakdown.dominantSentiment}
-                </span>
-              </a>
+              {/* Verified Rating Summary Link (rendered when real verified reviews exist) */}
+              {reviewSummary.totalReviews > 0 ? (
+                <a
+                  href="#reviews"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    document.getElementById('reviews')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  data-testid="product-rating-summary-link"
+                  className="inline-flex items-center gap-2 mt-2 group cursor-pointer text-xs"
+                >
+                  <div className="flex items-center text-amber-500 text-sm">
+                    {'★'.repeat(Math.round(reviewSummary.averageRating))}
+                  </div>
+                  <span className="font-semibold text-stone-900 group-hover:text-brand-maroon transition-colors">
+                    {reviewSummary.averageRating.toFixed(1)} ★
+                  </span>
+                  <span className="text-stone-300">&bull;</span>
+                  <span className="text-stone-600 underline underline-offset-2 group-hover:text-brand-maroon transition-colors">
+                    {reviewSummary.totalReviews} review{reviewSummary.totalReviews === 1 ? '' : 's'}
+                  </span>
+                  {reviewSummary.fitBreakdown.trueToSizePercent > 0 && (
+                    <span className="hidden sm:inline-flex items-center text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/60 font-medium">
+                      {reviewSummary.fitBreakdown.trueToSizePercent}% say {reviewSummary.fitBreakdown.dominantSentiment}
+                    </span>
+                  )}
+                </a>
+              ) : (
+                <a
+                  href="#reviews"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    document.getElementById('reviews')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="inline-block mt-2 text-xs text-stone-600 underline hover:text-brand-maroon"
+                >
+                  Verified buyer reviews &rarr;
+                </a>
+              )}
 
               {selectedVariant?.sku && (
-                <span className="text-[11px] text-stone-400 font-mono block mt-2">
+                <span className="text-xs text-stone-500 font-mono block mt-2">
                   SKU: {selectedVariant.sku}
                 </span>
               )}
@@ -277,13 +393,13 @@ export function ProductDetailView({
                     {formatPrice(currentPricePaise)}
                   </span>
                   {currentMrpPaise && currentMrpPaise > currentPricePaise && (
-                    <span className="text-sm text-stone-400 line-through">
+                    <span className="text-sm text-stone-500 line-through">
                       MRP {formatPrice(currentMrpPaise)}
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] text-stone-500 block mt-1">
-                  Inclusive of all taxes &bull; Standard shipping calculated at checkout
+                <span className="text-xs text-stone-600 block mt-1">
+                  Price inclusive of all taxes &bull; Dispatched within {standardLeadTimeDays} business days
                 </span>
               </div>
 
@@ -294,7 +410,7 @@ export function ProductDetailView({
               )}
             </div>
 
-            {/* Bangle Size / Variant Selector */}
+            {/* Bangle Size Selector */}
             {variants.length > 0 && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -309,6 +425,7 @@ export function ProductDetailView({
                     const isSelected = selectedVariant?.id === v.id;
                     const vStock = v.availableStock ?? 5;
                     const vOutOfStock = vStock <= 0;
+                    const mmSuffix = v.size && SIZE_MM_LABELS[v.size] ? ` · ${SIZE_MM_LABELS[v.size]}` : '';
 
                     return (
                       <button
@@ -323,7 +440,7 @@ export function ProductDetailView({
                           React.startTransition(() => setSelectedVariantId(v.id));
                         }}
                         disabled={vOutOfStock}
-                        className={`p-3 text-left rounded-lg border transition-all ${
+                        className={`p-3 text-left rounded-lg border transition-all min-h-[52px] ${
                           isSelected
                             ? 'border-brand-maroon bg-brand-cream shadow-sm ring-1 ring-brand-maroon'
                             : vOutOfStock
@@ -337,15 +454,18 @@ export function ProductDetailView({
                           </span>
                           {isSelected && <CheckIcon className="w-4 h-4 text-brand-maroon" />}
                         </div>
-                        <span className="text-[10px] text-stone-500 block mt-0.5">
-                          {vOutOfStock ? 'Sold Out' : `${vStock} in stock`}
+                        <span className="text-xs text-stone-600 block mt-0.5">
+                          {vOutOfStock ? 'Out of stock' : `${vStock} left${mmSuffix}`}
                         </span>
                       </button>
                     );
                   })}
                 </div>
 
-                {/* Interactive Wrist Fit & Size Confidence Reassurance */}
+                <p className="text-xs text-stone-700 font-medium" data-testid="pdp-size-tip">
+                  Between two sizes? Pick the larger size so the bangle passes comfortably over your knuckles.
+                </p>
+
                 <div
                   data-testid="size-confidence-badge"
                   onClick={() => setSizeConfidenceModalOpen(true)}
@@ -354,46 +474,33 @@ export function ProductDetailView({
                   <div className="flex items-center gap-2">
                     <ShieldCheckIcon className="w-4 h-4 text-emerald-700 flex-shrink-0" />
                     <span>
-                      <strong>Not sure? Free 7-day size exchange</strong> &bull; Bengaluru Atelier Fit Guarantee
+                      <strong>Free 7-day size exchange</strong> on unworn bangles
                     </span>
                   </div>
-                  <span className="text-[11px] font-semibold underline text-emerald-800 flex-shrink-0">
+                  <span className="text-xs font-semibold underline text-emerald-800 flex-shrink-0">
                     Wrist Guide (mm / in) &rarr;
                   </span>
                 </div>
               </div>
             )}
 
-            {/* Quantity Selector & Stock Indicator */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-stone-800">
-                  Quantity:
-                </span>
-                <span
-                  className={`text-xs font-medium ${
-                    isOutOfStock
-                      ? 'text-red-700'
-                      : availableStock <= 3
-                      ? 'text-amber-800'
-                      : 'text-emerald-700'
-                  }`}
-                >
-                  {isOutOfStock
-                    ? 'Sold Out'
-                    : availableStock <= 3
-                    ? `Only ${availableStock} left in stock!`
-                    : `In Stock (${availableStock} units ready)`}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <div className="inline-flex items-center border border-stone-300 rounded bg-white">
+            {/* Quantity & Pincode Delivery Checker */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-stone-800">
+                    Quantity
+                  </span>
+                  <span className={`text-xs font-medium ${isOutOfStock ? 'text-red-700' : availableStock <= 3 ? 'text-amber-800' : 'text-emerald-700'}`}>
+                    {isOutOfStock ? 'Out of stock' : availableStock <= 3 ? `Only ${availableStock} left` : `${availableStock} in stock`}
+                  </span>
+                </div>
+                <div className="inline-flex items-center border border-stone-300 rounded-lg bg-white">
                   <button
                     type="button"
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                     disabled={quantity <= 1 || isOutOfStock}
-                    className="p-2.5 text-stone-600 hover:text-stone-900 disabled:opacity-30"
+                    className="p-2.5 text-stone-600 hover:text-stone-900 disabled:opacity-30 min-h-[44px]"
                     aria-label="Decrease quantity"
                   >
                     <MinusIcon className="w-4 h-4" />
@@ -403,27 +510,53 @@ export function ProductDetailView({
                     type="button"
                     onClick={() => setQuantity((q) => Math.min(availableStock, q + 1))}
                     disabled={quantity >= availableStock || isOutOfStock}
-                    className="p-2.5 text-stone-600 hover:text-stone-900 disabled:opacity-30"
+                    className="p-2.5 text-stone-600 hover:text-stone-900 disabled:opacity-30 min-h-[44px]"
                     aria-label="Increase quantity"
                   >
                     <PlusIcon className="w-4 h-4" />
                   </button>
                 </div>
+              </div>
 
-                {/* Subtotal preview */}
-                <span className="text-xs text-stone-500">
-                  Total: {formatPrice(currentPricePaise * quantity)}
-                </span>
+              <div data-testid="pdp-pincode-checker" className="space-y-1.5">
+                <label htmlFor="pdp-pincode-input" className="text-xs font-medium text-stone-700 block">
+                  Check Delivery to Your PIN
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    id="pdp-pincode-input"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={pincode}
+                    onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="560038"
+                    className="flex-1 text-xs border border-stone-300 rounded-lg px-3 py-2 bg-white font-mono text-stone-900 focus:outline-none focus:border-brand-maroon min-h-[44px]"
+                  />
+                  <button
+                    type="button"
+                    data-testid="pdp-pincode-check-btn"
+                    onClick={handleCheckPincode}
+                    className="px-3.5 py-2 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800 min-h-[44px]"
+                  >
+                    Check
+                  </button>
+                </div>
               </div>
             </div>
+            {pincodeMessage && (
+              <p data-testid="pdp-pincode-result" className="text-xs text-emerald-800 font-medium bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
+                {pincodeMessage}
+              </p>
+            )}
 
-            {/* CTA Buttons */}
+            {/* Primary CTA Buttons */}
             <div className="space-y-2.5 pt-2">
               <button
                 type="button"
                 onClick={handleAddToCart}
                 disabled={isOutOfStock}
-                className="w-full flex items-center justify-center gap-2 py-4 px-6 bg-brand-maroon text-white rounded-lg text-sm font-semibold hover:bg-brand-deepMaroon transition-all shadow-sm hover:shadow disabled:opacity-40 disabled:cursor-not-allowed"
+                className="w-full flex items-center justify-center gap-2 py-4 px-6 bg-brand-maroon text-white rounded-xl text-sm font-semibold hover:bg-brand-deepMaroon transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed min-h-[48px]"
               >
                 <ShoppingBagIcon className="w-5 h-5" />
                 <span>{isOutOfStock ? 'Currently Sold Out' : 'Add to Bag'}</span>
@@ -434,13 +567,13 @@ export function ProductDetailView({
                 data-testid="buy-now-btn"
                 onClick={handleBuyNow}
                 disabled={isOutOfStock}
-                className="w-full flex items-center justify-center gap-2 py-3.5 px-6 bg-stone-900 text-white rounded-lg text-sm font-semibold hover:bg-stone-800 transition-all shadow-sm hover:shadow disabled:opacity-40 disabled:cursor-not-allowed"
+                className="w-full flex items-center justify-center gap-2 py-3.5 px-6 bg-stone-900 text-white rounded-xl text-sm font-semibold hover:bg-stone-800 transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed min-h-[48px]"
               >
-                <span>{isOutOfStock ? 'Currently Sold Out' : '⚡ Buy Now with 1-Tap UPI'}</span>
+                <span>{isOutOfStock ? 'Currently Sold Out' : 'Buy Now with UPI or COD'}</span>
               </button>
 
               {addedNotice && (
-                <div className="p-2 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded text-center text-xs font-medium animate-fadeIn">
+                <div className="p-2.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-center text-xs font-medium">
                   Piece added to your shopping bag!
                 </div>
               )}
@@ -449,62 +582,63 @@ export function ProductDetailView({
                 href={buildWhatsAppLink(generateWhatsAppInquiry())}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full flex items-center justify-center gap-2 py-3 px-6 bg-emerald-700 text-white rounded-lg text-sm font-medium hover:bg-emerald-800 transition-colors"
+                data-testid="pdp-whatsapp-ask-btn"
+                className="w-full flex items-center justify-center gap-2 py-3 px-6 bg-emerald-700 text-white rounded-xl text-xs font-semibold hover:bg-emerald-800 transition-colors min-h-[44px]"
               >
                 <WhatsAppIcon className="w-4 h-4" />
-                <span>Enquire Directly on WhatsApp</span>
+                <span>Ask about this piece on WhatsApp</span>
               </a>
 
-              {/* High-Trust Conversion Micro-Copy */}
+              {/* Honest Trust Micro-Copy */}
               <div className="p-3.5 bg-stone-50 rounded-xl border border-stone-200 divide-y divide-stone-200/80 text-xs text-stone-700 space-y-2 mt-3">
                 <div className="flex items-center gap-2.5 pt-1 first:pt-0">
                   <ShieldCheckIcon className="w-4 h-4 text-brand-maroon flex-shrink-0" />
                   <div>
                     <span className="font-semibold text-stone-900">Zero-Fee Instant UPI:</span>{' '}
-                    <span>Google Pay, PhonePe, Paytm, or BHIM direct with 0% gateway commission.</span>
+                    <span>Google Pay, PhonePe, Paytm, BHIM, or Cash on Delivery.</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5 pt-2">
                   <TruckIcon className="w-4 h-4 text-brand-maroon flex-shrink-0" />
                   <div>
                     <span className="font-semibold text-stone-900">Insured Keepsake Packaging:</span>{' '}
-                    <span>Shipped in sturdy keepsake jewellery boxes for transit protection across India.</span>
+                    <span>Packed flat in sturdy cushioned jewellery boxes across India.</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5 pt-2">
                   <CheckIcon className="w-4 h-4 text-brand-maroon flex-shrink-0" />
                   <div>
                     <span className="font-semibold text-stone-900">Hand-Inspected in Bengaluru:</span>{' '}
-                    <span>Every Kundan setting, Lac finish, and velvet layer checked by master artisans.</span>
+                    <span>Checked for stone setting, polish, and smooth inner edges.</span>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Description & Craftsmanship Details */}
-            <div className="pt-6 border-t border-stone-200 space-y-4">
+            {/* Description, Box Contents, Care & Returns */}
+            <div className="pt-4 border-t border-stone-200 space-y-4">
               <div>
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-stone-900 mb-2">
-                  Artisanal Description
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-stone-900 mb-1.5">
+                  Craftsmanship &amp; Details
                 </h4>
                 <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
                   {product.description ||
-                    'Handcrafted with devotion in our Bengaluru atelier. Every bangle and kada is carefully assembled with hand-selected Kundan stones and micron gold polish.'}
+                    'Hand-finished in our Bengaluru studio with careful attention to stone alignment and wrist comfort.'}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-stone-100 text-stone-700">
-                <div className="flex items-center gap-2 text-xs">
-                  <ShieldCheckIcon className="w-4 h-4 text-brand-darkGold" />
-                  <span>100% Handcrafted</span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-lg bg-brand-cream/50 border border-brand-sand space-y-1">
+                  <span className="font-semibold text-stone-900 block">What&apos;s in the box</span>
+                  <span className="text-stone-600">Selected bangle set, velvet keepsake box, care card.</span>
                 </div>
-                <div className="flex items-center gap-2 text-xs">
-                  <TruckIcon className="w-4 h-4 text-brand-darkGold" />
-                  <span>Pan-India Courier</span>
+                <div className="p-3 rounded-lg bg-brand-cream/50 border border-brand-sand space-y-1">
+                  <span className="font-semibold text-stone-900 block">Care &amp; Polish</span>
+                  <span className="text-stone-600">Store flat dry away from perfume, hairspray &amp; water.</span>
                 </div>
-                <div className="flex items-center gap-2 text-xs">
-                  <RefreshCwIcon className="w-4 h-4 text-brand-darkGold" />
-                  <span>Custom Sizing</span>
+                <div className="p-3 rounded-lg bg-brand-cream/50 border border-brand-sand space-y-1">
+                  <span className="font-semibold text-stone-900 block">7-Day Size Exchange</span>
+                  <span className="text-stone-600">Exchange unworn pieces in original box within 7 days.</span>
                 </div>
               </div>
             </div>
@@ -512,56 +646,82 @@ export function ProductDetailView({
         </div>
       </div>
 
-      {/* Customer Reviews, Fit Sentiment & Verified Buyer Section */}
+      {/* Verified Customer Reviews Section */}
       <ProductReviewsSection product={product} initialSummary={reviewSummary} />
 
-      {/* Related Pieces Grid */}
+      {/* Complete the Set / Related Pieces */}
       {relatedProducts.length > 0 && (
         <div className="pt-12 border-t border-brand-sand space-y-6">
           <div className="flex items-center justify-between">
             <h3 className="font-serif text-2xl font-medium text-stone-900">
-              You May Also Adore
+              Complete the Look &amp; Related Pieces
             </h3>
             <Link
               href="/shop"
-              className="text-xs font-semibold uppercase tracking-wider text-brand-maroon hover:underline"
+              className="text-xs font-semibold uppercase tracking-wider text-brand-maroon hover:underline inline-flex items-center gap-1"
             >
-              Explore All
+              <span>Explore All</span>
+              <ChevronRightIcon className="w-3.5 h-3.5" />
             </Link>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
             {relatedProducts.slice(0, 4).map((rel) => (
-              <article
-                key={rel.id}
-                className="group relative flex flex-col bg-white rounded-lg border border-stone-200 overflow-hidden shadow-sm hover:shadow-md transition-all"
-              >
-                <Link
-                  href={`/products/${rel.slug}`}
-                  className="aspect-square bg-brand-cream/50 overflow-hidden block"
-                >
-                  {rel.images?.[0]?.url && (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={rel.images[0].url}
-                      alt={rel.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
-                  )}
-                </Link>
-                <div className="p-3">
-                  <h4 className="font-serif text-sm font-medium text-stone-900 truncate">
-                    <Link href={`/products/${rel.slug}`}>{rel.name}</Link>
-                  </h4>
-                  <span className="text-xs font-semibold text-stone-800 block mt-1">
-                    {formatPrice(rel.pricePaise)}
-                  </span>
-                </div>
-              </article>
+              <ProductCard key={rel.id} product={rel} />
             ))}
           </div>
         </div>
       )}
+
+      {/* Image Zoom Lightbox Modal */}
+      {zoomOpen && (
+        <div
+          data-testid="pdp-zoom-modal"
+          className="fixed inset-0 z-50 bg-stone-950/90 flex items-center justify-center p-4"
+          onClick={() => setZoomOpen(false)}
+        >
+          <button
+            type="button"
+            aria-label="Close zoom modal"
+            onClick={() => setZoomOpen(false)}
+            className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white text-stone-900 flex items-center justify-center shadow-lg"
+          >
+            <CloseIcon className="w-5 h-5" />
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={mainImgSrc}
+            alt={product.name}
+            className="max-w-full max-h-[85vh] rounded-xl object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
+
+      {/* Mobile Sticky Add to Bag Bar */}
+      <div
+        data-testid="pdp-mobile-sticky-bar"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-stone-200 px-4 py-3 shadow-lg flex items-center justify-between gap-3"
+      >
+        <div>
+          <span className="font-serif text-lg font-bold text-brand-maroon block leading-tight">
+            {formatPrice(currentPricePaise)}
+          </span>
+          <span className="text-xs text-stone-600">
+            {selectedVariant?.size ? `Size ${selectedVariant.size}` : 'Standard fit'}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={handleAddToCart}
+          disabled={isOutOfStock}
+          data-testid="pdp-mobile-add-btn"
+          className="flex-1 min-h-[44px] py-2.5 px-4 bg-brand-maroon text-white rounded-xl text-xs font-semibold hover:bg-brand-deepMaroon disabled:opacity-50"
+        >
+          {isOutOfStock ? 'Out of stock' : '+ Quick Add'}
+        </button>
+      </div>
+
       <BangleSizeGuideModal
         isOpen={sizeConfidenceModalOpen}
         onClose={() => setSizeConfidenceModalOpen(false)}

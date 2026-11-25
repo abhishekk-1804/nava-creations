@@ -424,7 +424,20 @@ export function ProductReviewsSection({
           </div>
         )}
 
-        {/* Two-Column Layout */}
+        {/* Two-Column Layout (Real Reviews or Honest Empty State) */}
+        {summary.totalReviews === 0 ? (
+          <div
+            data-testid="reviews-empty-state"
+            className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-3"
+          >
+            <h3 className="font-serif text-lg font-medium text-stone-900">
+              No verified buyer reviews yet
+            </h3>
+            <p className="text-xs sm:text-sm text-stone-600 max-w-md mx-auto leading-relaxed">
+              We publish reviews only from genuine orders. Once your parcel is delivered, share your wrist-fit and finish feedback here.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
           {/* Left Column: Amazon-Style Rating Summary & Wrist Fit */}
           <div className="lg:col-span-4 space-y-6">
@@ -757,6 +770,7 @@ export function ProductReviewsSection({
             )}
           </div>
         </div>
+        )}
       </div>
     </section>
   );

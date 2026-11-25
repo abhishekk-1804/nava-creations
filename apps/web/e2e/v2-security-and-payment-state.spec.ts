@@ -872,4 +872,69 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     await page.waitForTimeout(400);
     expect(analyticsHits).toBe(1);
   });
+
+  test('14. Phase 5: Home sizing strip & photo category cards, Shop multi-facet filters, PDP gallery zoom + pincode + Cart save-for-later & Admin missing photos', async ({
+    page,
+    request,
+  }) => {
+    // 14a. Home sizing strip + category photos + 1024px single-line desktop nav
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/');
+    await expect(page.locator('main [data-testid="home-sizing-strip"]')).toBeVisible({ timeout: 10000 });
+    const headerScrollOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(headerScrollOverflow).toBeLessThanOrEqual(5);
+
+    await page.click('[data-testid="home-size-btn-2.4"]');
+    await expect(page.locator('[data-testid="wrist-size-modal"]')).toBeVisible({ timeout: 10000 });
+    await page.click('button[aria-label="Close modal"]');
+
+    // 14b. Shop multi-facet filters + URL sync + active chips
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/shop');
+    await page.selectOption('[data-testid="filter-size-select"]', '2.4');
+    await expect(page).toHaveURL(/size=2\.4/, { timeout: 10000 });
+    await expect(page.locator('[data-testid="active-filter-chips"]')).toContainText('Size: 2.4');
+    await page.selectOption('[data-testid="shop-sort-select"]', 'price-asc');
+    await expect(page).toHaveURL(/sort=price-asc/, { timeout: 10000 });
+    await page.click('[data-testid="clear-all-filters-btn"]');
+    await expect(page).toHaveURL(/\/shop$/, { timeout: 10000 });
+
+    // 14c. PDP size comfort tip, zoom modal, pincode check, JSON-LD omits AggregateRating when 0 reviews, & mobile sticky bar
+    await page.goto('/products/ruby-jadau-bridal-chuda');
+    await expect(page.locator('[data-testid="pdp-size-tip"]')).toBeVisible();
+    const jsonLdRaw = await page.locator('script[data-testid="product-jsonld"]').first().innerText();
+    const jsonLd = JSON.parse(jsonLdRaw);
+    expect(jsonLd.aggregateRating).toBeUndefined();
+
+    await page.fill('#pdp-pincode-input', '560038');
+    await page.click('[data-testid="pdp-pincode-check-btn"]');
+    await expect(page.locator('[data-testid="pdp-pincode-result"]')).toContainText('Bengaluru');
+
+    await page.click('[data-testid="pdp-zoom-trigger"]');
+    await expect(page.locator('[data-testid="pdp-zoom-modal"]')).toBeVisible();
+    await page.click('button[aria-label="Close zoom modal"]');
+
+    // Mobile sticky Add to Bag bar on PDP -> adds item & navigate to /cart save-for-later
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('[data-testid="pdp-mobile-sticky-bar"]')).toBeVisible();
+    await page.click('[data-testid="pdp-mobile-add-btn"]');
+    await expect(page.locator('text=Piece added to your shopping bag!')).toBeVisible();
+
+    await page.goto('/cart');
+    await expect(page.locator('[data-testid="cart-trust-strip"]')).toBeVisible();
+    const saveBtn = page.locator('[data-testid^="save-for-later-"]').first();
+    await saveBtn.click();
+    await expect(page.locator('[data-testid="saved-for-later-section"]')).toBeVisible();
+    await page.locator('[data-testid^="move-to-bag-"]').first().click();
+    await expect(page.locator('[data-testid="cart-item-size-badge"]').first()).toBeVisible();
+
+    // 14d. Admin /admin/products renders photo count checklist
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const adminCookie = await getAdminCookie(request);
+    await page.context().addCookies([
+      { name: 'nava_admin_session', value: adminCookie, domain: '127.0.0.1', path: '/' },
+    ]);
+    await page.goto('/admin/products');
+    await expect(page.locator('th:has-text("Photos")')).toBeVisible();
+  });
 });

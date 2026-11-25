@@ -144,14 +144,23 @@ function generateSlug(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+export interface StorefrontProductQueryOptions extends ProductQueryOptions {
+  size?: string;
+  minPricePaise?: number;
+  maxPricePaise?: number;
+  occasion?: string;
+  material?: string;
+  colour?: string;
+  sort?: 'featured' | 'price-asc' | 'price-desc' | 'newest';
+}
+
 export class CatalogService {
   /**
    * Retrieves published products for public storefront listing.
-   * Supports pagination, category filter, collection filter, and search.
-   * Falls back to clearly labelled development placeholders when database is unconfigured.
+   * Supports pagination, category, collection, size, price band, occasion, material, colour, sort, and search.
    */
   static async getPublishedProducts(
-    options: ProductQueryOptions = {}
+    options: StorefrontProductQueryOptions = {}
   ): Promise<PaginatedResult<ProductDto>> {
     const { page, limit, offset } = normalizePagination(options.page, options.limit);
 
@@ -175,6 +184,50 @@ export class CatalogService {
         );
       }
 
+      if (options.size) {
+        const cleanSize = options.size.trim().toLowerCase();
+        filtered = filtered.filter((p) =>
+          p.variants?.some(
+            (v) => v.isActive && ((v.size || '').toLowerCase().includes(cleanSize) || v.title.toLowerCase().includes(cleanSize))
+          )
+        );
+      }
+
+      if (options.minPricePaise !== undefined) {
+        filtered = filtered.filter((p) => p.pricePaise >= options.minPricePaise!);
+      }
+      if (options.maxPricePaise !== undefined) {
+        filtered = filtered.filter((p) => p.pricePaise <= options.maxPricePaise!);
+      }
+
+      if (options.colour) {
+        const colTerm = options.colour.trim().toLowerCase();
+        filtered = filtered.filter(
+          (p) =>
+            p.name.toLowerCase().includes(colTerm) ||
+            (p.description || '').toLowerCase().includes(colTerm) ||
+            p.variants?.some((v) => (v.colour || '').toLowerCase().includes(colTerm))
+        );
+      }
+
+      if (options.occasion) {
+        const occTerm = options.occasion.trim().toLowerCase();
+        filtered = filtered.filter(
+          (p) =>
+            p.name.toLowerCase().includes(occTerm) ||
+            (p.description || '').toLowerCase().includes(occTerm) ||
+            (p.category?.name || '').toLowerCase().includes(occTerm) ||
+            p.collections?.some((c) => c.name.toLowerCase().includes(occTerm))
+        );
+      }
+
+      if (options.material) {
+        const matTerm = options.material.trim().toLowerCase();
+        filtered = filtered.filter(
+          (p) => p.name.toLowerCase().includes(matTerm) || (p.description || '').toLowerCase().includes(matTerm)
+        );
+      }
+
       if (options.search && options.search.trim() !== '') {
         const term = options.search.trim().toLowerCase();
         filtered = filtered.filter(
@@ -183,6 +236,12 @@ export class CatalogService {
             p.description?.toLowerCase().includes(term) ||
             p.sku?.toLowerCase().includes(term)
         );
+      }
+
+      if (options.sort === 'price-asc') {
+        filtered.sort((a, b) => a.pricePaise - b.pricePaise);
+      } else if (options.sort === 'price-desc') {
+        filtered.sort((a, b) => b.pricePaise - a.pricePaise);
       }
 
       const total = filtered.length;
@@ -218,6 +277,61 @@ export class CatalogService {
       });
     }
 
+    if (options.size && options.size.trim()) {
+      const sz = options.size.trim();
+      andConditions.push({
+        variants: {
+          some: {
+            isActive: true,
+            OR: [
+              { size: { contains: sz, mode: 'insensitive' } },
+              { title: { contains: sz, mode: 'insensitive' } },
+            ],
+          },
+        },
+      });
+    }
+
+    if (options.minPricePaise !== undefined) {
+      andConditions.push({ pricePaise: { gte: options.minPricePaise } });
+    }
+    if (options.maxPricePaise !== undefined) {
+      andConditions.push({ pricePaise: { lte: options.maxPricePaise } });
+    }
+
+    if (options.colour && options.colour.trim()) {
+      const col = options.colour.trim();
+      andConditions.push({
+        OR: [
+          { variants: { some: { isActive: true, colour: { contains: col, mode: 'insensitive' } } } },
+          { name: { contains: col, mode: 'insensitive' } },
+          { description: { contains: col, mode: 'insensitive' } },
+        ],
+      });
+    }
+
+    if (options.occasion && options.occasion.trim()) {
+      const occ = options.occasion.trim();
+      andConditions.push({
+        OR: [
+          { name: { contains: occ, mode: 'insensitive' } },
+          { description: { contains: occ, mode: 'insensitive' } },
+          { category: { name: { contains: occ, mode: 'insensitive' } } },
+          { collections: { some: { collection: { name: { contains: occ, mode: 'insensitive' } } } } },
+        ],
+      });
+    }
+
+    if (options.material && options.material.trim()) {
+      const mat = options.material.trim();
+      andConditions.push({
+        OR: [
+          { name: { contains: mat, mode: 'insensitive' } },
+          { description: { contains: mat, mode: 'insensitive' } },
+        ],
+      });
+    }
+
     if (options.search && options.search.trim() !== '') {
       const term = options.search.trim();
       andConditions.push({
@@ -229,15 +343,24 @@ export class CatalogService {
       });
     }
 
+    const orderBy: any[] =
+      options.sort === 'price-asc'
+        ? [{ pricePaise: 'asc' }, { createdAt: 'desc' }]
+        : options.sort === 'price-desc'
+        ? [{ pricePaise: 'desc' }, { createdAt: 'desc' }]
+        : options.sort === 'newest'
+        ? [{ createdAt: 'desc' }]
+        : [{ isFeatured: 'desc' }, { createdAt: 'desc' }];
+
     const where: any = andConditions.length === 1 ? andConditions[0] : { AND: andConditions };
 
-    const [total, products] = await Promise.all([
+    const [total, products, reviewLogs] = await Promise.all([
       prisma.product.count({ where }),
       prisma.product.findMany({
         where,
         skip: offset,
         take: limit,
-        orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+        orderBy,
         include: {
           category: {
             select: { id: true, name: true, slug: true },
@@ -260,7 +383,25 @@ export class CatalogService {
           },
         },
       }),
+      prisma.auditLog.findMany({
+        where: {
+          entity: 'PRODUCT_REVIEW',
+          action: { in: ['SUBMIT_REVIEW', 'REVIEW'] },
+        },
+        select: { entityId: true, newValues: true },
+      }),
     ]);
+
+    const reviewAggMap = new Map<string, { sum: number; count: number }>();
+    for (const log of reviewLogs) {
+      const nv = (log.newValues as Record<string, any>) || {};
+      if (!nv.rating || nv.moderationStatus === 'REJECTED' || nv.moderationStatus === 'HIDDEN') continue;
+      const key = nv.productId || log.entityId;
+      const curr = reviewAggMap.get(key) || { sum: 0, count: 0 };
+      curr.sum += Number(nv.rating) || 0;
+      curr.count += 1;
+      reviewAggMap.set(key, curr);
+    }
 
     const items: ProductDto[] = products.map((prod) => {
       const variantsDto = prod.variants.map((v) => ({
@@ -310,9 +451,14 @@ export class CatalogService {
           name: c.collection.name,
           slug: c.collection.slug,
         })),
+        averageRating: (() => {
+          const agg = reviewAggMap.get(prod.id);
+          return agg && agg.count > 0 ? Number((agg.sum / agg.count).toFixed(1)) : 0;
+        })(),
+        ratingCount: reviewAggMap.get(prod.id)?.count || 0,
         createdAt: prod.createdAt.toISOString(),
         updatedAt: prod.updatedAt.toISOString(),
-      };
+      } as ProductDto & { averageRating?: number; ratingCount?: number };
     });
 
     return buildPaginatedResult(items, total, page, limit);

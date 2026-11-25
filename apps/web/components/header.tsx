@@ -76,7 +76,7 @@ export function Header() {
             </div>
 
             {/* Desktop Navigation Links */}
-            <nav className="hidden lg:flex items-center gap-5 xl:gap-8 flex-shrink-0">
+            <nav className="hidden lg:flex items-center gap-3.5 xl:gap-6 flex-shrink-0">
               {navLinks.map((link) => {
                 const isActive = pathname === link.href;
                 return (

@@ -6,7 +6,6 @@ import { ProductDto } from '@nava/domain';
 import { WhatsAppIcon } from './icons';
 import { buildWhatsAppLink } from '@/lib/config';
 import { useCart } from '@/lib/cart-context';
-import { getDeterministicProductRating } from '@/lib/review-service';
 
 interface ProductCardProps {
   product: ProductDto & { isDevelopmentPlaceholder?: boolean };
@@ -69,9 +68,9 @@ export function ProductCard({ product }: ProductCardProps) {
   const defaultVariant = product.variants?.find((v) => v.isActive) || product.variants?.[0];
   const defaultSize = defaultVariant?.size || (availableSizes.length > 0 ? availableSizes[0] : null);
 
-  const ratingData = getDeterministicProductRating(product.slug || product.id);
-  const averageRating = (product as any).averageRating || ratingData.averageRating;
-  const ratingCount = (product as any).ratingCount || ratingData.ratingCount;
+  const averageRating = Number((product as any).averageRating || 0);
+  const ratingCount = Number((product as any).ratingCount || 0);
+  const hasRealReviews = averageRating > 0 && ratingCount > 0;
 
   const handleQuickAdd = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -156,14 +155,16 @@ export function ProductCard({ product }: ProductCardProps) {
             <Link href={`/products/${product.slug}`}>{product.name}</Link>
           </h3>
 
-          {/* Star Rating Row */}
-          <div className="flex items-center gap-1.5 mt-1.5" data-testid="product-card-rating">
-            <span className="inline-flex items-center gap-0.5 text-amber-600 font-semibold text-[11px] leading-none">
-              <span>{averageRating.toFixed(1)}</span>
-              <span className="text-amber-500 text-[11px]">★</span>
-            </span>
-            <span className="text-[11px] text-stone-400 font-medium">({ratingCount})</span>
-          </div>
+          {/* Verified Star Rating Row (rendered only when real reviews exist) */}
+          {hasRealReviews && (
+            <div className="flex items-center gap-1.5 mt-1.5" data-testid="product-card-rating">
+              <span className="inline-flex items-center gap-0.5 text-amber-600 font-semibold text-xs leading-none">
+                <span>{averageRating.toFixed(1)}</span>
+                <span className="text-amber-500 text-xs">★</span>
+              </span>
+              <span className="text-xs text-stone-500 font-medium">({ratingCount})</span>
+            </div>
+          )}
 
           {/* Size Pills Row */}
           {availableSizes.length > 0 ? (

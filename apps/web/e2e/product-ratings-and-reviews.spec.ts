@@ -1,21 +1,43 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('NAVA Creations — Amazon-Style Ratings, Wrist-Fit Sentiment & Verified Reviews', () => {
-  test('1. Star Rating Row displays cleanly on Shop catalog cards', async ({ page }) => {
-    await page.goto('/shop');
+  test.describe.configure({ mode: 'serial' });
 
-    // Verify rating rows on product cards
-    const ratingRows = page.locator('[data-testid="product-card-rating"]');
+  test('1. Shop hides fake ratings when 0 reviews exist, and renders genuine verified rating after real review submission', async ({
+    page,
+    request,
+  }) => {
+    await page.goto('/shop');
+    await page.waitForLoadState('networkidle');
+
+    // No fabricated ratings when 0 reviews exist on initial seeded catalog
+    await expect(page.locator('[data-testid="product-card-rating"]')).toHaveCount(0);
+
+    // Seed one genuine verified-purchase review via /api/products/[slug]/reviews using seeded order NAV-2026-8821
+    const seedRevRes = await request.post('/api/products/regal-kundan-bridal-chuda-kada-set/reviews', {
+      data: {
+        rating: 5,
+        reviewerName: 'Kavya Nair',
+        orderNumber: 'NAV-2026-8821',
+        bangleSize: '2.4',
+        wristFit: 'True to Size',
+        title: 'Genuine Kundan bridal bangle polish',
+        comment: 'Fit comfortably over knuckles in size 2.4 and matches gold jewellery seamlessly.',
+      },
+    });
+    expect(seedRevRes.ok()).toBeTruthy();
+
+    await page.goto('/shop?search=Regal+Kundan');
+
+    const ratingRows = page.locator('main [data-testid="product-card-rating"]');
     await expect(ratingRows.first()).toBeVisible({ timeout: 10000 });
     const count = await ratingRows.count();
     expect(count).toBeGreaterThanOrEqual(1);
 
-    // Verify rating text format: "4.8 ★ (24)" or similar
     const firstRatingText = await ratingRows.first().textContent();
     expect(firstRatingText).toMatch(/\d\.\d\s*★/);
     expect(firstRatingText).toMatch(/\(\d+\)/);
 
-    // Verify layout containment: header and main visible, and scrollWidth within viewport bounds
     await expect(page.locator('header')).toBeVisible();
     await expect(page.locator('main')).toBeVisible();
     const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { ReviewService } from '@/lib/review-service';
 import { verifyCustomerSession } from '@/lib/customer-auth';
 
@@ -53,6 +54,11 @@ export async function POST(
     });
 
     const updatedSummary = await ReviewService.getProductReviews(slug);
+    try {
+      revalidatePath('/shop');
+      revalidatePath(`/products/${slug}`);
+      revalidatePath('/');
+    } catch {}
 
     return NextResponse.json(
       {

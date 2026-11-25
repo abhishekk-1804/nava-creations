@@ -42,6 +42,7 @@ export default async function AdminProductsPage() {
               <tr className="bg-stone-50 text-stone-500 font-semibold border-b border-stone-200">
                 <th className="p-3.5">Piece</th>
                 <th className="p-3.5">SKU</th>
+                <th className="p-3.5">Photos</th>
                 <th className="p-3.5">Category</th>
                 <th className="p-3.5">Selling Price</th>
                 <th className="p-3.5">MRP</th>
@@ -88,6 +89,21 @@ export default async function AdminProductsPage() {
                       </td>
 
                       <td className="p-3.5 font-mono text-stone-500">{p.sku || '—'}</td>
+                      <td className="p-3.5">
+                        {(!p.images || p.images.length === 0) ? (
+                          <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 font-semibold text-[10px]">
+                            Missing photo (0)
+                          </span>
+                        ) : p.images.length < 2 ? (
+                          <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold text-[10px]">
+                            Needs angles (1)
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold text-[10px]">
+                            {p.images.length} photos
+                          </span>
+                        )}
+                      </td>
                       <td className="p-3.5">{p.category?.name || '—'}</td>
 
                       <td className="p-3.5 font-semibold text-stone-900">
