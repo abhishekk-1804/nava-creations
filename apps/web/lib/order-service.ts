@@ -387,11 +387,55 @@ export class OrderService {
   }
 
   /**
+   * Derives an order idempotency key bound to BOTH the per-session key AND canonical cart/address/totals/payment content.
+   * Identical submissions return the existing order; modifying cart items, quantities, totals, address, or payment method yields a distinct key.
+   */
+  static computeContentBoundIdempotencyKey(
+    sessionKey: string,
+    input: CreateOrderInput,
+    totals?: { subtotalPaise: number; shippingPaise: number; discountPaise: number; totalPaise: number }
+  ): string {
+    const cleanSession = sessionKey.trim();
+    const sortedItems = [...(input.items || [])]
+      .map((i) => ({ variantId: String(i.variantId), quantity: Number(i.quantity) }))
+      .sort((a, b) => a.variantId.localeCompare(b.variantId));
+
+    const addr = input.shippingAddress || ({} as CustomerAddressInput);
+    const canonicalPayload = {
+      items: sortedItems,
+      paymentMethod: input.paymentMethod,
+      couponCode: input.couponCode ? input.couponCode.trim().toUpperCase() : null,
+      walletDeductionPaise: typeof input.walletDeductionPaise === 'number' ? input.walletDeductionPaise : 0,
+      totals: totals || null,
+      shippingAddress: {
+        name: String(addr.name || '').trim(),
+        phone: String(addr.phone || '').replace(/\D/g, '').slice(-10),
+        addressLine1: String(addr.addressLine1 || '').trim(),
+        postalCode: String(addr.postalCode || '').trim(),
+        city: String(addr.city || '').trim(),
+        stateCode: String(addr.stateCode || '').trim(),
+      },
+    };
+    const digest = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(canonicalPayload))
+      .digest('hex')
+      .slice(0, 24);
+    return `${cleanSession}:${digest}`;
+  }
+
+  /**
    * Creates and persists a customer order with server-authoritative pricing and stock reservation.
-   * Guarantees idempotency across concurrent duplicate submissions and sequential replays.
+   * MULTI-INSTANCE GUARANTEE: PostgreSQL's unique constraint on `orders.idempotency_key` (`P2002`)
+   * is the authoritative source of truth across concurrent/horizontally-scaled server instances.
+   * `idempotencyStore` and `inFlightIdempotency` are local-process fast-path optimizations only.
    */
   static async createOrder(input: CreateOrderInput): Promise<OrderDto> {
-    const cleanKey = input.idempotencyKey?.trim();
+    const rawSessionKey = input.idempotencyKey?.trim();
+    const cleanKey = rawSessionKey
+      ? this.computeContentBoundIdempotencyKey(rawSessionKey, input)
+      : undefined;
+
     if (cleanKey) {
       if (isDatabaseAvailable()) {
         const existingDbOrder = await prisma.order.findUnique({
@@ -413,7 +457,10 @@ export class OrderService {
       }
     }
 
-    const orderPromise = this.executeCreateOrder(input).catch(async (err: any) => {
+    const orderPromise = this.executeCreateOrder({
+      ...input,
+      idempotencyKey: cleanKey,
+    }).catch(async (err: any) => {
       if (cleanKey && err?.code === 'P2002' && isDatabaseAvailable()) {
         const racedOrder = await prisma.order.findUnique({
           where: { idempotencyKey: cleanKey },

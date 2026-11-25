@@ -69,11 +69,12 @@ export default function CheckoutPage() {
   const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [idempotencyKey] = useState<string>(() =>
+  const [sessionKeySeed] = useState<string>(() =>
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
       : `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
   );
+  const submittingRef = useRef(false);
 
   // Refs to focus first invalid field cleanly
   const nameRef = useRef<HTMLInputElement>(null);
@@ -598,6 +599,8 @@ export default function CheckoutPage() {
       return;
     }
 
+    if (submittingRef.current || isSubmitting) return;
+    submittingRef.current = true;
     setIsSubmitting(true);
     trackFunnelEvent('add_payment_info', {
       paymentMethod: isFullyPaidByWallet ? 'WALLET' : formData.paymentMethod,
@@ -609,16 +612,21 @@ export default function CheckoutPage() {
     const combinedAddressLine2 = [formData.addressLine2.trim(), formData.landmark.trim() ? `Landmark: ${formData.landmark.trim()}` : '']
       .filter(Boolean)
       .join(' · ');
+    const cartFingerprint = [...items]
+      .map((i) => `${i.variantId || i.id}:${i.quantity}`)
+      .sort()
+      .join('|');
+    const requestIdempotencyKey = `${sessionKeySeed}|${cartFingerprint}|${totalPayablePaise}|${formData.postalCode.trim()}|${formData.paymentMethod}`;
 
     try {
       const response = await fetch('/api/orders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-idempotency-key': idempotencyKey,
+          'x-idempotency-key': requestIdempotencyKey,
         },
         body: JSON.stringify({
-          idempotencyKey,
+          idempotencyKey: requestIdempotencyKey,
           items: items.map((i) => ({
             variantId: i.variantId || i.id,
             quantity: i.quantity,
@@ -679,6 +687,7 @@ export default function CheckoutPage() {
 
       router.push(`/orders/${data.order.orderNumber}`);
     } catch (err: unknown) {
+      submittingRef.current = false;
       setIsSubmitting(false);
       setErrorMessage(err instanceof Error ? err.message : 'Something went wrong placing your order.');
     }

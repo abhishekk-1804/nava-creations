@@ -74,3 +74,7 @@
 - **`apps/web/lib/refund-service.ts` & `apps/web/lib/order-service.ts`:** Forced all refund creations (DB and in-memory) to stay `PENDING` / `refund_pending` without exposing settlement refs until admin `recordManualRefund` completion; `recordManualRefund` now settles `payment.status`, transitions `refund_pending -> refunded`, and triggers `WalletService.reverseOrderRewards`.
 - **`apps/web/components/orders/order-detail-client.tsx`:** Updated customer UI to show `"Refund Initiated"` while `refund_pending`, `"Refund Completed"` with masked settlement reference (`••••XXXX`) only when `paymentState === 'refunded'`, and never `"Refund Processed"`.
 - **`apps/web/e2e/v2-security-and-payment-state.spec.ts`:** Added Test #21 verifying pending creation, missing-ref `422`, masked ref UI, and cashback reversal after refund completion.
+
+## Section 4 — Content-Bound Order Idempotency
+- **`apps/web/lib/order-service.ts` & `apps/web/app/checkout/page.tsx`:** Derived checkout idempotency keys from canonical cart items, quantities, payment method, coupon/wallet deductions, and shipping address combined with the session key (`computeContentBoundIdempotencyKey`), documented DB `orders.idempotency_key` (`P2002`) as multi-instance source of truth, and guarded UI double-clicks via `submittingRef`.
+- **`apps/web/e2e/v2-security-and-payment-state.spec.ts`:** Added Test #22 (parallel identical submissions -> 1 order, changed cart -> new order, UI double-click -> 1 order) and updated Test #5b to pass identical payload objects.

@@ -271,15 +271,16 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     await page.goto('/admin/payments');
     await expect(page).toHaveURL(/\/admin\/login/);
 
-    // 5b. DB Idempotency-Key deduplicates duplicate checkout submissions
+    // 5b. DB Idempotency-Key deduplicates identical checkout submissions
     const idemKey = `idem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const identicalPayload = makeOrderPayload(`${Date.now()}5`);
     const firstOrderRes = await request.post('/api/orders', {
       headers: { 'Idempotency-Key': idemKey },
-      data: makeOrderPayload(`${Date.now()}5`),
+      data: identicalPayload,
     });
     const secondOrderRes = await request.post('/api/orders', {
       headers: { 'Idempotency-Key': idemKey },
-      data: makeOrderPayload(`${Date.now()}5`),
+      data: identicalPayload,
     });
     expect(firstOrderRes.status()).toBe(201);
     const firstNum = (await firstOrderRes.json()).order.orderNumber;
@@ -1529,5 +1530,62 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
         (t: any) => t.orderNumber === ord.orderNumber && t.type === 'DEBIT' && t.reason === 'CASHBACK_REVERSAL'
       )
     ).toBe(true);
+  });
+
+  test('22. Section 4: Content-bound order idempotency (parallel identical -> 1 order; changed cart -> 2nd order; UI double-click -> 1 order)', async ({
+    request,
+    page,
+  }) => {
+    const suffix = Date.now().toString();
+    const browserKey = `browser_idem_${suffix}`;
+    const payloadOne = makeOrderPayload(`${suffix}1`);
+
+    // 22a. Parallel identical requests with same Idempotency-Key create only ONE order
+    const [p1, p2] = await Promise.all([
+      request.post('/api/orders', { headers: { 'Idempotency-Key': browserKey }, data: payloadOne }),
+      request.post('/api/orders', { headers: { 'Idempotency-Key': browserKey }, data: payloadOne }),
+    ]);
+    expect(p1.status()).toBe(201);
+    expect(p2.status()).toBe(201);
+    const ord1 = (await p1.json()).order;
+    const ord2 = (await p2.json()).order;
+    expect(ord2.orderNumber).toBe(ord1.orderNumber);
+
+    // 22b. Changing cart quantity/items under the SAME browser key produces a distinct new order
+    const payloadChangedCart = {
+      ...payloadOne,
+      items: [{ variantId: 'var-1-24', quantity: 2 }],
+    };
+    const p3 = await request.post('/api/orders', {
+      headers: { 'Idempotency-Key': browserKey },
+      data: payloadChangedCart,
+    });
+    expect(p3.status()).toBe(201);
+    const ord3 = (await p3.json()).order;
+    expect(ord3.orderNumber).not.toBe(ord1.orderNumber);
+
+    // 22c. UI double-click on Pay button creates exactly 1 order
+    await page.goto('/products/nava-1-rupee-upi-trial-bangle');
+    await page.locator('button:has-text("Add to Bag")').first().click();
+    await expect(page.locator('text=Piece added to your shopping bag!').first()).toBeVisible({ timeout: 10000 });
+    await page.goto('/checkout');
+    await page.fill('input[name="name"]', 'Double Click Tester');
+    const dblPhone = `98868${suffix.slice(-5)}`;
+    await page.fill('input[name="phone"]', dblPhone);
+    await page.fill('input[name="postalCode"]', '560038');
+    await page.fill('input[name="addressLine1"]', '22 Double Click Avenue');
+    await page.fill('input[name="city"]', 'Bengaluru');
+
+    const submitBtn = page.locator('[data-testid="checkout-submit-btn"]');
+    await expect(submitBtn).toBeVisible({ timeout: 10000 });
+    await submitBtn.dblclick();
+    await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
+
+    const createdForDbl = await prisma.order.findMany({
+      where: {
+        shippingAddress: { path: ['name'], equals: 'Double Click Tester' },
+      },
+    });
+    expect(createdForDbl.length).toBe(1);
   });
 });
