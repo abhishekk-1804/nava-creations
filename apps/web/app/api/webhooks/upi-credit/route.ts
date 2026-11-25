@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { prisma } from '@nava/db';
 import { OrderService } from '@/lib/order-service';
 import { NotificationService } from '@/lib/notification-service';
+import { assertPaymentLifecycleTransition } from '@/lib/orders/state';
 
 function timingSafeSecretEqual(provided: string | null, expected: string): boolean {
   if (!provided) return false;
@@ -199,6 +200,73 @@ export async function POST(request: NextRequest) {
     }
 
     const validUtr = digitsUtr;
+
+    // Section 2 rule: expired -> paid is NEVER automatic; move expired -> paid_late for admin approval + stock check.
+    // amount_mismatch -> paid and paid_late -> paid ONLY via admin approval route.
+    if (
+      targetOrder.paymentState === 'expired' ||
+      targetOrder.paymentState === 'paid_late' ||
+      targetOrder.paymentState === 'amount_mismatch'
+    ) {
+      if (targetOrder.paymentState === 'expired') {
+        assertPaymentLifecycleTransition('expired', 'paid_late');
+        await prisma.$transaction(async (tx) => {
+          await tx.order.update({
+            where: { id: targetOrder.id },
+            data: {
+              paymentState: 'paid_late',
+              status: 'AWAITING_PAYMENT_VERIFICATION',
+              timerPausedAt: new Date(),
+            },
+          });
+          await tx.payment.updateMany({
+            where: { orderId: targetOrder.id },
+            data: {
+              claimedUtr: validUtr,
+              status: 'AWAITING_VERIFICATION',
+              verificationNotes: 'LATE_UTR_REVIEW: Credit arrived after 15m expiry; awaiting admin approval and stock check.',
+            },
+          });
+          await tx.auditLog.create({
+            data: {
+              action: 'LATE_WEBHOOK_TO_PAID_LATE',
+              entity: 'Order',
+              entityId: targetOrder.id,
+              newValues: {
+                orderNumber: targetOrder.orderNumber,
+                claimedUtr: validUtr,
+                from: 'expired',
+                to: 'paid_late',
+              },
+            },
+          });
+        });
+      }
+
+      await prisma.webhookEvent.upsert({
+        where: { gatewayEventId: webhookEventKey },
+        update: { status: 'PROCESSED', processedAt: new Date(), payload: body },
+        create: {
+          gateway: 'BHARATPE_UPI',
+          gatewayEventId: webhookEventKey,
+          eventType: 'UPI_CREDIT',
+          status: 'PROCESSED',
+          processedAt: new Date(),
+          payload: body,
+        },
+      });
+
+      return NextResponse.json(
+        {
+          success: true,
+          requiresAdminApproval: true,
+          matchedOrderNumber: targetOrder.orderNumber,
+          paymentState: targetOrder.paymentState === 'expired' ? 'paid_late' : targetOrder.paymentState,
+          message: 'Payment recorded for manual admin approval and inventory verification.',
+        },
+        { status: 200 }
+      );
+    }
 
     if (!targetOrder.payment?.claimedUtr || targetOrder.payment?.status === 'INITIATED') {
       await OrderService.submitCustomerUtr(targetOrder.orderNumber, validUtr);

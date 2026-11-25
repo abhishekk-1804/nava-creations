@@ -603,6 +603,13 @@ export class OrderService {
       ? 'confirmed'
       : 'awaiting_payment';
 
+    assertPaymentLifecycleTransition('created', initialPaymentState, {
+      paymentMethod: input.paymentMethod,
+      payablePaise,
+      totalPaise,
+      isWalletOnly: isFullyPaidByWallet,
+    });
+
     const orderDto: OrderDto = {
       id: `ord_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       orderNumber,
@@ -1136,10 +1143,15 @@ export class OrderService {
     }
 
     const isLateState = currentPaymentState === 'expired' || currentPaymentState === 'paid_late';
-    if (currentPaymentState !== 'expired') {
-      assertPaymentLifecycleTransition(currentPaymentState, 'paid');
-    } else {
+    if (currentPaymentState === 'expired') {
       assertPaymentLifecycleTransition('expired', 'paid_late');
+      assertPaymentLifecycleTransition('paid_late', 'paid', {
+        viaAdminApproval: Boolean(input.viaAdminApproval),
+      });
+    } else {
+      assertPaymentLifecycleTransition(currentPaymentState, 'paid', {
+        viaAdminApproval: Boolean(input.viaAdminApproval),
+      });
     }
 
     // Guard: Amount verification integrity

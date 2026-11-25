@@ -17,36 +17,87 @@ export type PaymentLifecycleState =
   | 'paid_late'
   | 'failed';
 
-const ALLOWED_TRANSITIONS: Record<PaymentLifecycleState, readonly PaymentLifecycleState[]> = {
+export const ALL_PAYMENT_LIFECYCLE_STATES: readonly PaymentLifecycleState[] = [
+  'created',
+  'awaiting_payment',
+  'under_review',
+  'paid',
+  'confirmed',
+  'packed',
+  'shipped',
+  'delivered',
+  'refund_pending',
+  'refunded',
+  'expired',
+  'amount_mismatch',
+  'paid_late',
+  'failed',
+] as const;
+
+export const TERMINAL_PAYMENT_STATES: readonly PaymentLifecycleState[] = ['refunded', 'failed'] as const;
+
+export interface PaymentTransitionContext {
+  paymentMethod?: PaymentMethod | string | null;
+  payablePaise?: number | null;
+  totalPaise?: number | null;
+  isWalletOnly?: boolean;
+  viaAdminApproval?: boolean;
+}
+
+export const ALLOWED_TRANSITIONS: Record<PaymentLifecycleState, readonly PaymentLifecycleState[]> = {
   created: ['awaiting_payment', 'confirmed', 'paid', 'expired', 'amount_mismatch', 'failed'],
   awaiting_payment: ['under_review', 'paid', 'expired', 'amount_mismatch', 'paid_late', 'failed'],
-  under_review: ['paid', 'failed', 'expired', 'amount_mismatch'],
-  expired: ['under_review', 'paid', 'paid_late', 'failed'],
-  paid: ['confirmed', 'packed', 'shipped', 'delivered', 'refund_pending', 'refunded', 'failed'],
-  confirmed: ['packed', 'shipped', 'delivered', 'paid', 'refund_pending', 'refunded', 'failed'],
-  packed: ['shipped', 'delivered', 'refund_pending', 'refunded', 'failed'],
-  shipped: ['delivered', 'refund_pending', 'refunded'],
-  delivered: ['refund_pending', 'refunded'],
+  under_review: ['paid', 'refund_pending', 'failed', 'expired', 'amount_mismatch'],
+  expired: ['paid_late', 'under_review', 'failed'],
+  paid: ['confirmed', 'packed', 'shipped', 'delivered', 'refund_pending'],
+  confirmed: ['packed', 'shipped', 'delivered', 'refund_pending'],
+  packed: ['shipped', 'delivered', 'refund_pending'],
+  shipped: ['delivered', 'refund_pending'],
+  delivered: ['refund_pending'],
   refund_pending: ['refunded', 'failed'],
   refunded: [],
-  amount_mismatch: ['paid', 'refund_pending', 'refunded', 'failed'],
-  paid_late: ['paid', 'confirmed', 'refund_pending', 'refunded', 'failed'],
-  failed: ['under_review'],
+  amount_mismatch: ['paid', 'refund_pending', 'failed'],
+  paid_late: ['paid', 'confirmed', 'refund_pending', 'failed'],
+  failed: [],
 };
 
 export function canTransitionPaymentLifecycle(
   from: PaymentLifecycleState,
-  to: PaymentLifecycleState
+  to: PaymentLifecycleState,
+  context?: PaymentTransitionContext
 ): boolean {
   if (from === to) return true;
-  return ALLOWED_TRANSITIONS[from]?.includes(to) ?? false;
+  if (!(ALLOWED_TRANSITIONS[from]?.includes(to) ?? false)) {
+    return false;
+  }
+
+  // Code-level guard: created -> paid / confirmed ONLY for COD, wallet-only, or zero-payable orders
+  if (from === 'created' && (to === 'paid' || to === 'confirmed')) {
+    const effectivePayable =
+      context?.payablePaise !== undefined && context?.payablePaise !== null
+        ? context.payablePaise
+        : context?.totalPaise;
+    const isZeroOrWallet = context?.isWalletOnly === true || effectivePayable === 0;
+    if (to === 'paid') {
+      return isZeroOrWallet;
+    }
+    return context?.paymentMethod === 'COD' || isZeroOrWallet;
+  }
+
+  // Code-level guard: amount_mismatch -> paid and paid_late -> paid ONLY via admin approval route
+  if ((from === 'amount_mismatch' || from === 'paid_late') && to === 'paid') {
+    return context?.viaAdminApproval === true;
+  }
+
+  return true;
 }
 
 export function assertPaymentLifecycleTransition(
   from: PaymentLifecycleState,
-  to: PaymentLifecycleState
+  to: PaymentLifecycleState,
+  context?: PaymentTransitionContext
 ): void {
-  if (!canTransitionPaymentLifecycle(from, to)) {
+  if (!canTransitionPaymentLifecycle(from, to, context)) {
     throw new ValidationError(
       `Invalid payment lifecycle transition from "${from}" to "${to}".`
     );
@@ -140,6 +191,10 @@ export function getCustomerPaymentDisplayLabel(state: PaymentLifecycleState): st
       return 'Refunded';
     case 'expired':
       return 'Expired';
+    case 'paid_late':
+      return 'Late Payment Under Review';
+    case 'amount_mismatch':
+      return 'Amount Mismatch Review';
     case 'failed':
       return 'Payment Rejected / Cancelled';
     default:

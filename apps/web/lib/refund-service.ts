@@ -143,15 +143,14 @@ export class RefundService {
           );
         }
 
-        const isDirectSettlement = Boolean(input.bankTransactionRef && input.bankTransactionRef.trim() !== '');
-        const initialStatus: RefundStatus = isDirectSettlement ? 'PROCESSED' : 'PENDING';
+        const initialStatus: RefundStatus = 'PENDING';
         const currentLifecycle = derivePaymentLifecycleState({
           orderStatus: order.status,
           paymentStatus: payment.status,
           paymentMethod: order.paymentMethod,
           explicitPaymentState: order.paymentState,
         });
-        const nextLifecycle: PaymentLifecycleState = isDirectSettlement ? 'refunded' : 'refund_pending';
+        const nextLifecycle: PaymentLifecycleState = 'refund_pending';
         assertPaymentLifecycleTransition(currentLifecycle, nextLifecycle);
 
         const created = await tx.refund.create({
@@ -162,25 +161,22 @@ export class RefundService {
             status: initialStatus,
             reason: input.reason,
             idempotencyKey,
-            gatewayRefundId: input.bankTransactionRef ? input.bankTransactionRef.trim().toUpperCase() : null,
+            gatewayRefundId: null,
           },
         });
 
         // Update payment & order paymentState
-        const totalRefundedPaise = previouslyRefundedPaise + input.amountPaise;
-        const isFullyRefunded = totalRefundedPaise >= payment.amountPaise;
-        const newPaymentStatus = isFullyRefunded ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
-
         await tx.payment.update({
           where: { id: payment.id },
-          data: { status: newPaymentStatus },
+          data: { status: 'PARTIALLY_REFUNDED' },
         });
 
         await tx.order.update({
           where: { id: order.id },
           data: {
             paymentState: nextLifecycle,
-            ...(isFullyRefunded && !['RETURNED', 'RETURN_REQUESTED', 'CANCELLED'].includes(order.status)
+            ...(input.amountPaise >= payment.amountPaise &&
+            !['RETURNED', 'RETURN_REQUESTED', 'CANCELLED'].includes(order.status)
               ? { status: 'CANCELLED' }
               : {}),
           },
@@ -190,7 +186,7 @@ export class RefundService {
         await tx.auditLog.create({
           data: {
             userId: input.initiatedByUserId,
-            action: isDirectSettlement ? 'REFUND_PROCESSED' : 'REFUND_REQUESTED',
+            action: 'REFUND_REQUESTED',
             entity: 'Refund',
             entityId: created.id,
             newValues: {
@@ -198,7 +194,7 @@ export class RefundService {
               amountPaise: input.amountPaise,
               status: initialStatus,
               reason: input.reason,
-              bankTransactionRef: input.bankTransactionRef || null,
+              bankTransactionRef: null,
               idempotencyKey,
             },
           },
@@ -328,9 +324,7 @@ export class RefundService {
           orderStatus: refund.order.status as any,
           explicitPaymentState: refund.order.paymentState,
         });
-        if (currentLifecycle === 'refund_pending' || ['paid', 'confirmed', 'packed', 'shipped', 'delivered'].includes(currentLifecycle)) {
-          assertPaymentLifecycleTransition(currentLifecycle, 'refunded');
-        }
+        assertPaymentLifecycleTransition(currentLifecycle, 'refunded');
 
         await tx.order.update({
           where: { id: refund.orderId },
