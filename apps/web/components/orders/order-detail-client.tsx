@@ -28,8 +28,13 @@ interface OrderDetailClientProps {
 }
 
 export function OrderDetailClient({ orderNumber, initialOrder, signedToken }: OrderDetailClientProps) {
+  const [hydrated, setHydrated] = useState(false);
   const [order, setOrder] = useState<OrderDto | null>(initialOrder);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
   const [error, setError] = useState<string | null>(null);
 
   const [utrInput, setUtrInput] = useState('');
@@ -41,15 +46,34 @@ export function OrderDetailClient({ orderNumber, initialOrder, signedToken }: Or
   const [copiedReferral, setCopiedReferral] = useState(false);
   const [clientQrDataUrl, setClientQrDataUrl] = useState<string>('');
 
-  const [origin, setOrigin] = useState<string>(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000');
+  const [origin, setOrigin] = useState<string>(() => {
+    const configured = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
+    return configured && !/localhost|127\.0\.0\.1/i.test(configured) ? configured : 'https://navacreations.com';
+  });
+  const [referralCode, setReferralCode] = useState<string>('GLOW-ATELIER');
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.location.origin) {
+    const configured = (process.env.NEXT_PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+    if (configured && !/localhost|127\.0\.0\.1/i.test(configured)) {
+      setOrigin(configured);
+    } else if (typeof window !== 'undefined' && window.location.origin && !/localhost|127\.0\.0\.1/i.test(window.location.hostname)) {
       setOrigin(window.location.origin);
+    }
+    try {
+      const storageKey = `nava_ref_code`;
+      let stored = window.sessionStorage.getItem(storageKey);
+      if (!stored) {
+        const bytes = new Uint8Array(4);
+        window.crypto.getRandomValues(bytes);
+        stored = `GLOW-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+        window.sessionStorage.setItem(storageKey, stored);
+      }
+      setReferralCode(stored);
+    } catch {
+      // ignore storage errors
     }
   }, []);
 
-  const referralCode = `GLOW-${orderNumber.replace(/[^A-Za-z0-9]/g, '').slice(-6)}`;
   const referralUrl = `${origin}/shop?ref=${referralCode}`;
   const whatsappReferralShareUrl = `https://wa.me/?text=${encodeURIComponent(
     `Hey! Discover NAVA Creations for bespoke handcrafted bangles from Bengaluru. Use my invite code "${referralCode}" to get ₹200 off your first bridal or festive order: ${referralUrl}`
@@ -392,6 +416,16 @@ export function OrderDetailClient({ orderNumber, initialOrder, signedToken }: Or
     currentStage = 1;
   } else {
     currentStage = 0; // Stage 1 is awaiting payment
+  }
+
+  if (!hydrated) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="bg-white rounded-xl border border-stone-200 p-8 text-center text-xs text-stone-500">
+          Loading order {orderNumber}...
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -911,22 +945,34 @@ export function OrderDetailClient({ orderNumber, initialOrder, signedToken }: Or
               <p className="text-xs text-stone-600 leading-relaxed">
                 This order was cancelled because the checkout lease or payment verification window elapsed without confirmed bank settlement. Any temporary stock holds have been returned to our studio workshop.
               </p>
-              {(order.payment?.status === 'REFUNDED' || order.payment?.status === 'PARTIALLY_REFUNDED') && (
-                <div className="p-4 bg-purple-50 border border-purple-200 rounded-lg text-xs text-purple-900 space-y-1">
+              {(order.paymentState === 'refund_pending' ||
+                order.paymentState === 'refunded' ||
+                order.payment?.status === 'REFUNDED' ||
+                order.payment?.status === 'PARTIALLY_REFUNDED') && (
+                <div
+                  className="p-4 bg-purple-50 border border-purple-200 rounded-lg text-xs text-purple-900 space-y-1"
+                  data-testid="order-refund-status-banner"
+                >
                   <div className="flex items-center gap-2 font-semibold">
                     <RefreshCwIcon className="w-5 h-5 text-purple-700" />
                     <span>
-                      {order.payment.status === 'REFUNDED'
-                        ? 'Manual Bank Refund Initiated'
-                        : 'Partial Refund Initiated'}
+                      {order.paymentState === 'refunded'
+                        ? 'Refund Completed'
+                        : order.paymentState === 'refund_pending'
+                        ? 'Refund Pending — Awaiting Bank Settlement'
+                        : order.payment?.status === 'REFUNDED'
+                        ? 'Refund Completed'
+                        : 'Partial Refund Pending'}
                     </span>
                   </div>
                   <p className="text-[11px] text-purple-800 pl-7 leading-relaxed">
-                    Our atelier team has recorded a manual bank IMPS/NEFT or UPI refund. Estimated 1–3 business days for interbank settlement.
+                    {order.paymentState === 'refunded'
+                      ? 'Our team has settled your refund via bank/UPI transfer.'
+                      : 'Your cancellation refund is queued for bank settlement (typically 2 to 5 business days).'}
                   </p>
                   {order.payment?.gatewayRefundId && (
                     <p className="text-[11px] text-purple-900 pl-7 font-mono font-medium">
-                      Bank Settlement Ref: {order.payment.gatewayRefundId}
+                      Settlement Ref: ••{order.payment.gatewayRefundId.slice(-4)}
                     </p>
                   )}
                 </div>

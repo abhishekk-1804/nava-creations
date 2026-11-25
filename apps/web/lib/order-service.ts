@@ -1281,6 +1281,7 @@ export class OrderService {
               verifiedTransactionId: normVerifiedId,
               verifiedBy: input.verifiedByUserId,
               decidedAt: decisionTimestamp.toISOString(),
+              notes: input.notes || null,
               orderNumber,
             },
           },
@@ -1336,51 +1337,7 @@ export class OrderService {
       if (order.status === 'SHIPPED' || order.status === 'OUT_FOR_DELIVERY' || order.payment?.courierAwb) {
         await NotificationService.sendShipmentDispatchedNotifications(order);
       }
-
-      // Award NAVA Atelier Wallet Cashback (5% Order Cashback + ₹250 Milestone if >= ₹3,499)
-      const customerTargetId = order.userId || (await (async () => {
-        try {
-          const phone = (order as any).customer?.phone || order.shippingAddress?.phone;
-          const email = (order as any).customer?.email || order.shippingAddress?.email;
-          if (phone || email) {
-            const foundUser = await prisma.user.findFirst({
-              where: {
-                OR: [
-                  phone ? { phone: { contains: phone.replace(/\D/g, '').slice(-10) } } : undefined,
-                  email ? { email: { equals: email, mode: 'insensitive' } } : undefined,
-                ].filter(Boolean) as any,
-              },
-            });
-            return foundUser?.id || null;
-          }
-        } catch {}
-        return null;
-      })());
-
-      if (customerTargetId && (order.status === 'PAYMENT_CONFIRMED' || order.payment?.status === 'VERIFIED')) {
-        const { WalletService } = await import('./wallet-service');
-        const cashbackPaise = Math.round(order.totalPaise * 0.05);
-        if (cashbackPaise > 0) {
-          await WalletService.creditWallet({
-            customerId: customerTargetId,
-            amountPaise: cashbackPaise,
-            reason: 'ORDER_CASHBACK',
-            description: `5% Order Cashback on ${order.orderNumber}`,
-            orderNumber: order.orderNumber,
-            idempotencyKey: `cashback_${order.orderNumber}`,
-          });
-        }
-        if (order.totalPaise >= 349900) {
-          await WalletService.creditWallet({
-            customerId: customerTargetId,
-            amountPaise: 25000,
-            reason: 'MILESTONE_CASHBACK',
-            description: `₹250 Milestone Reward on Order ${order.orderNumber}`,
-            orderNumber: order.orderNumber,
-            idempotencyKey: `milestone_${order.orderNumber}`,
-          });
-        }
-      }
+      // Note: Cashback & referral rewards are intentionally deferred until DELIVERED + returnWindowDays.
     } catch (_notifErr) {}
 
     return order;
@@ -1492,6 +1449,11 @@ export class OrderService {
       PaymentService.releaseUtrClaim(order.payment.claimedUtr);
     }
 
+    try {
+      const { WalletService } = await import('./wallet-service');
+      await WalletService.reverseOrderRewards(orderNumber, 'PAYMENT_REJECTED');
+    } catch {}
+
     order.status = 'CANCELLED';
     order.paymentState = 'failed';
     order.timerPausedAt = null;
@@ -1583,6 +1545,21 @@ export class OrderService {
             data: { courierAwb: metadata.courierAwb },
           });
         }
+
+        if (newStatus === 'DELIVERED') {
+          await prisma.auditLog.create({
+            data: {
+              userId: null,
+              action: 'ORDER_DELIVERED',
+              entity: 'Order',
+              entityId: order.id,
+              newValues: {
+                orderNumber: order.orderNumber,
+                deliveredAt: new Date().toISOString(),
+              },
+            },
+          });
+        }
       } catch (err: unknown) {
         console.error('[OrderService:updateOrderStatus] Database query failed:', err instanceof Error ? err.message : String(err));
         if (process.env.NODE_ENV === 'production') {
@@ -1601,51 +1578,7 @@ export class OrderService {
       if (order.status === 'SHIPPED' || order.status === 'OUT_FOR_DELIVERY' || order.payment?.courierAwb) {
         await NotificationService.sendShipmentDispatchedNotifications(order);
       }
-
-      // Award NAVA Atelier Wallet Cashback (5% Order Cashback + ₹250 Milestone if >= ₹3,499)
-      const customerTargetId = order.userId || (await (async () => {
-        try {
-          const phone = (order as any).customer?.phone || order.shippingAddress?.phone;
-          const email = (order as any).customer?.email || order.shippingAddress?.email;
-          if (phone || email) {
-            const foundUser = await prisma.user.findFirst({
-              where: {
-                OR: [
-                  phone ? { phone: { contains: phone.replace(/\D/g, '').slice(-10) } } : undefined,
-                  email ? { email: { equals: email, mode: 'insensitive' } } : undefined,
-                ].filter(Boolean) as any,
-              },
-            });
-            return foundUser?.id || null;
-          }
-        } catch {}
-        return null;
-      })());
-
-      if (customerTargetId && (order.status === 'PAYMENT_CONFIRMED' || order.payment?.status === 'VERIFIED')) {
-        const { WalletService } = await import('./wallet-service');
-        const cashbackPaise = Math.round(order.totalPaise * 0.05);
-        if (cashbackPaise > 0) {
-          await WalletService.creditWallet({
-            customerId: customerTargetId,
-            amountPaise: cashbackPaise,
-            reason: 'ORDER_CASHBACK',
-            description: `5% Order Cashback on ${order.orderNumber}`,
-            orderNumber: order.orderNumber,
-            idempotencyKey: `cashback_${order.orderNumber}`,
-          });
-        }
-        if (order.totalPaise >= 349900) {
-          await WalletService.creditWallet({
-            customerId: customerTargetId,
-            amountPaise: 25000,
-            reason: 'MILESTONE_CASHBACK',
-            description: `₹250 Milestone Reward on Order ${order.orderNumber}`,
-            orderNumber: order.orderNumber,
-            idempotencyKey: `milestone_${order.orderNumber}`,
-          });
-        }
-      }
+      // Note: Cashback & referral rewards are intentionally deferred until DELIVERED + returnWindowDays.
     } catch (_notifErr) {}
 
     return order;

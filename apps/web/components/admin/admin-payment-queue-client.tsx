@@ -18,17 +18,30 @@ function formatIstDateTime(dateInput: Date | string): string {
 
 interface AdminPaymentQueueClientProps {
   initialOrders?: OrderDto[];
+  adminRole?: string;
+  canDecide?: boolean;
 }
 
-export function AdminPaymentQueueClient({ initialOrders = [] }: AdminPaymentQueueClientProps) {
+export function AdminPaymentQueueClient({
+  initialOrders = [],
+  adminRole = 'STORE_MANAGER',
+  canDecide = true,
+}: AdminPaymentQueueClientProps) {
+  const [hydrated, setHydrated] = useState(false);
   const [orders, setOrders] = useState<OrderDto[]>(initialOrders);
   const [loading, setLoading] = useState(initialOrders.length === 0);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
   const [busyOrder, setBusyOrder] = useState<string | null>(null);
   const [confirmDecision, setConfirmDecision] = useState<{
     order: OrderDto;
     action: 'APPROVE' | 'REJECT';
+    bankRef: string;
     reason: string;
   } | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -62,10 +75,22 @@ export function AdminPaymentQueueClient({ initialOrders = [] }: AdminPaymentQueu
 
   const executeRowDecision = async () => {
     if (!confirmDecision) return;
-    const { order, action, reason } = confirmDecision;
-    const enteredUtr = (order.payment?.claimedUtr || '').trim();
+    const { order, action, bankRef, reason } = confirmDecision;
+    const trimmedBankRef = bankRef.trim();
+    const trimmedReason = reason.trim();
+
+    if (action === 'APPROVE' && !trimmedBankRef) {
+      setModalError('Enter the matched bank statement UTR / reference ID before approving.');
+      return;
+    }
+
+    if (action === 'REJECT' && !trimmedReason) {
+      setModalError('Enter a clear rejection reason before rejecting.');
+      return;
+    }
 
     setBusyOrder(order.orderNumber);
+    setModalError(null);
     setErrorMessage(null);
     setActionMessage(null);
 
@@ -73,13 +98,13 @@ export function AdminPaymentQueueClient({ initialOrders = [] }: AdminPaymentQueu
       const payload =
         action === 'APPROVE'
           ? {
-              verifiedTransactionId: enteredUtr,
+              verifiedTransactionId: trimmedBankRef,
               amountPaise: order.totalPaise,
-              notes: reason || 'Manually verified against bank statement in review queue',
+              notes: trimmedReason || undefined,
             }
           : {
               action: 'REJECT',
-              reason: reason || 'UTR could not be matched in bank credit ledger',
+              reason: trimmedReason,
             };
 
       const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.orderNumber)}/verify-payment`, {
@@ -95,13 +120,15 @@ export function AdminPaymentQueueClient({ initialOrders = [] }: AdminPaymentQueu
 
       setActionMessage(
         action === 'APPROVE'
-          ? `Approved payment for ${order.orderNumber} (UTR ${enteredUtr}).`
+          ? `Approved payment for ${order.orderNumber} (Bank Ref ${trimmedBankRef}).`
           : `Rejected payment for ${order.orderNumber} and released reserved inventory.`
       );
       setConfirmDecision(null);
       await fetchQueue();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to process review decision');
+      const msg = err instanceof Error ? err.message : 'Unable to process review decision';
+      setModalError(msg);
+      setErrorMessage(msg);
     } finally {
       setBusyOrder(null);
     }
@@ -139,6 +166,18 @@ export function AdminPaymentQueueClient({ initialOrders = [] }: AdminPaymentQueu
         </div>
       </div>
 
+      {!canDecide && (
+        <div
+          className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center gap-2"
+          data-testid="readonly-operator-banner"
+        >
+          <AlertCircleIcon className="w-4 h-4 flex-shrink-0 text-amber-700" />
+          <span>
+            Read-only queue access ({adminRole}). Only SUPER_ADMIN or STORE_MANAGER roles can approve or reject payments.
+          </span>
+        </div>
+      )}
+
       {actionMessage && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800 flex items-center gap-2">
           <CheckIcon className="w-4 h-4 flex-shrink-0" />
@@ -163,7 +202,7 @@ export function AdminPaymentQueueClient({ initialOrders = [] }: AdminPaymentQueu
           </span>
         </div>
 
-        {loading ? (
+        {!hydrated || loading ? (
           <div className="p-10 text-center text-xs text-stone-400">Loading under_review queue...</div>
         ) : orders.length === 0 ? (
           <div className="p-10 text-center text-xs text-stone-500">
@@ -225,30 +264,34 @@ export function AdminPaymentQueueClient({ initialOrders = [] }: AdminPaymentQueu
                         <div className="inline-flex items-center gap-2">
                           <button
                             type="button"
-                            disabled={isBusy || !ord.payment?.claimedUtr}
+                            disabled={!canDecide || isBusy || !ord.payment?.claimedUtr}
                             data-testid={`approve-payment-btn-${ord.orderNumber}`}
-                            onClick={() =>
+                            onClick={() => {
+                              setModalError(null);
                               setConfirmDecision({
                                 order: ord,
                                 action: 'APPROVE',
-                                reason: 'Verified against BharatPe/Bank credit statement',
-                              })
-                            }
+                                bankRef: '',
+                                reason: '',
+                              });
+                            }}
                             className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-xs font-semibold disabled:opacity-40 transition-colors"
                           >
                             Approve
                           </button>
                           <button
                             type="button"
-                            disabled={isBusy}
+                            disabled={!canDecide || isBusy}
                             data-testid={`reject-payment-btn-${ord.orderNumber}`}
-                            onClick={() =>
+                            onClick={() => {
+                              setModalError(null);
                               setConfirmDecision({
                                 order: ord,
                                 action: 'REJECT',
-                                reason: 'UTR not credited in bank settlement ledger',
-                              })
-                            }
+                                bankRef: '',
+                                reason: '',
+                              });
+                            }}
                             className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-semibold disabled:opacity-40 transition-colors"
                           >
                             Reject
@@ -281,19 +324,69 @@ export function AdminPaymentQueueClient({ initialOrders = [] }: AdminPaymentQueu
               <strong>{formatPrice(confirmDecision.order.totalPaise)}</strong> &bull; Entered UTR{' '}
               <strong className="font-mono">{confirmDecision.order.payment?.claimedUtr || 'None'}</strong>
             </p>
-            <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">
-                Audit Note / Reason
-              </label>
-              <input
-                type="text"
-                value={confirmDecision.reason}
-                onChange={(e) =>
-                  setConfirmDecision({ ...confirmDecision, reason: e.target.value })
-                }
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-brand-maroon"
-              />
-            </div>
+            {modalError && (
+              <div
+                className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700"
+                data-testid="payment-review-modal-error"
+              >
+                {modalError}
+              </div>
+            )}
+
+            {confirmDecision.action === 'APPROVE' ? (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-stone-700 mb-1">
+                    Bank Statement UTR / Reference ID <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Type matched 12-digit UTR or bank ref"
+                    data-testid="approve-bank-ref-input"
+                    value={confirmDecision.bankRef}
+                    onChange={(e) => {
+                      setModalError(null);
+                      setConfirmDecision({ ...confirmDecision, bankRef: e.target.value });
+                    }}
+                    className="w-full px-3 py-2 text-xs font-mono border border-stone-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-brand-maroon"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-700 mb-1">
+                    Optional Note
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Optional bank statement note"
+                    data-testid="approve-note-input"
+                    value={confirmDecision.reason}
+                    onChange={(e) =>
+                      setConfirmDecision({ ...confirmDecision, reason: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-brand-maroon"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-medium text-stone-700 mb-1">
+                  Rejection Reason <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Enter why this UTR could not be verified"
+                  data-testid="reject-reason-input"
+                  value={confirmDecision.reason}
+                  onChange={(e) => {
+                    setModalError(null);
+                    setConfirmDecision({ ...confirmDecision, reason: e.target.value });
+                  }}
+                  className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-brand-maroon"
+                />
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

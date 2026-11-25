@@ -10,6 +10,8 @@ export type PaymentLifecycleState =
   | 'packed'
   | 'shipped'
   | 'delivered'
+  | 'refund_pending'
+  | 'refunded'
   | 'expired'
   | 'failed';
 
@@ -18,11 +20,13 @@ const ALLOWED_TRANSITIONS: Record<PaymentLifecycleState, readonly PaymentLifecyc
   awaiting_payment: ['under_review', 'paid', 'expired', 'failed'],
   under_review: ['paid', 'failed', 'expired'],
   expired: ['under_review', 'paid', 'failed'],
-  paid: ['confirmed', 'packed', 'shipped', 'delivered', 'failed'],
-  confirmed: ['packed', 'shipped', 'delivered', 'paid', 'failed'],
-  packed: ['shipped', 'delivered', 'failed'],
-  shipped: ['delivered'],
-  delivered: [],
+  paid: ['confirmed', 'packed', 'shipped', 'delivered', 'refund_pending', 'refunded', 'failed'],
+  confirmed: ['packed', 'shipped', 'delivered', 'paid', 'refund_pending', 'refunded', 'failed'],
+  packed: ['shipped', 'delivered', 'refund_pending', 'refunded', 'failed'],
+  shipped: ['delivered', 'refund_pending', 'refunded'],
+  delivered: ['refund_pending', 'refunded'],
+  refund_pending: ['refunded', 'failed'],
+  refunded: [],
   failed: ['under_review'],
 };
 
@@ -100,6 +104,10 @@ export function mapOrderStatusToLifecycleState(
     case 'CLOSED':
       return 'delivered';
     case 'CANCELLED':
+      if (currentState === 'refund_pending' || currentState === 'refunded') return currentState;
+      if (currentState === 'paid' || currentState === 'confirmed' || currentState === 'packed') {
+        return 'refund_pending';
+      }
       return currentState === 'expired' ? 'expired' : 'failed';
     default:
       return currentState || 'awaiting_payment';
@@ -122,6 +130,10 @@ export function getCustomerPaymentDisplayLabel(state: PaymentLifecycleState): st
     case 'shipped':
     case 'delivered':
       return 'Paid & Confirmed';
+    case 'refund_pending':
+      return 'Refund Pending';
+    case 'refunded':
+      return 'Refunded';
     case 'expired':
       return 'Expired';
     case 'failed':

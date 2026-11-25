@@ -370,13 +370,25 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
       fullPage: true,
     });
 
-    // Approve per-row via UI modal
+    // Approve per-row via UI modal — must require typing matched bank reference
     await page.click(`[data-testid="approve-payment-btn-${lateOrderNum}"]`);
+    await page.click('[data-testid="confirm-review-decision-btn"]');
+    await expect(page.locator('[data-testid="payment-review-modal-error"]')).toBeVisible();
+
+    await page.fill('[data-testid="approve-bank-ref-input"]', lateUtr);
+    await page.fill('[data-testid="approve-note-input"]', 'Matched BharatPe bank credit line');
     await page.click('[data-testid="confirm-review-decision-btn"]');
     await expect(page.locator(`[data-testid="review-row-${lateOrderNum}"]`)).toHaveCount(0, { timeout: 10000 });
 
     const approvedOrderDb = await prisma.order.findUnique({ where: { id: lateDbOrder.id } });
     expect(approvedOrderDb.paymentState).toBe('paid');
+
+    const verifiedAudit = await prisma.auditLog.findFirst({
+      where: { entity: 'Payment', action: 'PAYMENT_VERIFIED' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(verifiedAudit).toBeTruthy();
+    expect((verifiedAudit.newValues as any).verifiedTransactionId).toBe(lateUtr);
   });
 
   test('6. Production build bundles contain zero hardcoded OTP or prototype bypasses', async () => {
@@ -392,5 +404,237 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     expect(loginCode).not.toContain('"123456"');
     expect(loginCode).not.toContain('testOtp');
     expect(adminCode).not.toContain('Use Seed Admin');
+  });
+
+  test('7. Phase 2.5: Approval requires bank ref (422 if missing) & ORDER_OPERATOR is read-only (403 on decide)', async ({
+    request,
+    page,
+    context,
+  }) => {
+    // 7a. Create order + UTR for approval validation
+    const createRes = await request.post('/api/orders', {
+      data: makeOrderPayload(`${Date.now()}7`),
+    });
+    expect(createRes.status()).toBe(201);
+    const orderNumber = (await createRes.json()).order.orderNumber;
+    const utr = `4388${Date.now().toString().slice(-8)}`;
+    await request.post(`/api/orders/${orderNumber}/submit-utr`, {
+      data: { claimedUtr: utr },
+    });
+
+    // 7b. Approve without verifiedTransactionId MUST return 422
+    const adminCookie = await getAdminCookie(request);
+    const missingRefRes = await request.post(`/api/admin/orders/${orderNumber}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { verifiedTransactionId: '' },
+    });
+    expect(missingRefRes.status()).toBe(422);
+
+    // 7c. Seed ORDER_OPERATOR user cleanly and verify read-only queue + 403 on approve/reject
+    const opEmail = `operator_${Date.now()}@nava-creations.internal`;
+    const opPassword = 'Operator@Nava2026!';
+    const opSaltBuf = crypto.randomBytes(16);
+    const opHashBuf = crypto.scryptSync(opPassword, opSaltBuf, 64, { N: 16384, r: 8, p: 1 });
+    await prisma.user.create({
+      data: {
+        email: opEmail,
+        phone: `+9198862${Date.now().toString().slice(-5)}`,
+        name: 'Queue Viewer Operator',
+        role: 'ORDER_OPERATOR',
+        isActive: true,
+        passwordHash: `scrypt:${opSaltBuf.toString('hex')}:${opHashBuf.toString('hex')}`,
+      },
+    });
+
+    const opAuthRes = await request.post('/api/admin/auth', {
+      data: { account: opEmail, password: opPassword },
+    });
+    expect(opAuthRes.status()).toBe(200);
+    const opCookie = (opAuthRes.headers()['set-cookie'] || '').match(/nava_admin_session=([^;]+)/)?.[1] || '';
+    expect(opCookie).toBeTruthy();
+
+    // Operator cannot decide via API
+    const opApproveRes = await request.post(`/api/admin/orders/${orderNumber}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${opCookie}` },
+      data: { verifiedTransactionId: utr },
+    });
+    expect(opApproveRes.status()).toBe(403);
+
+    // Operator sees read-only banner and disabled controls on /admin/payments
+    await context.clearCookies();
+    await context.addCookies([
+      { name: 'nava_admin_session', value: opCookie, domain: '127.0.0.1', path: '/' },
+    ]);
+    await page.goto('/admin/payments');
+    await expect(page.locator('[data-testid="readonly-operator-banner"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator(`[data-testid="approve-payment-btn-${orderNumber}"]`)).toBeDisabled();
+  });
+
+  test('8. Phase 2.5: Users with null passwordHash cannot authenticate via password login', async ({ request }) => {
+    const nullPwEmail = `nullpw_${Date.now()}@example.in`;
+    await prisma.user.create({
+      data: {
+        email: nullPwEmail,
+        phone: `+9198863${Date.now().toString().slice(-5)}`,
+        name: 'OTP Only User',
+        role: 'CUSTOMER',
+        isActive: true,
+        passwordHash: null,
+      },
+    });
+
+    const loginRes = await request.post('/api/auth/login', {
+      data: { identifier: nullPwEmail, password: 'AnyPassword123!' },
+    });
+    expect(loginRes.status()).toBe(401);
+  });
+
+  test('9. Phase 2.5: Webhook enforces bad signature (401), wrong amount (422), and idempotent replay (once only)', async ({
+    request,
+  }) => {
+    const createRes = await request.post('/api/orders', {
+      data: makeOrderPayload(`${Date.now()}9`),
+    });
+    expect(createRes.status()).toBe(201);
+    const order = (await createRes.json()).order;
+    const webhookSecret = process.env.UPI_WEBHOOK_SECRET || ADMIN_SECRET;
+    const utr = `4377${Date.now().toString().slice(-8)}`;
+
+    // Bad signature -> 401
+    const badSig = await request.post('/api/webhooks/upi-credit', {
+      headers: { 'x-upi-webhook-secret': 'wrong-webhook-secret-0000' },
+      data: { orderNumber: order.orderNumber, amountPaise: order.totalPaise, utr },
+    });
+    expect(badSig.status()).toBe(401);
+
+    // Wrong amount -> 422
+    const wrongAmt = await request.post('/api/webhooks/upi-credit', {
+      headers: { 'x-upi-webhook-secret': webhookSecret },
+      data: { orderNumber: order.orderNumber, amountPaise: order.totalPaise - 500, utr },
+    });
+    expect(wrongAmt.status()).toBe(422);
+
+    // Exact amount -> 200 processed
+    const okRes = await request.post('/api/webhooks/upi-credit', {
+      headers: { 'x-upi-webhook-secret': webhookSecret },
+      data: { orderNumber: order.orderNumber, amountPaise: order.totalPaise, utr },
+    });
+    expect(okRes.status()).toBe(200);
+
+    // Replay same UTR -> 200 idempotent { alreadyProcessed: true }
+    const replayRes = await request.post('/api/webhooks/upi-credit', {
+      headers: { 'x-upi-webhook-secret': webhookSecret },
+      data: { orderNumber: order.orderNumber, amountPaise: order.totalPaise, utr },
+    });
+    expect(replayRes.status()).toBe(200);
+    const replayData = await replayRes.json();
+    expect(replayData.alreadyProcessed).toBe(true);
+  });
+
+  test('10. Phase 2.5: Paid cancel -> refund_pending -> refunded, deferred cashback post-delivery, & cron health', async ({
+    request,
+    page,
+    context,
+  }) => {
+    // 10a. Register fresh customer and place & pay order
+    const suffix = Date.now().toString();
+    const custEmail = `refund_cust_${suffix}@example.in`;
+    const custPhone = `+9198864${suffix.slice(-5)}`;
+    const regRes = await request.post('/api/auth/register', {
+      data: { name: 'Refund Patron', email: custEmail, phone: custPhone, password: 'Password123!' },
+    });
+    expect([200, 201]).toContain(regRes.status());
+    const custCookie = (regRes.headers()['set-cookie'] || '').match(/nava_customer_session=([^;]+)/)?.[1] || '';
+
+    const createRes = await request.post('/api/orders', {
+      headers: { Cookie: `nava_customer_session=${custCookie}` },
+      data: {
+        items: [{ variantId: 'var-1-24', quantity: 1 }],
+        customer: { name: 'Refund Patron', phone: custPhone, email: custEmail },
+        shippingAddress: {
+          name: 'Refund Patron',
+          phone: custPhone,
+          email: custEmail,
+          addressLine1: '10, Indiranagar 100ft Rd',
+          city: 'Bengaluru',
+          stateCode: '29',
+          stateName: 'Karnataka',
+          postalCode: '560038',
+        },
+        paymentMethod: 'UPI_MERCHANT_QR',
+      },
+    });
+    expect(createRes.status()).toBe(201);
+    const ord = (await createRes.json()).order;
+    const adminCookie = await getAdminCookie(request);
+    const utr = `4366${suffix.slice(-8)}`;
+
+    await request.post(`/api/orders/${ord.orderNumber}/submit-utr`, {
+      data: { claimedUtr: utr },
+    });
+    const verifyRes = await request.post(`/api/admin/orders/${ord.orderNumber}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { verifiedTransactionId: utr },
+    });
+    expect(verifyRes.status()).toBe(200);
+
+    // Cashback MUST NOT be credited right after payment verification (deferred until DELIVERED + returnWindowDays)
+    const walletBeforeDelivery = await request.get('/api/customer/wallet', {
+      headers: { Cookie: `nava_customer_session=${custCookie}` },
+    });
+    const walletData = await walletBeforeDelivery.json();
+    const hasEarlyCashback = (walletData.wallet?.transactions || []).some(
+      (t: any) => t.orderNumber === ord.orderNumber && t.reason === 'ORDER_CASHBACK'
+    );
+    expect(hasEarlyCashback).toBe(false);
+
+    // 10b. Cancel paid order -> paymentState becomes refund_pending
+    const cancelRes = await request.post(`/api/orders/${ord.orderNumber}/cancel`, {
+      headers: { Cookie: `nava_customer_session=${custCookie}` },
+      data: { reason: 'Changed my mind after payment' },
+    });
+    expect(cancelRes.status()).toBe(200);
+    const afterCancelDb = await prisma.order.findUnique({ where: { orderNumber: ord.orderNumber } });
+    expect(afterCancelDb.paymentState).toBe('refund_pending');
+
+    // Refund row opened in PENDING -> Admin settles refund -> paymentState becomes refunded
+    const refundsRes = await request.get(`/api/admin/orders/${ord.orderNumber}/refund`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+    });
+    const refundsData = await refundsRes.json();
+    expect(refundsData.refunds.length).toBeGreaterThan(0);
+    const pendingRefundId = refundsData.refunds[0].id;
+
+    const settleRes = await request.post(`/api/admin/orders/${ord.orderNumber}/refund`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: {
+        action: 'RECORD_SETTLEMENT',
+        refundId: pendingRefundId,
+        bankTransactionRef: `IMPS-${suffix.slice(-6)}`,
+      },
+    });
+    expect(settleRes.status()).toBe(200);
+    const afterRefundDb = await prisma.order.findUnique({ where: { orderNumber: ord.orderNumber } });
+    expect(afterRefundDb.paymentState).toBe('refunded');
+
+    // Customer views honest refunded state
+    await context.clearCookies();
+    await context.addCookies([
+      { name: 'nava_customer_session', value: custCookie, domain: '127.0.0.1', path: '/' },
+    ]);
+    await page.goto(`/orders/${ord.orderNumber}`);
+    await expect(page.locator('[data-testid="order-refund-status-banner"]')).toContainText('Refund Completed');
+
+    // 10c. Trigger cron & verify admin cron health endpoint
+    const cronRes = await request.post('/api/cron/release-reservations', {
+      headers: { Authorization: `Bearer ${CRON_SECRET}` },
+    });
+    expect(cronRes.status()).toBe(200);
+    const healthRes = await request.get('/api/admin/cron/health', {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+    });
+    expect(healthRes.status()).toBe(200);
+    const healthData = await healthRes.json();
+    expect(healthData.lastRunAt).toBeTruthy();
   });
 });

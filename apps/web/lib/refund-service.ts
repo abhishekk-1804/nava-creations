@@ -3,6 +3,11 @@ import { Money, RefundStateMachine, RefundStatus } from '@nava/domain';
 import { ValidationError, NotFoundError, ConflictError } from '@nava/shared';
 import { isDatabaseAvailable } from './catalog-service';
 import { OrderService } from './order-service';
+import {
+  assertPaymentLifecycleTransition,
+  derivePaymentLifecycleState,
+  PaymentLifecycleState,
+} from './orders/state';
 
 export interface RequestRefundInput {
   orderNumber: string;
@@ -140,6 +145,14 @@ export class RefundService {
 
         const isDirectSettlement = Boolean(input.bankTransactionRef && input.bankTransactionRef.trim() !== '');
         const initialStatus: RefundStatus = isDirectSettlement ? 'PROCESSED' : 'PENDING';
+        const currentLifecycle = derivePaymentLifecycleState({
+          orderStatus: order.status,
+          paymentStatus: payment.status,
+          paymentMethod: order.paymentMethod,
+          explicitPaymentState: order.paymentState,
+        });
+        const nextLifecycle: PaymentLifecycleState = isDirectSettlement ? 'refunded' : 'refund_pending';
+        assertPaymentLifecycleTransition(currentLifecycle, nextLifecycle);
 
         const created = await tx.refund.create({
           data: {
@@ -149,11 +162,11 @@ export class RefundService {
             status: initialStatus,
             reason: input.reason,
             idempotencyKey,
-            gatewayRefundId: input.bankTransactionRef || null,
+            gatewayRefundId: input.bankTransactionRef ? input.bankTransactionRef.trim().toUpperCase() : null,
           },
         });
 
-        // Update payment status
+        // Update payment & order paymentState
         const totalRefundedPaise = previouslyRefundedPaise + input.amountPaise;
         const isFullyRefunded = totalRefundedPaise >= payment.amountPaise;
         const newPaymentStatus = isFullyRefunded ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
@@ -161,6 +174,16 @@ export class RefundService {
         await tx.payment.update({
           where: { id: payment.id },
           data: { status: newPaymentStatus },
+        });
+
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            paymentState: nextLifecycle,
+            ...(isFullyRefunded && !['RETURNED', 'RETURN_REQUESTED', 'CANCELLED'].includes(order.status)
+              ? { status: 'CANCELLED' }
+              : {}),
+          },
         });
 
         // Audit log
@@ -272,8 +295,19 @@ export class RefundService {
           throw new NotFoundError(`Refund record ${input.refundId} not found.`);
         }
 
+        let intermediateStatus = refund.status as RefundStatus;
+        if (intermediateStatus === 'PENDING') {
+          const toProcessing = RefundStateMachine.transition('PENDING', 'PROCESSING', {
+            reason: input.notes || 'Initiating manual bank refund settlement',
+          });
+          if (toProcessing.isFailure) {
+            throw new ValidationError(toProcessing.error.message);
+          }
+          intermediateStatus = 'PROCESSING';
+        }
+
         const transition = RefundStateMachine.transition(
-          refund.status as RefundStatus,
+          intermediateStatus,
           'PROCESSED',
           { gatewayRefundId: input.bankTransactionRef, reason: input.notes }
         );
@@ -290,6 +324,21 @@ export class RefundService {
           },
         });
 
+        const currentLifecycle = derivePaymentLifecycleState({
+          orderStatus: refund.order.status as any,
+          explicitPaymentState: refund.order.paymentState,
+        });
+        if (currentLifecycle === 'refund_pending' || ['paid', 'confirmed', 'packed', 'shipped', 'delivered'].includes(currentLifecycle)) {
+          assertPaymentLifecycleTransition(currentLifecycle, 'refunded');
+        }
+
+        await tx.order.update({
+          where: { id: refund.orderId },
+          data: {
+            paymentState: 'refunded',
+          },
+        });
+
         await tx.auditLog.create({
           data: {
             userId: input.processedByUserId,
@@ -297,9 +346,11 @@ export class RefundService {
             entity: 'Refund',
             entityId: refund.id,
             newValues: {
+              orderNumber: refund.order.orderNumber,
               status: 'PROCESSED',
-              bankTransactionRef: input.bankTransactionRef,
-              notes: input.notes,
+              paymentState: 'refunded',
+              bankTransactionRef: input.bankTransactionRef.trim().toUpperCase(),
+              notes: input.notes || null,
             },
           },
         });
@@ -328,7 +379,18 @@ export class RefundService {
       throw new NotFoundError(`Refund record ${input.refundId} not found in memory.`);
     }
 
-    const transition = RefundStateMachine.transition(ref.status, 'PROCESSED', {
+    let intermediateStatus = ref.status;
+    if (intermediateStatus === 'PENDING') {
+      const toProcessing = RefundStateMachine.transition('PENDING', 'PROCESSING', {
+        reason: input.notes,
+      });
+      if (toProcessing.isFailure) {
+        throw new ValidationError(toProcessing.error.message);
+      }
+      intermediateStatus = 'PROCESSING';
+    }
+
+    const transition = RefundStateMachine.transition(intermediateStatus, 'PROCESSED', {
       gatewayRefundId: input.bankTransactionRef,
       reason: input.notes,
     });

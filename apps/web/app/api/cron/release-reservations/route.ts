@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
+import { prisma } from '@nava/db';
 import { InventoryReservationService } from '@/lib/inventory-reservation-service';
 import { assertProductionSecrets } from '@/lib/env-validator';
+import { WalletService } from '@/lib/wallet-service';
+import { isDatabaseAvailable } from '@/lib/catalog-service';
 
 function isAuthorized(request: NextRequest): boolean {
   const isProd = process.env.NODE_ENV === 'production';
@@ -58,11 +61,56 @@ async function handleRelease(request: NextRequest) {
 
   try {
     const releasedCount = await InventoryReservationService.releaseExpiredReservations();
+    const rewardSweep = await WalletService.processMatureOrderRewards().catch(() => ({
+      cashbacksCredited: 0,
+      referralsCredited: 0,
+    }));
+    const runAtIso = new Date().toISOString();
+
+    if (isDatabaseAvailable()) {
+      try {
+        await prisma.storeSetting.upsert({
+          where: { key: 'last_cron_release_reservations' },
+          create: {
+            key: 'last_cron_release_reservations',
+            value: JSON.stringify({
+              lastRunAt: runAtIso,
+              releasedCount,
+              rewardsCredited: rewardSweep,
+            }),
+          },
+          update: {
+            value: JSON.stringify({
+              lastRunAt: runAtIso,
+              releasedCount,
+              rewardsCredited: rewardSweep,
+            }),
+          },
+        });
+
+        await prisma.auditLog.create({
+          data: {
+            entity: 'SYSTEM_CRON',
+            entityId: 'release-reservations',
+            action: 'CRON_RUN',
+            newValues: {
+              lastRunAt: runAtIso,
+              releasedCount,
+              rewardsCredited: rewardSweep,
+            },
+          },
+        });
+      } catch {
+        // Non-blocking telemetry persistence
+      }
+    }
+
     return NextResponse.json(
       {
         success: true,
         releasedCount,
-        timestamp: new Date().toISOString(),
+        rewardsCredited: rewardSweep,
+        timestamp: runAtIso,
         message: `Successfully released ${releasedCount} expired inventory reservation(s).`,
       },
       { status: 200 }

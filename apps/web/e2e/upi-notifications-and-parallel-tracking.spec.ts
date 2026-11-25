@@ -145,6 +145,7 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
       },
       data: {
         orderNumber,
+        amountPaise: 100,
         utr: `4312${Date.now().toString().slice(-8)}`,
         rawText: `UPI Credit received for ${orderNumber}`,
       },

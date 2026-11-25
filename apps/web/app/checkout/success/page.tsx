@@ -37,15 +37,34 @@ function CheckoutSuccessContent() {
     timestamp: string;
   }>>([]);
 
-  const [origin, setOrigin] = useState<string>(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000');
+  const [origin, setOrigin] = useState<string>(() => {
+    const configured = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
+    return configured && !/localhost|127\.0\.0\.1/i.test(configured) ? configured : 'https://navacreations.com';
+  });
+  const [referralCode, setReferralCode] = useState<string>('GLOW-ATELIER');
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.location.origin) {
+    const configured = (process.env.NEXT_PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+    if (configured && !/localhost|127\.0\.0\.1/i.test(configured)) {
+      setOrigin(configured);
+    } else if (typeof window !== 'undefined' && window.location.origin && !/localhost|127\.0\.0\.1/i.test(window.location.hostname)) {
       setOrigin(window.location.origin);
+    }
+    try {
+      const storageKey = 'nava_ref_code';
+      let stored = window.sessionStorage.getItem(storageKey);
+      if (!stored) {
+        const bytes = new Uint8Array(4);
+        window.crypto.getRandomValues(bytes);
+        stored = `GLOW-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+        window.sessionStorage.setItem(storageKey, stored);
+      }
+      setReferralCode(stored);
+    } catch {
+      // ignore storage errors
     }
   }, []);
 
-  const referralCode = `GLOW-${(orderNumber || 'GIFT').replace(/[^A-Za-z0-9]/g, '').slice(-6)}`;
   const referralUrl = `${origin}/shop?ref=${referralCode}`;
   const whatsappReferralShareUrl = `https://wa.me/?text=${encodeURIComponent(
     `Hey! Discover NAVA Creations for bespoke handcrafted bangles from Bengaluru. Use my invite code "${referralCode}" to get ₹200 off your first bridal or festive order: ${referralUrl}`

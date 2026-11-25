@@ -202,6 +202,14 @@ export async function POST(
     order.status = 'RETURN_REQUESTED';
     order.updatedAt = new Date();
 
+    // Reverse any post-delivery cashback or referral rewards tied to this returned order
+    try {
+      const { WalletService } = await import('@/lib/wallet-service');
+      await WalletService.reverseOrderRewards(cleanOrderNumber, 'ORDER_RETURN_REQUESTED');
+    } catch {
+      // Non-blocking reward reversal
+    }
+
     return NextResponse.json(
       {
         success: true,

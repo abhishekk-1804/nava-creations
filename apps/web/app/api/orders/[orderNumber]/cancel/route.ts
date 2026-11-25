@@ -160,11 +160,39 @@ export async function POST(
           data: { status: 'RELEASED' },
         });
 
-        // Update order status to CANCELLED
+        // Update order status to CANCELLED and explicit payment lifecycle state
+        const nextPaymentState = isPaid ? 'refund_pending' : 'failed';
         await tx.order.update({
           where: { id: currentOrder.id },
-          data: { status: 'CANCELLED' },
+          data: {
+            status: 'CANCELLED',
+            paymentState: nextPaymentState,
+            timerPausedAt: null,
+            verificationDeadlineAt: null,
+          },
         });
+
+        // If paid, automatically open a PENDING Refund record awaiting bank settlement reference
+        const verifiedPayment = currentOrder.payments.find(
+          (p) => p.status === 'VERIFIED' || p.status === 'COLLECTED'
+        );
+        if (isPaid && verifiedPayment) {
+          const existingPendingRefund = await tx.refund.findFirst({
+            where: { orderId: currentOrder.id },
+          });
+          if (!existingPendingRefund) {
+            await tx.refund.create({
+              data: {
+                orderId: currentOrder.id,
+                paymentId: verifiedPayment.id,
+                amountPaise: verifiedPayment.amountPaise,
+                status: 'PENDING',
+                reason: `Pre-dispatch cancellation: ${reason}`,
+                idempotencyKey: `cancel_refund_${currentOrder.orderNumber}`,
+              },
+            });
+          }
+        }
 
         // Update pending/unverified payments to REJECTED
         await tx.payment.updateMany({
@@ -208,8 +236,25 @@ export async function POST(
     }
 
     // Update in-memory state if active
+    const wasPaid =
+      order.paymentState === 'paid' ||
+      order.paymentState === 'confirmed' ||
+      order.paymentState === 'packed' ||
+      order.payment?.status === 'VERIFIED' ||
+      order.status === 'PAYMENT_CONFIRMED';
     order.status = 'CANCELLED';
+    order.paymentState = wasPaid ? 'refund_pending' : 'failed';
+    order.timerPausedAt = null;
+    order.verificationDeadlineAt = null;
     order.updatedAt = new Date();
+
+    // Reverse any earned cashback or referral rewards tied to this order
+    try {
+      const { WalletService } = await import('@/lib/wallet-service');
+      await WalletService.reverseOrderRewards(cleanOrderNumber, 'ORDER_CANCELLED');
+    } catch {
+      // Non-blocking reward reversal
+    }
 
     // Refund any NAVA Wallet balance redeemed for this order
     const candidateCustomerId = order.userId || customerSession?.userId;

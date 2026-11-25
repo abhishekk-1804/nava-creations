@@ -11,10 +11,12 @@
  * Zero new database tables, 100% compliant with PostgreSQL Row-Level Security (RLS).
  */
 
+import crypto from 'node:crypto';
 import { prisma } from '@nava/db';
 import { ValidationError, ConflictError } from '@nava/shared';
 import { isDatabaseAvailable } from './catalog-service';
-import { formatPaiseToRupees } from './format-utils';
+import { formatPaiseToRupees, compareIndianPhones } from './format-utils';
+import { SettingsService } from './settings-service';
 
 export interface WalletTransactionDto {
   id: string;
@@ -76,11 +78,64 @@ const memoryLedger = globalForWallet.__nava_memory_wallet_ledger__;
 
 export class WalletService {
   /**
-   * Generates a deterministic, shareable referral code for a customer.
+   * Returns the configured canonical storefront base URL for shareable referral links.
+   * Reads NEXT_PUBLIC_SITE_URL (never returns localhost).
    */
-  static getReferralCode(customerId: string): string {
-    const cleanId = customerId.replace(/-/g, '').slice(0, 6).toUpperCase();
-    return `NAVA-${cleanId}`;
+  static getPublicReferralBaseUrl(): string {
+    const candidate = (
+      process.env.NEXT_PUBLIC_SITE_URL ||
+      process.env.NEXT_PUBLIC_APP_URL ||
+      'https://navacreations.com'
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    if (!candidate || /localhost|127\.0\.0\.1/i.test(candidate)) {
+      return 'https://navacreations.com';
+    }
+    return candidate;
+  }
+
+  /**
+   * Generates or retrieves a cryptographically random referral code (never derived from order numbers).
+   */
+  static getReferralCode(_customerId: string): string {
+    return `GLOW-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  }
+
+  static async getOrCreateCustomerReferralCode(customerId: string): Promise<string> {
+    const cleanId = customerId.trim();
+    if (!cleanId) return this.getReferralCode(cleanId);
+
+    if (isDatabaseAvailable()) {
+      const existing = await prisma.auditLog.findFirst({
+        where: { entity: 'REFERRAL_CODE_OWNER', entityId: cleanId },
+        orderBy: { createdAt: 'desc' },
+      });
+      const existingCode = (existing?.newValues as any)?.code;
+      if (existingCode && typeof existingCode === 'string') {
+        return existingCode;
+      }
+
+      const generated = `GLOW-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      let validUserId: string | null = null;
+      try {
+        const u = await prisma.user.findUnique({ where: { id: cleanId }, select: { id: true } });
+        if (u) validUserId = u.id;
+      } catch {}
+
+      await prisma.auditLog.create({
+        data: {
+          entity: 'REFERRAL_CODE_OWNER',
+          entityId: cleanId,
+          userId: validUserId,
+          action: 'ASSIGNED',
+          newValues: { code: generated, assignedAt: new Date().toISOString() },
+        },
+      });
+      return generated;
+    }
+
+    return this.getReferralCode(cleanId);
   }
 
   /**
@@ -184,6 +239,8 @@ export class WalletService {
 
     const balancePaise = Math.max(0, totalCredits - totalDebits);
 
+    const resolvedReferralCode = await this.getOrCreateCustomerReferralCode(cleanCustomerId);
+
     return {
       customerId: cleanCustomerId,
       balancePaise,
@@ -192,7 +249,7 @@ export class WalletService {
       totalEarnedFormatted: formatPaiseToRupees(totalCredits),
       totalSpentPaise: totalDebits,
       totalSpentFormatted: formatPaiseToRupees(totalDebits),
-      referralCode: this.getReferralCode(cleanCustomerId),
+      referralCode: resolvedReferralCode,
       transactions,
     };
   }
@@ -382,10 +439,11 @@ export class WalletService {
       throw new ConflictError('A referral reward has already been claimed on this account.');
     }
 
-    // Validate code pattern (NAVA200, NAVA-XXXXXX, or FRIEND200)
+    // Validate code pattern (NAVA200, FRIEND200, GLOW-XXXXXXXX, NAVA-XXXXXX, REF-XXXXXX)
     const isValidFormat =
       cleanCode === 'NAVA200' ||
       cleanCode === 'FRIEND200' ||
+      /^GLOW-[A-Z0-9]{4,12}$/.test(cleanCode) ||
       /^NAVA-[A-Z0-9]{4,10}$/.test(cleanCode) ||
       /^REF-[A-Z0-9]{4,10}$/.test(cleanCode);
 
@@ -398,6 +456,65 @@ export class WalletService {
       throw new ValidationError('You cannot redeem your own referral code.');
     }
 
+    // Cross-account self-referral & duplicate-account guards using phone/email
+    if (isDatabaseAvailable()) {
+      const claimant = await prisma.user.findUnique({
+        where: { id: cleanCustomerId },
+        select: { id: true, email: true, phone: true },
+      });
+
+      if (claimant) {
+        // Check if code belongs to an owner sharing email or normalized Indian phone
+        const ownerLogs = await prisma.auditLog.findMany({
+          where: { entity: 'REFERRAL_CODE_OWNER', action: 'ASSIGNED' },
+          select: { entityId: true, newValues: true },
+        });
+        const matchedOwnerLog = ownerLogs.find(
+          (l) => String((l.newValues as any)?.code || '').toUpperCase() === cleanCode
+        );
+        if (matchedOwnerLog) {
+          if (matchedOwnerLog.entityId === cleanCustomerId) {
+            throw new ValidationError('You cannot redeem your own referral code.');
+          }
+          const ownerUser = await prisma.user.findUnique({
+            where: { id: matchedOwnerLog.entityId },
+            select: { email: true, phone: true },
+          });
+          if (
+            ownerUser &&
+            ((claimant.email && ownerUser.email && claimant.email.toLowerCase() === ownerUser.email.toLowerCase()) ||
+              (claimant.phone && ownerUser.phone && compareIndianPhones(claimant.phone, ownerUser.phone)))
+          ) {
+            throw new ValidationError('Self-referral across matching email or phone accounts is not permitted.');
+          }
+        }
+
+        // Reject duplicate account claiming referral using same normalized Indian phone
+        if (claimant.phone) {
+          const allUsers = await prisma.user.findMany({
+            where: { phone: { not: null }, id: { not: cleanCustomerId } },
+            select: { id: true, phone: true },
+          });
+          const samePhoneUserIds = allUsers
+            .filter((u) => u.phone && compareIndianPhones(u.phone, claimant.phone!))
+            .map((u) => u.id);
+          if (samePhoneUserIds.length > 0) {
+            const dupClaim = await prisma.auditLog.findFirst({
+              where: {
+                entity: 'WALLET_LEDGER',
+                entityId: { in: samePhoneUserIds },
+                action: 'CREDIT',
+              },
+              select: { newValues: true },
+            });
+            if (dupClaim && (dupClaim.newValues as any)?.reason === 'REFERRAL_REWARD') {
+              throw new ConflictError('A referral reward has already been claimed on an account with this phone number.');
+            }
+          }
+        }
+      }
+    }
+
     // Credit ₹200 (20000 paise)
     await this.creditWallet({
       customerId: cleanCustomerId,
@@ -408,5 +525,217 @@ export class WalletService {
     });
 
     return await this.getWalletSummary(cleanCustomerId);
+  }
+
+  /**
+   * Credits order cashback (5% + ₹250 milestone >= ₹3,499) and any friend referral payout
+   * ONLY after the order reaches DELIVERED AND the configurable return window has elapsed.
+   */
+  static async creditOrderCashbackIfEligible(orderNumber: string): Promise<{
+    credited: boolean;
+    reason?: string;
+    cashbackPaise?: number;
+  }> {
+    if (!isDatabaseAvailable()) {
+      return { credited: false, reason: 'DATABASE_UNAVAILABLE' };
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { orderNumber },
+      include: { payments: true },
+    });
+
+    if (!order) {
+      return { credited: false, reason: 'ORDER_NOT_FOUND' };
+    }
+
+    if (order.status !== 'DELIVERED') {
+      return { credited: false, reason: 'NOT_DELIVERED' };
+    }
+
+    const hasRefundOrReturn = await prisma.returnRequest.findFirst({
+      where: { orderId: order.id },
+    });
+    if (hasRefundOrReturn || order.paymentState === 'refund_pending' || order.paymentState === 'refunded') {
+      return { credited: false, reason: 'RETURN_OR_REFUND_ACTIVE' };
+    }
+
+    const settings = await SettingsService.getSettings();
+    const returnWindowDays = settings.returnWindowDays ?? 7;
+
+    const deliveredLog = await prisma.auditLog.findFirst({
+      where: { entity: 'Order', entityId: order.id, action: 'ORDER_DELIVERED' },
+      orderBy: { createdAt: 'desc' },
+    });
+    const deliveredAtMs = (deliveredLog?.newValues as any)?.deliveredAt
+      ? new Date((deliveredLog!.newValues as any).deliveredAt).getTime()
+      : order.updatedAt.getTime();
+    const eligibleAtMs = deliveredAtMs + returnWindowDays * 24 * 60 * 60 * 1000;
+
+    if (Date.now() < eligibleAtMs) {
+      return { credited: false, reason: 'RETURN_WINDOW_ACTIVE' };
+    }
+
+    let customerTargetId = order.userId;
+    if (!customerTargetId) {
+      const addr = (order.shippingAddress || {}) as any;
+      const phone = addr.phone ? String(addr.phone).replace(/\D/g, '').slice(-10) : '';
+      const email = addr.email ? String(addr.email).trim() : '';
+      if (phone || email) {
+        const matched = await prisma.user.findFirst({
+          where: {
+            OR: [
+              phone ? { phone: { contains: phone } } : undefined,
+              email ? { email: { equals: email, mode: 'insensitive' } } : undefined,
+            ].filter(Boolean) as any,
+          },
+          select: { id: true },
+        });
+        customerTargetId = matched?.id || null;
+      }
+    }
+
+    if (!customerTargetId) {
+      return { credited: false, reason: 'NO_CUSTOMER_ACCOUNT' };
+    }
+
+    const cashbackPaise = Math.round(order.totalPaise * 0.05);
+    if (cashbackPaise > 0) {
+      await this.creditWallet({
+        customerId: customerTargetId,
+        amountPaise: cashbackPaise,
+        reason: 'ORDER_CASHBACK',
+        description: `5% Order Cashback on ${order.orderNumber} (post ${returnWindowDays}-day return window)`,
+        orderNumber: order.orderNumber,
+        idempotencyKey: `cashback_${order.orderNumber}`,
+      });
+    }
+
+    if (order.totalPaise >= 349900) {
+      await this.creditWallet({
+        customerId: customerTargetId,
+        amountPaise: 25000,
+        reason: 'MILESTONE_CASHBACK',
+        description: `₹250 Milestone Reward on Order ${order.orderNumber}`,
+        orderNumber: order.orderNumber,
+        idempotencyKey: `milestone_${order.orderNumber}`,
+      });
+    }
+
+    // Credit friend referral reward to referrer ONLY after referred order completes delivery + return window
+    const referralAttribution = await prisma.auditLog.findFirst({
+      where: { entity: 'ORDER_REFERRAL_ATTRIBUTION', entityId: order.orderNumber },
+    });
+    const referrerUserId = (referralAttribution?.newValues as any)?.referrerUserId;
+    if (referrerUserId && referrerUserId !== customerTargetId) {
+      await this.creditWallet({
+        customerId: referrerUserId,
+        amountPaise: 20000,
+        reason: 'REFERRAL_REWARD',
+        description: `Referral reward earned after ${order.orderNumber} cleared return window`,
+        orderNumber: order.orderNumber,
+        idempotencyKey: `ref_referrer_${order.orderNumber}`,
+      });
+    }
+
+    return { credited: true, cashbackPaise };
+  }
+
+  /**
+   * Cron sweep: awards cashback & referral bonuses on DELIVERED orders past the return window.
+   */
+  static async processMatureOrderRewards(): Promise<{
+    cashbacksCredited: number;
+    referralsCredited: number;
+  }> {
+    if (!isDatabaseAvailable()) {
+      return { cashbacksCredited: 0, referralsCredited: 0 };
+    }
+
+    const deliveredOrders = await prisma.order.findMany({
+      where: { status: 'DELIVERED' },
+      select: { orderNumber: true },
+      take: 100,
+      orderBy: { updatedAt: 'asc' },
+    });
+
+    let cashbacksCredited = 0;
+    const referralsCredited = 0;
+
+    for (const o of deliveredOrders) {
+      const res = await this.creditOrderCashbackIfEligible(o.orderNumber);
+      if (res.credited) {
+        cashbacksCredited += 1;
+      }
+    }
+
+    return { cashbacksCredited, referralsCredited };
+  }
+
+  /**
+   * Reverses any cashback or order-linked referral credits when an order is cancelled or returned.
+   */
+  static async reverseOrderRewards(orderNumber: string, reason: string): Promise<number> {
+    if (!orderNumber || !isDatabaseAvailable()) return 0;
+
+    const cleanOrderNumber = orderNumber.trim();
+    const rewardReasons = new Set(['ORDER_CASHBACK', 'MILESTONE_CASHBACK', 'REFERRAL_REWARD']);
+
+    const creditLogs = await prisma.auditLog.findMany({
+      where: {
+        entity: 'WALLET_LEDGER',
+        action: 'CREDIT',
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    let reversedCount = 0;
+    for (const log of creditLogs) {
+      const vals = (log.newValues || {}) as any;
+      if (vals.orderNumber !== cleanOrderNumber || !rewardReasons.has(vals.reason)) {
+        continue;
+      }
+      const revIdemKey = `rev_${log.id}`;
+      const existingReversal = await prisma.auditLog.findFirst({
+        where: {
+          entity: 'WALLET_LEDGER',
+          entityId: log.entityId,
+          action: 'DEBIT',
+        },
+        select: { id: true, newValues: true },
+      });
+      const alreadyReversed =
+        existingReversal &&
+        (await prisma.auditLog.findMany({
+          where: { entity: 'WALLET_LEDGER', entityId: log.entityId, action: 'DEBIT' },
+          select: { newValues: true },
+        })).some((d) => (d.newValues as any)?.idempotencyKey === revIdemKey);
+
+      if (alreadyReversed) continue;
+
+      const amountPaise = Number(vals.amountPaise) || 0;
+      if (amountPaise <= 0) continue;
+
+      await prisma.auditLog.create({
+        data: {
+          entity: 'WALLET_LEDGER',
+          entityId: log.entityId,
+          userId: log.userId,
+          action: 'DEBIT',
+          newValues: {
+            amountPaise,
+            reason: 'CASHBACK_REVERSAL',
+            description: `Reward reversed (${reason}) for Order ${cleanOrderNumber}`,
+            orderNumber: cleanOrderNumber,
+            idempotencyKey: revIdemKey,
+            reversedLogId: log.id,
+            createdAt: new Date().toISOString(),
+          },
+        },
+      });
+      reversedCount += 1;
+    }
+
+    return reversedCount;
   }
 }

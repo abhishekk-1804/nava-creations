@@ -14,8 +14,15 @@ export interface StudioSettingsDto {
   codEnabled: boolean;
   codMaxPaise: number;
   codCourierChargePaise: number;
+  codOtpThresholdPaise: number;
   freeShippingThresholdPaise: number;
   standardShippingFeePaise: number;
+  standardLeadTimeDays: number;
+  returnWindowDays: number;
+  underReviewEtaText: string;
+  paymentApproverRoles: string[];
+  gstStatus: 'none' | 'composition' | 'regular';
+  analyticsConsentRequired: boolean;
   studioName: string;
   studioCity: string;
   studioState: string;
@@ -44,8 +51,15 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   codEnabled: CONFIG.payment.codEnabled,
   codMaxPaise: CONFIG.payment.codMaxPaise,
   codCourierChargePaise: CONFIG.payment.codCourierChargePaise,
+  codOtpThresholdPaise: 250000, // ₹2,500
   freeShippingThresholdPaise: 199900, // ₹1,999
   standardShippingFeePaise: 15000, // ₹150
+  standardLeadTimeDays: 4,
+  returnWindowDays: 7,
+  underReviewEtaText: '2 to 4 business hours',
+  paymentApproverRoles: ['SUPER_ADMIN', 'STORE_MANAGER'],
+  gstStatus: 'none',
+  analyticsConsentRequired: false,
   studioName: CONFIG.studio.name,
   studioCity: CONFIG.studio.city,
   studioState: CONFIG.studio.state,
@@ -207,6 +221,56 @@ export class SettingsService {
         throw new ValidationError('Standard shipping fee must be non-negative.');
       }
       currentSettings.standardShippingFeePaise = updates.standardShippingFeePaise;
+    }
+
+    if (updates.codOtpThresholdPaise !== undefined) {
+      if (updates.codOtpThresholdPaise < 0) {
+        throw new ValidationError('COD OTP threshold must be non-negative.');
+      }
+      currentSettings.codOtpThresholdPaise = updates.codOtpThresholdPaise;
+    }
+
+    if (updates.standardLeadTimeDays !== undefined) {
+      if (updates.standardLeadTimeDays < 1 || updates.standardLeadTimeDays > 30) {
+        throw new ValidationError('Standard lead time must be between 1 and 30 days.');
+      }
+      currentSettings.standardLeadTimeDays = Math.round(updates.standardLeadTimeDays);
+    }
+
+    if (updates.returnWindowDays !== undefined) {
+      if (updates.returnWindowDays < 0 || updates.returnWindowDays > 30) {
+        throw new ValidationError('Return window days must be between 0 and 30.');
+      }
+      currentSettings.returnWindowDays = Math.round(updates.returnWindowDays);
+    }
+
+    if (updates.underReviewEtaText !== undefined) {
+      const cleanEta = String(updates.underReviewEtaText).trim();
+      if (cleanEta) {
+        currentSettings.underReviewEtaText = cleanEta;
+      }
+    }
+
+    if (updates.paymentApproverRoles !== undefined) {
+      const allowedCandidates = ['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR'];
+      const cleaned = Array.isArray(updates.paymentApproverRoles)
+        ? updates.paymentApproverRoles.filter((r) => allowedCandidates.includes(r))
+        : [];
+      if (cleaned.length === 0) {
+        throw new ValidationError('At least one valid payment approver role is required.');
+      }
+      currentSettings.paymentApproverRoles = Array.from(new Set(cleaned));
+    }
+
+    if (updates.gstStatus !== undefined) {
+      if (!['none', 'composition', 'regular'].includes(updates.gstStatus)) {
+        throw new ValidationError('Invalid gstStatus setting.');
+      }
+      currentSettings.gstStatus = updates.gstStatus;
+    }
+
+    if (updates.analyticsConsentRequired !== undefined) {
+      currentSettings.analyticsConsentRequired = Boolean(updates.analyticsConsentRequired);
     }
 
     currentSettings.updatedAt = new Date().toISOString();

@@ -32,11 +32,40 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
-    const { amountRupees, utr, rawText } = body;
-    const cleanUtr = (utr || `BNK-${Date.now()}`).trim().toUpperCase();
-    const webhookEventKey = `BHARATPE:${cleanUtr}`;
+    const { amountRupees, amountPaise: rawAmountPaise, utr, rawText, eventId, gatewayEventId } = body;
 
-    // Replay protection via WebhookEvent table
+    // Require explicit bank/UTR reference or gateway event identifier
+    const cleanUtr = typeof utr === 'string' ? utr.trim().toUpperCase() : '';
+    const digitsUtr = cleanUtr.replace(/\D/g, '');
+    if (!cleanUtr || digitsUtr.length !== 12) {
+      return NextResponse.json(
+        { error: 'Validation Failed', message: 'A valid 12-digit UTR reference is required in webhook payload.' },
+        { status: 422 }
+      );
+    }
+
+    // Require explicit amount match in webhook payload (amountPaise or amountRupees)
+    let creditedPaise: number | null = null;
+    if (rawAmountPaise !== undefined && rawAmountPaise !== null && Number.isInteger(Number(rawAmountPaise))) {
+      creditedPaise = Number(rawAmountPaise);
+    } else if (amountRupees !== undefined && amountRupees !== null) {
+      const parsedRupees = parseFloat(String(amountRupees));
+      if (Number.isFinite(parsedRupees) && parsedRupees > 0) {
+        creditedPaise = Math.round(parsedRupees * 100);
+      }
+    }
+
+    if (creditedPaise === null || creditedPaise <= 0) {
+      return NextResponse.json(
+        { error: 'Amount Required', message: 'Credited amount (amountPaise or amountRupees) is required for reconciliation.' },
+        { status: 422 }
+      );
+    }
+
+    const explicitEventKey = String(gatewayEventId || eventId || cleanUtr).trim().toUpperCase();
+    const webhookEventKey = `BHARATPE:${explicitEventKey}`;
+
+    // Replay protection via WebhookEvent table (handles duplicate & out-of-order replays idempotently)
     const existingWebhook = await prisma.webhookEvent.findUnique({
       where: {
         gatewayEventId: webhookEventKey,
@@ -48,79 +77,107 @@ export async function POST(request: NextRequest) {
           success: true,
           alreadyProcessed: true,
           message: 'Webhook event already processed.',
-          utr: cleanUtr,
+          utr: digitsUtr,
         },
         { status: 200 }
       );
     }
 
-    // 2. Identify Target Order by orderNumber in rawText or exact amount in last 45 minutes
+    // Also reject replay of any identical 12-digit UTR event even under a different eventId
+    const utrReplay =
+      webhookEventKey !== `BHARATPE:${digitsUtr}`
+        ? await prisma.webhookEvent.findUnique({ where: { gatewayEventId: `BHARATPE:${digitsUtr}` } })
+        : null;
+    if (utrReplay && utrReplay.status === 'PROCESSED') {
+      return NextResponse.json(
+        {
+          success: true,
+          alreadyProcessed: true,
+          message: 'Webhook UTR already processed.',
+          utr: digitsUtr,
+        },
+        { status: 200 }
+      );
+    }
+
+    // 2. Identify Target Order explicitly by orderNumber or rawText NAV-* token
     let matchedOrderNumber: string | null = null;
 
-    if (rawText && typeof rawText === 'string') {
+    if (body.orderNumber) {
+      matchedOrderNumber = String(body.orderNumber).trim().toUpperCase();
+    } else if (rawText && typeof rawText === 'string') {
       const match = rawText.match(/NAV-[A-Z0-9-]+/i);
       if (match) {
         matchedOrderNumber = match[0].toUpperCase();
       }
     }
 
-    if (!matchedOrderNumber && body.orderNumber) {
-      matchedOrderNumber = String(body.orderNumber).trim().toUpperCase();
-    }
-
-    let targetOrder = matchedOrderNumber
-      ? await OrderService.getOrder(matchedOrderNumber)
-      : null;
-
-    // Fallback: match by exact total amount in the last 45 minutes
-    if (!targetOrder && amountRupees) {
-      const amountPaise = Math.round(parseFloat(String(amountRupees)) * 100);
-      const fortyFiveMinsAgo = new Date(Date.now() - 45 * 60 * 1000);
-
-      const recentMatch = await prisma.order.findFirst({
-        where: {
-          totalPaise: amountPaise,
-          paymentMethod: 'UPI_MERCHANT_QR',
-          OR: [
-            { status: { in: ['AWAITING_PAYMENT_VERIFICATION', 'PENDING_PAYMENT'] } },
-            { paymentState: { in: ['awaiting_payment', 'under_review', 'expired'] } },
-          ],
-          createdAt: { gte: fortyFiveMinsAgo },
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-
-      if (recentMatch) {
-        targetOrder = await OrderService.getOrder(recentMatch.orderNumber);
-      }
-    }
+    const targetOrder = matchedOrderNumber ? await OrderService.getOrder(matchedOrderNumber) : null;
 
     if (!targetOrder) {
       return NextResponse.json(
         {
-          error: 'Not Found',
-          message: 'No eligible pending UPI order matched the credit notification within the active window.',
+          error: 'Order Required',
+          message: 'Webhook must reference a valid NAV-* order number matching a pending order.',
         },
         { status: 404 }
       );
     }
 
-    // Ensure amount matches when explicitly provided in webhook
-    if (amountRupees !== undefined && amountRupees !== null) {
-      const expectedRupeesPaise = Math.round(parseFloat(String(amountRupees)) * 100);
-      if (Number.isFinite(expectedRupeesPaise) && expectedRupeesPaise !== targetOrder.totalPaise) {
-        return NextResponse.json(
-          {
-            error: 'Amount Mismatch',
-            message: 'Credited amount does not match the order total.',
+    // Strict exact amount verification against authoritative order total
+    if (creditedPaise !== targetOrder.totalPaise) {
+      await prisma.webhookEvent.upsert({
+        where: { gatewayEventId: webhookEventKey },
+        update: { status: 'FAILED', errorMessage: 'AMOUNT_MISMATCH', payload: body },
+        create: {
+          gateway: 'BHARATPE_UPI',
+          gatewayEventId: webhookEventKey,
+          eventType: 'UPI_CREDIT',
+          status: 'FAILED',
+          errorMessage: 'AMOUNT_MISMATCH',
+          payload: body,
+        },
+      });
+      await prisma.auditLog.create({
+        data: {
+          action: 'WEBHOOK_AMOUNT_MISMATCH',
+          entity: 'Order',
+          entityId: targetOrder.id,
+          newValues: {
+            orderNumber: targetOrder.orderNumber,
+            expectedPaise: targetOrder.totalPaise,
+            receivedPaise: creditedPaise,
+            utr: digitsUtr,
           },
-          { status: 422 }
-        );
-      }
+        },
+      });
+      return NextResponse.json(
+        {
+          error: 'Amount Mismatch',
+          message: 'Credited amount does not match the order total.',
+        },
+        { status: 422 }
+      );
     }
 
-    // If order is already confirmed, return idempotently
-    if (targetOrder.status === 'PAYMENT_CONFIRMED' || targetOrder.status === 'PROCESSING') {
+    // Idempotent check for already confirmed / out-of-order duplicate event
+    if (
+      targetOrder.status === 'PAYMENT_CONFIRMED' ||
+      targetOrder.status === 'PROCESSING' ||
+      targetOrder.paymentState === 'paid'
+    ) {
+      await prisma.webhookEvent.upsert({
+        where: { gatewayEventId: webhookEventKey },
+        update: { status: 'PROCESSED', processedAt: new Date(), payload: body },
+        create: {
+          gateway: 'BHARATPE_UPI',
+          gatewayEventId: webhookEventKey,
+          eventType: 'UPI_CREDIT',
+          status: 'PROCESSED',
+          processedAt: new Date(),
+          payload: body,
+        },
+      });
       return NextResponse.json(
         {
           success: true,
@@ -133,11 +190,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Ensure valid 12-digit UTR and submit claim if order is still in INITIATED state
-    let validUtr = cleanUtr.replace(/\D/g, '');
-    if (validUtr.length !== 12) {
-      validUtr = `4312${Date.now().toString().slice(-8)}`;
+    // Reject webhook attempt against cancelled / non-payable order without matching payment
+    if (targetOrder.status === 'CANCELLED' && targetOrder.paymentState === 'failed') {
+      return NextResponse.json(
+        { error: 'Conflict', message: 'Order was already cancelled or rejected.' },
+        { status: 409 }
+      );
     }
+
+    const validUtr = digitsUtr;
 
     if (!targetOrder.payment?.claimedUtr || targetOrder.payment?.status === 'INITIATED') {
       await OrderService.submitCustomerUtr(targetOrder.orderNumber, validUtr);

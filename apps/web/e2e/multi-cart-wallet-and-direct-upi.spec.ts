@@ -249,6 +249,7 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
       },
       data: {
         orderNumber: createdOrderNumber,
+        amountPaise: 100,
         utr: `4312${Date.now().toString().slice(-8)}`,
         rawText: `UPI Credit received for ${createdOrderNumber}`,
       },
