@@ -16,7 +16,12 @@ export function ProductReviewsSection({
   product,
   initialSummary,
 }: ProductReviewsSectionProps) {
+  const [hydrated, setHydrated] = useState(false);
   const searchParams = useSearchParams();
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
   const verifiedQuery = searchParams.get('verified') === '1';
   const orderNumberQuery = searchParams.get('orderNumber') || '';
 
@@ -156,6 +161,14 @@ export function ProductReviewsSection({
       if (sortBy === 'lowest') return a.rating - b.rating;
       return 0;
     });
+
+  if (!hydrated) {
+    return (
+      <div className="pt-16 pb-12 border-t border-stone-200 text-center text-xs text-stone-500">
+        Loading customer reviews...
+      </div>
+    );
+  }
 
   return (
     <section

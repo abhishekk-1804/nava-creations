@@ -84,12 +84,9 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
     await page.goto('http://localhost:3000/checkout');
     await expect(page.locator('h1:has-text("Complete Your Order")')).toBeVisible({ timeout: 10000 });
 
-    // Verify 5 UPI App options
-    await expect(page.locator('[data-testid="upi-app-gpay"]')).toBeVisible();
-    await expect(page.locator('[data-testid="upi-app-phonepe"]')).toBeVisible();
-    await expect(page.locator('[data-testid="upi-app-paytm"]')).toBeVisible();
-    await expect(page.locator('[data-testid="upi-app-bhim"]')).toBeVisible();
-    await expect(page.locator('[data-testid="upi-app-qr"]')).toBeVisible();
+    // Desktop hides mobile UPI intent buttons and shows QR preview + single Pay button
+    await expect(page.locator('[data-testid="checkout-desktop-upi-qr"]')).toBeVisible();
+    await expect(page.locator('[data-testid="upi-app-gpay"]')).toBeHidden();
 
     // Ensure contact details are filled
     const nameInput = page.locator('input[name="name"]');
@@ -101,24 +98,20 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
       await phoneInput.fill(customerPhone);
     }
 
-    // Fill delivery address
+    // Fill delivery address (PIN code first)
+    await page.fill('input[name="postalCode"]', '560038');
     await page.fill('input[name="addressLine1"]', 'Flat 402, Royal Palms Residency, 12th Main');
     await page.fill('input[name="city"]', 'Bengaluru');
-    await page.fill('input[name="postalCode"]', '560038');
 
-    // Select Google Pay card
-    await page.click('[data-testid="upi-app-gpay"]');
+    // Submit via single primary CTA -> lands on /orders/[orderNumber]
+    await page.click('[data-testid="checkout-submit-btn"]');
+    await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
+    const headingText = await page.locator('h1:has-text("Order NAV-")').innerText();
+    orderNumber = headingText.replace('Order ', '').trim();
 
-    // Click 1-Tap Pay button to open Live UPI Modal
-    await page.click('[data-testid="pay-via-upi-app-btn"]');
-
-    // Verify modal is open
-    const modal = page.locator('[data-testid="live-upi-payment-sheet"]');
-    await expect(modal).toBeVisible({ timeout: 10000 });
-
-    // Verify Google Pay deep link
+    // Verify Google Pay deep link and scannable QR on order payment screen
     const gpayLink = page.locator('[data-testid="gpay-deep-link"]');
-    await expect(gpayLink).toBeVisible();
+    await expect(gpayLink).toBeVisible({ timeout: 10000 });
     const href = await gpayLink.getAttribute('href');
     expect(href).toContain('tez://upi/pay');
     expect(href).toContain('pa=nava.creations@bharatpe');
@@ -126,19 +119,12 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
     expect(href).toContain('mode=02');
     expect(href).toContain('am=1.00');
 
-    // Verify dynamic scannable QR code
     const qrImage = page.locator('[data-testid="upi-qr-image"]');
     await expect(qrImage).toBeVisible();
     const qrSrc = await qrImage.getAttribute('src');
     expect(qrSrc).toMatch(/^data:image\/png;base64,/);
 
-    // Extract orderNumber from modal header text (Order: NAV-...)
-    const modalText = await modal.innerText();
-    const match = modalText.match(/NAV-[A-Z0-9]+/);
-    expect(match).not.toBeNull();
-    orderNumber = match![0];
-
-    // Dispatch legitimate signed server bank webhook (replacing removed client simulation button)
+    // Dispatch legitimate signed server bank webhook
     const webhookRes = await page.request.post('http://localhost:3000/api/webhooks/upi-credit', {
       headers: {
         'x-upi-webhook-secret': process.env.UPI_WEBHOOK_SECRET || process.env.ADMIN_AUTH_SECRET || '',
@@ -152,9 +138,9 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
     });
     expect(webhookRes.ok()).toBeTruthy();
 
-    // Expect automatic redirect to /checkout/success?order=NAV-... via LiveUpiModal polling
-    await expect(page).toHaveURL(/\/checkout\/success\?order=NAV-/, { timeout: 15000 });
-    await expect(page.locator('h1:has-text("Order Successfully Placed")')).toBeVisible();
+    await expect(page.locator('text=Verified Digital Payment Receipt')).toBeVisible({ timeout: 15000 });
+    await page.goto(`http://localhost:3000/checkout/success?order=${orderNumber}`);
+    await expect(page.locator('h1:has-text("Order Successfully Placed")')).toBeVisible({ timeout: 15000 });
     await expect(page.locator(`text=${orderNumber}`)).toBeVisible();
     await expect(page.locator('[data-testid="save-receipt-whatsapp-btn"]')).toBeVisible();
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ShieldCheckIcon, AlertCircleIcon, ArrowRightIcon, CheckIcon } from '@/components/icons';
 
@@ -9,7 +9,12 @@ interface OrderAccessGateProps {
 }
 
 export function OrderAccessGate({ orderNumber }: OrderAccessGateProps) {
+  const [hydrated, setHydrated] = useState(false);
   const [contact, setContact] = useState('');
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'request' | 'verify'>('request');
   const [loading, setLoading] = useState(false);
@@ -75,6 +80,16 @@ export function OrderAccessGate({ orderNumber }: OrderAccessGateProps) {
       setLoading(false);
     }
   };
+
+  if (!hydrated) {
+    return (
+      <div className="max-w-md mx-auto px-4 py-16">
+        <div className="bg-white rounded-2xl border border-brand-sand shadow-sm p-8 text-center text-xs text-stone-500">
+          Loading verification options...
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-md mx-auto px-4 py-16 space-y-6" data-testid="order-access-gate">

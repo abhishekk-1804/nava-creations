@@ -86,7 +86,7 @@ test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
     await expect(page).toHaveURL(/\/admin$/);
     await page.goto('/admin/products');
 
-    await expect(page.locator('h1')).toContainText('Products Catalogue');
+    await expect(page.locator('h1').first()).toContainText('Products Catalogue');
     await expect(page.getByRole('link', { name: 'Add New Piece' })).toBeVisible();
 
     await page.screenshot({ path: path.join(screenshotsDir, 'admin-products.png'), fullPage: true });

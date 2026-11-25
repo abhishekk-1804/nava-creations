@@ -134,6 +134,14 @@ export function AdminPaymentQueueClient({
     }
   };
 
+  if (!hydrated) {
+    return (
+      <div className="py-12 text-center text-xs text-stone-500">
+        Loading payment verification queue...
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6" data-testid="admin-payment-review-queue">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

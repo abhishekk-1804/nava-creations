@@ -178,14 +178,14 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     // Verify that for a ₹1 order, the ₹350 wallet balance covers 100%
     const payWithWalletBtn = page.locator('[data-testid="pay-with-wallet-btn"]');
     await expect(payWithWalletBtn).toBeVisible({ timeout: 5000 });
-    await expect(payWithWalletBtn).toContainText('Complete Order with NAVA Wallet (₹0 Payable)');
+    await expect(payWithWalletBtn).toContainText('Complete Order with Wallet');
 
     // 4. Fill required shipping address
     await page.fill('input[name="name"]', testCustomerName);
     await page.fill('input[name="phone"]', testCustomerPhone);
+    await page.fill('input[name="postalCode"]', '560038');
     await page.fill('input[name="addressLine1"]', '108 Atelier Gardenia, Indiranagar');
     await page.fill('input[name="city"]', 'Bengaluru');
-    await page.fill('input[name="postalCode"]', '560038');
 
     // Submit order with 100% wallet coverage
     await payWithWalletBtn.click();
@@ -194,8 +194,7 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     await expect(page).toHaveURL(/\/checkout\/success\?order=/, { timeout: 20000 });
     await expect(page.locator('h1')).toContainText('Order Successfully Placed');
 
-    // 5. Test 1-Tap UPI Intent Modal & Simulated Bank Credit
-    // Add another item
+    // 5. Test single primary UPI checkout submit -> Pending Order screen + Signed Webhook Credit
     await page.goto('/products/nava-1-rupee-upi-trial-bangle');
     await page.waitForLoadState('networkidle');
     if (await sizeBtn.isVisible()) {
@@ -207,9 +206,9 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     // Fill shipping address
     await page.fill('input[name="name"]', testCustomerName);
     await page.fill('input[name="phone"]', testCustomerPhone);
+    await page.fill('input[name="postalCode"]', '560038');
     await page.fill('input[name="addressLine1"]', '108 Atelier Gardenia, Indiranagar');
     await page.fill('input[name="city"]', 'Bengaluru');
-    await page.fill('input[name="postalCode"]', '560038');
 
     // Ensure wallet toggle is unchecked so we pay via UPI
     const walletToggle = page.locator('[data-testid="apply-wallet-toggle"]');
@@ -217,31 +216,24 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
       await walletToggle.uncheck();
     }
 
-    // Select Google Pay tile
-    const gpayTile = page.locator('[data-testid="upi-app-gpay"]');
-    await expect(gpayTile).toBeVisible();
-    await gpayTile.click();
+    // Desktop hides mobile UPI intent buttons & shows QR preview + single primary CTA
+    await expect(page.locator('[data-testid="checkout-desktop-upi-qr"]')).toBeVisible();
+    await expect(page.locator('[data-testid="upi-app-gpay"]')).toBeHidden();
 
-    // Click "Pay via Google Pay"
-    const payViaUpiBtn = page.locator('[data-testid="pay-via-upi-app-btn"]');
-    await expect(payViaUpiBtn).toBeVisible();
-    await payViaUpiBtn.click();
+    const submitBtn = page.locator('[data-testid="checkout-submit-btn"]');
+    await expect(submitBtn).toBeVisible();
+    await submitBtn.click();
 
-    // Verify LiveUpiModal opens
-    const qrImage = page.locator('[data-testid="upi-qr-image"]');
-    await expect(qrImage).toBeVisible({ timeout: 15000 });
+    // Lands on /orders/[orderNumber] pending screen with QR & UTR accordion
+    await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
+    const orderHeading = page.locator('h1:has-text("Order NAV-")');
+    await expect(orderHeading).toBeVisible({ timeout: 10000 });
+    const createdOrderNumber = (await orderHeading.innerText()).replace('Order ', '').trim();
 
-    // Verify Collapsed UTR Accordion
     const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
     await expect(toggleUtr).toBeVisible();
     await toggleUtr.click();
-    await expect(page.locator('[data-testid="modal-utr-input"]')).toBeVisible();
-
-    // Extract orderNumber from modal text and confirm via signed server bank webhook
-    const modalText = await page.locator('[data-testid="live-upi-payment-sheet"]').innerText();
-    const orderMatch = modalText.match(/NAV-[A-Z0-9]+/);
-    expect(orderMatch).not.toBeNull();
-    const createdOrderNumber = orderMatch![0];
+    await expect(page.locator('input[placeholder*="12 digits"]')).toBeVisible();
 
     const webhookRes = await page.request.post('/api/webhooks/upi-credit', {
       headers: {
@@ -256,8 +248,6 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     });
     expect(webhookRes.ok()).toBeTruthy();
 
-    // Verify automatic transition to /checkout/success
-    await expect(page).toHaveURL(/\/checkout\/success\?order=/, { timeout: 20000 });
-    await expect(page.locator('h1')).toContainText('Order Successfully Placed');
+    await expect(page.locator('text=Verified Digital Payment Receipt')).toBeVisible({ timeout: 15000 });
   });
 });

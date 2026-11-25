@@ -383,8 +383,14 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     const approvedOrderDb = await prisma.order.findUnique({ where: { id: lateDbOrder.id } });
     expect(approvedOrderDb.paymentState).toBe('paid');
 
+    const approvedPayment = await prisma.payment.findFirst({
+      where: { orderId: lateDbOrder.id, status: 'VERIFIED' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(approvedPayment).toBeTruthy();
+
     const verifiedAudit = await prisma.auditLog.findFirst({
-      where: { entity: 'Payment', action: 'PAYMENT_VERIFIED' },
+      where: { entity: 'Payment', entityId: approvedPayment!.id, action: 'PAYMENT_VERIFIED' },
       orderBy: { createdAt: 'desc' },
     });
     expect(verifiedAudit).toBeTruthy();
@@ -636,5 +642,53 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     expect(healthRes.status()).toBe(200);
     const healthData = await healthRes.json();
     expect(healthData.lastRunAt).toBeTruthy();
+  });
+
+  test('11. Phase 3: Checkout pincode autofill, one primary button, desktop hides intent buttons, mobile sticky bar & COD safeguard', async ({
+    page,
+  }) => {
+    // 11a. Desktop checks (1440px)
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/products/regal-kundan-bridal-chuda-kada-set');
+    await page.click('button:has-text("Add to Bag")');
+    await expect(page.locator('text=Piece added to your shopping bag!')).toBeVisible({ timeout: 10000 });
+
+    await page.goto('/checkout');
+    await expect(page.locator('h1:has-text("Complete Your Order")')).toBeVisible({ timeout: 10000 });
+
+    // Proper pluralization ("1 piece", never "1 pieces"), coupon collapsed by default, Cards/NetBanking removed
+    await expect(page.locator('text=Order Summary (1 piece)')).toBeVisible();
+    await expect(page.locator('text=Cards / Net Banking')).toHaveCount(0);
+    await expect(page.locator('[data-testid="toggle-coupon-btn"]')).toBeVisible();
+    await expect(page.locator('input[placeholder*="Enter coupon"]')).toHaveCount(0);
+
+    // Desktop shows QR preview & hides mobile intent buttons
+    await expect(page.locator('[data-testid="checkout-desktop-upi-qr"]')).toBeVisible();
+    await expect(page.locator('[data-testid="upi-app-gpay"]')).toBeHidden();
+    await expect(page.locator('[data-testid="pay-via-upi-app-btn"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="checkout-submit-btn"]')).toHaveCount(1);
+
+    // Pincode autofill: 560038 fills Bengaluru & Karnataka + "Delivers to 560038"
+    await page.fill('input[name="postalCode"]', '560038');
+    await expect(page.locator('[data-testid="pincode-delivery-estimate"]')).toContainText('Delivers to 560038');
+    await expect(page.locator('input[name="city"]')).toHaveValue('Bengaluru', { timeout: 5000 });
+
+    // COD safeguard for ₹3,499 (> ₹2,500 threshold)
+    await page.click('input[value="COD"]');
+    await expect(page.locator('[data-testid="cod-otp-safeguard-banner"]')).toBeVisible();
+    await expect(page.locator('[data-testid="cod-otp-confirm-checkbox"]')).toBeVisible();
+
+    // 11b. Mobile viewport (390px): UPI intent buttons + sticky bottom bar + guest checkout complete
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.click('input[value="UPI_MERCHANT_QR"]');
+    await expect(page.locator('[data-testid="upi-app-gpay"]')).toBeVisible();
+    await expect(page.locator('[data-testid="checkout-mobile-sticky-bar"]')).toBeVisible();
+
+    await page.fill('input[name="name"]', 'Kavya Mobile');
+    await page.fill('input[name="phone"]', '9845098765');
+    await expect(page.locator('[data-testid="phone-looks-valid"]')).toBeVisible();
+    await page.fill('input[name="addressLine1"]', '24, 12th Main, Indiranagar');
+    await page.click('[data-testid="checkout-mobile-submit-btn"]');
+    await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
   });
 });

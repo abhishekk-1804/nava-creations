@@ -96,7 +96,7 @@ test.describe('STAGE 2 — PRE-LAUNCH CERTIFICATION: End-to-End UPI Checkout & O
     // Verify dynamic UPI details from database
     await expect(page.locator('text=UPI ID:').first()).toBeVisible();
     await expect(page.locator('text=nava.creations@bharatpe').first()).toBeVisible();
-    await expect(page.locator('text=BharatPe Merchant UPI QR').first()).toBeVisible();
+    await expect(page.locator('text=UPI (Recommended)').first()).toBeVisible();
 
     // Verify UPI method is selected
     const upiRadio = page.locator('input[value="UPI_MERCHANT_QR"]');

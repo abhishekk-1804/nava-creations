@@ -99,7 +99,7 @@ test.describe('Sprint 2H Phase I: Complete Customer & Admin End-to-End Journeys'
     // 3. Open dashboard
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
     await expect(page.locator('h1').first()).toContainText('Studio Overview');
-    await expect(page.locator('text=Active Published Pieces')).toBeVisible();
+    await expect(page.locator('text=Active Published Pieces').first()).toBeVisible();
 
     // 4. Navigate to Products catalogue
     await page.getByRole('link', { name: 'Products' }).click();

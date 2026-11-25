@@ -152,6 +152,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   };
 
   const clearCart = () => {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (_e) {
+      // Ignore storage errors
+    }
     setItems([]);
   };
 

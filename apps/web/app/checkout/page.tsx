@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import QRCode from 'qrcode';
 import { useCart } from '@/lib/cart-context';
 import {
   ShoppingBagIcon,
@@ -12,9 +13,13 @@ import {
   AlertCircleIcon,
   ArrowRightIcon,
   SparklesIcon,
+  TrashIcon,
 } from '@/components/icons';
-import { LiveUpiModal, LiveUpiModalProps } from '@/components/checkout/live-upi-modal';
+import { SafeImage } from '@/components/safe-image';
 import { trackFunnelEvent } from '@/lib/analytics';
+import { lookupLocalIndianPincode } from '@/lib/pincode-lookup';
+
+const CHECKOUT_DRAFT_KEY = 'nava_checkout_draft_v1';
 
 const INDIAN_STATES = [
   { code: '29', name: 'Karnataka' },
@@ -37,33 +42,62 @@ const INDIAN_STATES = [
   { code: '18', name: 'Assam' },
 ];
 
+type FieldErrors = Partial<
+  Record<'name' | 'phone' | 'email' | 'postalCode' | 'addressLine1' | 'city' | 'codConfirm', string>
+>;
+
 export default function CheckoutPage() {
   const router = useRouter();
-  const { items, subtotalPaise, formatPrice, totalItems, clearCart } = useCart();
+  const { items, subtotalPaise, formatPrice, totalItems, removeItem, clearCart } = useCart();
 
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
     email: '',
+    postalCode: '',
     addressLine1: '',
     addressLine2: '',
+    landmark: '',
     city: '',
     stateCode: '29',
     stateName: 'Karnataka',
-    postalCode: '',
-    paymentMethod: 'UPI_MERCHANT_QR' as 'UPI_MERCHANT_QR' | 'COD' | 'NET_BANKING_DIRECT',
+    paymentMethod: 'UPI_MERCHANT_QR' as 'UPI_MERCHANT_QR' | 'COD',
     customerNotes: '',
   });
 
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [idempotencyKey] = useState<string>(() =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  );
 
-  // NAVA Atelier Wallet State
+  // Refs to focus first invalid field cleanly
+  const nameRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const postalCodeRef = useRef<HTMLInputElement>(null);
+  const addressLine1Ref = useRef<HTMLInputElement>(null);
+  const cityRef = useRef<HTMLInputElement>(null);
+
+  // Delivery & Pincode feedback
+  const [pincodeStatus, setPincodeStatus] = useState<{
+    checkedPin: string;
+    leadTimeDays: number;
+    serviceable: boolean;
+  } | null>(null);
+  const [userEditedLocation, setUserEditedLocation] = useState(false);
+
+  // NAVA Wallet state
   const [walletBalancePaise, setWalletBalancePaise] = useState<number>(0);
   const [walletBalanceFormatted, setWalletBalanceFormatted] = useState<string>('₹0.00');
   const [applyWallet, setApplyWallet] = useState(false);
 
-  // Promotional Coupon State
+  // Coupon state (collapsed by default)
+  const [showCouponBox, setShowCouponBox] = useState(false);
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<{
     couponCode: string;
@@ -74,35 +108,116 @@ export default function CheckoutPage() {
   const [couponMsg, setCouponMsg] = useState<string | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
 
-  // Authoritative Dynamic Shipping Configuration
+  // Dynamic Settings
   const [shippingConfig, setShippingConfig] = useState({
     freeShippingThresholdPaise: 199900,
     standardShippingFeePaise: 15000,
+    standardLeadTimeDays: 4,
   });
 
-  // Zero-MDR UPI App Picker and Live Intent Modal
-  const [selectedUpiApp, setSelectedUpiApp] = useState<'gpay' | 'phonepe' | 'paytm' | 'bhim' | 'qr'>('gpay');
-  const [upiModalData, setUpiModalData] = useState<LiveUpiModalProps | null>(null);
+  const [paymentSettings, setPaymentSettings] = useState<{
+    codEnabled: boolean;
+    codMaxPaise: number;
+    codCourierChargePaise: number;
+    codOtpThresholdPaise: number;
+    isMerchantConfirmed: boolean;
+    upiVpa?: string;
+    merchantName?: string;
+  }>({
+    codEnabled: true,
+    codMaxPaise: 500000,
+    codCourierChargePaise: 0,
+    codOtpThresholdPaise: 250000,
+    isMerchantConfirmed: true,
+  });
 
-  // Customer Authentication & Saved Addresses Integration
-  const [customerUser, setCustomerUser] = useState<{ id: string; name?: string | null; email?: string | null; phone?: string | null } | null>(null);
-  const [saveAddressToProfile, setSaveAddressToProfile] = useState(false);
-  const [savedAddresses, setSavedAddresses] = useState<Array<{
+  const [selectedUpiApp, setSelectedUpiApp] = useState<'gpay' | 'phonepe' | 'paytm' | 'other'>('gpay');
+  const [desktopQrUrl, setDesktopQrUrl] = useState<string>('');
+  const [codSafeguardConfirmed, setCodSafeguardConfirmed] = useState(false);
+
+  // Customer Auth & Saved Addresses
+  const [customerUser, setCustomerUser] = useState<{
     id: string;
-    recipientName?: string;
-    phone?: string;
-    streetLine1?: string;
-    streetLine2?: string | null;
-    addressLine1?: string;
-    addressLine2?: string | null;
-    landmark?: string | null;
-    city: string;
-    state?: string;
-    stateName?: string;
-    stateCode?: string;
-    postalCode: string;
-    isDefault: boolean;
-  }>>([]);
+    name?: string | null;
+    email?: string | null;
+    phone?: string | null;
+  } | null>(null);
+  const [saveAddressToProfile, setSaveAddressToProfile] = useState(false);
+  const [savedAddresses, setSavedAddresses] = useState<
+    Array<{
+      id: string;
+      recipientName?: string;
+      phone?: string;
+      streetLine1?: string;
+      streetLine2?: string | null;
+      addressLine1?: string;
+      addressLine2?: string | null;
+      landmark?: string | null;
+      city: string;
+      state?: string;
+      stateName?: string;
+      stateCode?: string;
+      postalCode: string;
+      isDefault: boolean;
+    }>
+  >([]);
+
+  // Restore non-sensitive checkout draft from localStorage on mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(CHECKOUT_DRAFT_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        setFormData((prev) => ({
+          ...prev,
+          name: parsed.name || prev.name,
+          phone: parsed.phone || prev.phone,
+          email: parsed.email || prev.email,
+          postalCode: parsed.postalCode || prev.postalCode,
+          addressLine1: parsed.addressLine1 || prev.addressLine1,
+          addressLine2: parsed.addressLine2 || prev.addressLine2,
+          landmark: parsed.landmark || prev.landmark,
+          city: parsed.city || prev.city,
+          stateCode: parsed.stateCode || prev.stateCode,
+          stateName: parsed.stateName || prev.stateName,
+        }));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  // Save non-sensitive draft fields to localStorage
+  useEffect(() => {
+    try {
+      const safeDraft = {
+        name: formData.name,
+        phone: formData.phone,
+        email: formData.email,
+        postalCode: formData.postalCode,
+        addressLine1: formData.addressLine1,
+        addressLine2: formData.addressLine2,
+        landmark: formData.landmark,
+        city: formData.city,
+        stateCode: formData.stateCode,
+        stateName: formData.stateName,
+      };
+      localStorage.setItem(CHECKOUT_DRAFT_KEY, JSON.stringify(safeDraft));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [
+    formData.name,
+    formData.phone,
+    formData.email,
+    formData.postalCode,
+    formData.addressLine1,
+    formData.addressLine2,
+    formData.landmark,
+    formData.city,
+    formData.stateCode,
+    formData.stateName,
+  ]);
 
   useEffect(() => {
     trackFunnelEvent('start_checkout', {
@@ -111,8 +226,8 @@ export default function CheckoutPage() {
     });
   }, [subtotalPaise, totalItems]);
 
+  // Fetch customer profile, addresses & wallet
   useEffect(() => {
-    // Check if customer is authenticated
     fetch('/api/auth/me')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -125,13 +240,14 @@ export default function CheckoutPage() {
             phone: prev.phone || data.user?.phone || '',
           }));
 
-          // Fetch saved addresses
           fetch('/api/customer/addresses')
             .then((res) => (res.ok ? res.json() : null))
             .then((addrData) => {
               if (addrData?.addresses && addrData.addresses.length > 0) {
                 setSavedAddresses(addrData.addresses);
-                const defaultAddr = addrData.addresses.find((a: { isDefault: boolean }) => a.isDefault) || addrData.addresses[0];
+                const defaultAddr =
+                  addrData.addresses.find((a: { isDefault: boolean }) => a.isDefault) ||
+                  addrData.addresses[0];
                 if (defaultAddr) {
                   const stateVal = defaultAddr.stateName || defaultAddr.state || '';
                   const stateMatch = INDIAN_STATES.find(
@@ -143,6 +259,7 @@ export default function CheckoutPage() {
                     phone: prev.phone || defaultAddr.phone || data.user?.phone || '',
                     addressLine1: defaultAddr.addressLine1 || defaultAddr.streetLine1 || '',
                     addressLine2: defaultAddr.addressLine2 || defaultAddr.streetLine2 || '',
+                    landmark: defaultAddr.landmark || '',
                     city: defaultAddr.city || '',
                     stateName: stateVal || prev.stateName,
                     stateCode: defaultAddr.stateCode || stateMatch?.code || prev.stateCode,
@@ -153,7 +270,6 @@ export default function CheckoutPage() {
             })
             .catch(() => {});
 
-          // Fetch NAVA Atelier Wallet Balance
           fetch('/api/customer/wallet')
             .then((res) => (res.ok ? res.json() : null))
             .then((walletData) => {
@@ -168,16 +284,7 @@ export default function CheckoutPage() {
       .catch(() => {});
   }, []);
 
-  const [paymentSettings, setPaymentSettings] = useState<{
-    codEnabled: boolean;
-    isMerchantConfirmed: boolean;
-    upiVpa?: string;
-    merchantName?: string;
-  }>({
-    codEnabled: true,
-    isMerchantConfirmed: true,
-  });
-
+  // Fetch authoritative settings
   useEffect(() => {
     fetch('/api/settings')
       .then((res) => (res.ok ? res.json() : null))
@@ -186,62 +293,223 @@ export default function CheckoutPage() {
           setShippingConfig({
             freeShippingThresholdPaise: data.settings.freeShippingThresholdPaise ?? 199900,
             standardShippingFeePaise: data.settings.standardShippingFeePaise ?? 15000,
+            standardLeadTimeDays: data.settings.standardLeadTimeDays ?? 4,
           });
           setPaymentSettings({
             codEnabled: data.settings.codEnabled !== false,
+            codMaxPaise: data.settings.codMaxPaise ?? 500000,
+            codCourierChargePaise: data.settings.codCourierChargePaise ?? 0,
+            codOtpThresholdPaise: data.settings.codOtpThresholdPaise ?? 250000,
             isMerchantConfirmed: data.settings.isMerchantConfirmed !== false,
             upiVpa: data.settings.upiVpa,
             merchantName: data.settings.merchantName,
           });
           if (data.settings.codEnabled === false) {
-            setFormData((prev) => (prev.paymentMethod === 'COD' ? { ...prev, paymentMethod: 'UPI_MERCHANT_QR' } : prev));
+            setFormData((prev) =>
+              prev.paymentMethod === 'COD' ? { ...prev, paymentMethod: 'UPI_MERCHANT_QR' } : prev
+            );
           }
         }
       })
-      .catch(() => {
-        // Silently preserve safe fallback configuration
-      });
+      .catch(() => {});
   }, []);
 
+  // Pincode autofill effect
+  useEffect(() => {
+    const cleanPin = formData.postalCode.trim();
+    if (!/^[1-9][0-9]{5}$/.test(cleanPin)) {
+      setPincodeStatus(null);
+      return;
+    }
+
+    // Immediate local lookup first for zero latency
+    const localHit = lookupLocalIndianPincode(cleanPin, shippingConfig.standardLeadTimeDays);
+    if (localHit) {
+      setPincodeStatus({
+        checkedPin: cleanPin,
+        leadTimeDays: localHit.leadTimeDays,
+        serviceable: true,
+      });
+      if (!userEditedLocation || !formData.city.trim()) {
+        setFormData((prev) => ({
+          ...prev,
+          city: localHit.city || prev.city,
+          stateCode: localHit.stateCode || prev.stateCode,
+          stateName: localHit.stateName || prev.stateName,
+        }));
+      }
+    }
+
+    // Query API lookup for exact post office / remote regions
+    let cancelled = false;
+    fetch(`/api/pincode/${cleanPin}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success) return;
+        setPincodeStatus({
+          checkedPin: cleanPin,
+          leadTimeDays: data.leadTimeDays ?? shippingConfig.standardLeadTimeDays,
+          serviceable: true,
+        });
+        if ((!userEditedLocation || !formData.city.trim()) && data.city) {
+          setFormData((prev) => ({
+            ...prev,
+            city: data.city,
+            stateCode: data.stateCode || prev.stateCode,
+            stateName: data.stateName || prev.stateName,
+          }));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [formData.postalCode, shippingConfig.standardLeadTimeDays, userEditedLocation, formData.city]);
+
+  // Calculations
   const discountPaise = appliedCoupon ? appliedCoupon.discountPaise : 0;
   const netSubtotalPaise = Math.max(0, subtotalPaise - discountPaise);
-  const isTrialOrder = items.some(
-    (item) =>
-      item.variantId?.toLowerCase().includes('trial') ||
-      item.name?.toLowerCase().includes('trial') ||
-      item.name?.includes('₹1') ||
-      item.sku === 'NAV-DEMO-UPI-1RS' ||
-      item.pricePaise === 100
-  ) || netSubtotalPaise === 100;
+  const isTrialOrder =
+    items.some(
+      (item) =>
+        item.variantId?.toLowerCase().includes('trial') ||
+        item.name?.toLowerCase().includes('trial') ||
+        item.name?.includes('₹1') ||
+        item.sku === 'NAV-DEMO-UPI-1RS' ||
+        item.pricePaise === 100
+    ) || netSubtotalPaise === 100;
   const shippingPaise =
     isTrialOrder || netSubtotalPaise >= shippingConfig.freeShippingThresholdPaise
       ? 0
       : shippingConfig.standardShippingFeePaise;
-  const totalBeforeWalletPaise = netSubtotalPaise + shippingPaise;
+  const codFeePaise =
+    formData.paymentMethod === 'COD' ? Math.max(0, paymentSettings.codCourierChargePaise) : 0;
+  const totalBeforeWalletPaise = netSubtotalPaise + shippingPaise + codFeePaise;
   const walletDeductionPaise = applyWallet ? Math.min(walletBalancePaise, totalBeforeWalletPaise) : 0;
   const totalPayablePaise = totalBeforeWalletPaise - walletDeductionPaise;
   const isFullyPaidByWallet = applyWallet && totalPayablePaise === 0;
 
-  const handleApplyCoupon = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const mrpSavingsPaise = items.reduce((sum, item) => {
+    if (item.compareAtPricePaise && item.compareAtPricePaise > item.pricePaise) {
+      return sum + (item.compareAtPricePaise - item.pricePaise) * item.quantity;
+    }
+    return sum;
+  }, 0);
+  const totalSavingsPaise = mrpSavingsPaise + discountPaise + walletDeductionPaise;
+
+  const isPhoneValid = /^(?:\+91)?[6-9]\d{9}$/.test(formData.phone.replace(/[\s-]/g, ''));
+  const needsCodOtpSafeguard =
+    !isFullyPaidByWallet &&
+    formData.paymentMethod === 'COD' &&
+    totalPayablePaise > paymentSettings.codOtpThresholdPaise;
+
+  // Generate clean desktop QR preview for UPI section
+  useEffect(() => {
+    if (formData.paymentMethod !== 'UPI_MERCHANT_QR' || !paymentSettings.upiVpa || isFullyPaidByWallet) {
+      setDesktopQrUrl('');
+      return;
+    }
+    const amt = (Math.max(100, totalPayablePaise) / 100).toFixed(2);
+    const pn = encodeURIComponent(paymentSettings.merchantName || 'NAVA CREATIONS');
+    const uri = `upi://pay?pa=${paymentSettings.upiVpa}&pn=${pn}&am=${amt}&cu=INR`;
+    QRCode.toDataURL(uri, {
+      width: 160,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#1C1917', light: '#FFFFFF' },
+    })
+      .then((url) => setDesktopQrUrl(url))
+      .catch(() => {});
+  }, [formData.paymentMethod, paymentSettings.upiVpa, paymentSettings.merchantName, totalPayablePaise, isFullyPaidByWallet]);
+
+  const validateSingleField = (field: keyof FieldErrors, value: string): string | undefined => {
+    switch (field) {
+      case 'name':
+        if (!value || value.trim().length < 2) return 'Enter your full name (at least 2 characters).';
+        return undefined;
+      case 'phone': {
+        const clean = value.replace(/[\s-]/g, '');
+        if (!/^(?:\+91)?[6-9]\d{9}$/.test(clean)) {
+          return 'Enter a valid 10-digit Indian mobile number.';
+        }
+        return undefined;
+      }
+      case 'email':
+        if (value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) {
+          return 'Enter a valid email address or leave blank.';
+        }
+        return undefined;
+      case 'postalCode':
+        if (!/^[1-9][0-9]{5}$/.test(value.trim())) {
+          return 'Enter a valid 6-digit Indian PIN code.';
+        }
+        return undefined;
+      case 'addressLine1':
+        if (!value || value.trim().length < 5) {
+          return 'Enter house number, flat, or street address (at least 5 characters).';
+        }
+        return undefined;
+      case 'city':
+        if (!value || value.trim().length < 2) {
+          return 'Enter your city or town.';
+        }
+        return undefined;
+      default:
+        return undefined;
+    }
+  };
+
+  const handleFieldBlur = (field: keyof FieldErrors) => {
+    setTouchedFields((prev) => ({ ...prev, [field]: true }));
+    const val = String((formData as Record<string, string>)[field] || '');
+    const err = validateSingleField(field, val);
+    setFieldErrors((prev) => ({ ...prev, [field]: err }));
+  };
+
+  const handleInputChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
+  ) => {
+    const { name, value } = e.target;
+    if (name === 'city' || name === 'stateCode') {
+      setUserEditedLocation(true);
+    }
+    if (name === 'postalCode') {
+      setUserEditedLocation(false);
+    }
+    if (name === 'stateCode') {
+      const selected = INDIAN_STATES.find((s) => s.code === value);
+      setFormData((prev) => ({
+        ...prev,
+        stateCode: value,
+        stateName: selected?.name || prev.stateName,
+      }));
+    } else {
+      setFormData((prev) => ({ ...prev, [name]: value }));
+    }
+
+    if (touchedFields[name]) {
+      const err = validateSingleField(name as keyof FieldErrors, value);
+      setFieldErrors((prev) => ({ ...prev, [name]: err }));
+    }
+  };
+
+  const handleApplyCoupon = async () => {
     setCouponError(null);
     setCouponMsg(null);
-
     const cleanCode = couponInput.trim().toUpperCase();
     if (!cleanCode) {
-      setCouponError('Please enter a coupon code.');
+      setCouponError('Enter a coupon code.');
       return;
     }
 
     setIsCheckingCoupon(true);
-
     try {
       const res = await fetch('/api/promotions/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: cleanCode, subtotalPaise }),
       });
-
       const data = await res.json();
       if (!res.ok || !data.result?.isValid) {
         setCouponError(data.result?.rejectionReason || data.message || 'Invalid coupon code.');
@@ -252,106 +520,99 @@ export default function CheckoutPage() {
           discountPaise: data.result.discountPaise,
           discountRupees: data.result.discountRupees,
         });
-        setCouponMsg(`Coupon '${data.result.couponCode}' applied! You saved ₹${data.result.discountRupees}.`);
+        setCouponMsg(`Applied ${data.result.couponCode} — saved ₹${data.result.discountRupees}`);
         setCouponInput('');
       }
-    } catch (_e) {
-      setCouponError('Failed to validate coupon. Please try again.');
+    } catch {
+      setCouponError('Unable to check coupon right now. Try again.');
     } finally {
       setIsCheckingCoupon(false);
     }
   };
 
-  const handleRemoveCoupon = () => {
-    setAppliedCoupon(null);
-    setCouponMsg(null);
-    setCouponError(null);
-  };
-
-  const handleInputChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
-  ) => {
-    const { name, value } = e.target;
-    if (name === 'stateCode') {
-      const selected = INDIAN_STATES.find((s) => s.code === value);
-      setFormData((prev) => ({
-        ...prev,
-        stateCode: value,
-        stateName: selected?.name || 'Karnataka',
-      }));
-    } else {
-      setFormData((prev) => ({ ...prev, [name]: value }));
-    }
-  };
-
-  const executeOrderPlacement = async (action: 'redirect' | 'modal') => {
+  const handleSubmitOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
     setErrorMessage(null);
-
-    trackFunnelEvent('upi_intent_open', {
-      action,
-      app: selectedUpiApp,
-      paymentMethod: formData.paymentMethod,
-      totalPayablePaise,
-    });
 
     if (items.length === 0) {
       setErrorMessage('Your shopping bag is empty.');
       return;
     }
 
-    if (!formData.name || formData.name.trim().length < 2) {
-      setErrorMessage('Please enter your full name.');
+    const errors: FieldErrors = {
+      name: validateSingleField('name', formData.name),
+      phone: validateSingleField('phone', formData.phone),
+      email: validateSingleField('email', formData.email),
+      postalCode: validateSingleField('postalCode', formData.postalCode),
+      addressLine1: validateSingleField('addressLine1', formData.addressLine1),
+      city: validateSingleField('city', formData.city),
+    };
+
+    if (needsCodOtpSafeguard && !codSafeguardConfirmed) {
+      errors.codConfirm = 'Please confirm that you will complete Cash on Delivery OTP verification before dispatch.';
+    }
+
+    setFieldErrors(errors);
+    setTouchedFields({
+      name: true,
+      phone: true,
+      email: true,
+      postalCode: true,
+      addressLine1: true,
+      city: true,
+      codConfirm: true,
+    });
+
+    const firstInvalidKey = (
+      ['name', 'phone', 'email', 'postalCode', 'addressLine1', 'city', 'codConfirm'] as const
+    ).find((k) => Boolean(errors[k]));
+
+    if (firstInvalidKey) {
+      setErrorMessage(errors[firstInvalidKey] || 'Please review highlighted checkout fields.');
+      const refMap = {
+        name: nameRef,
+        phone: phoneRef,
+        email: emailRef,
+        postalCode: postalCodeRef,
+        addressLine1: addressLine1Ref,
+        city: cityRef,
+      } as const;
+      if (firstInvalidKey in refMap) {
+        refMap[firstInvalidKey as keyof typeof refMap].current?.focus();
+      }
       return;
     }
 
-    const cleanPhone = formData.phone.replace(/[\s-]/g, '');
-    if (!/^(?:\+91)?[6-9]\d{9}$/.test(cleanPhone)) {
-      setErrorMessage('Please enter a valid 10-digit Indian mobile number.');
-      return;
-    }
-
-    if (!formData.addressLine1 || formData.addressLine1.trim().length < 5) {
-      setErrorMessage('Please provide a complete street address (minimum 5 characters).');
-      return;
-    }
-
-    if (!formData.city || formData.city.trim().length < 2) {
-      setErrorMessage('Please specify your city.');
-      return;
-    }
-
-    if (!formData.stateName || formData.stateName.trim().length < 2) {
-      setErrorMessage('Please specify your state.');
-      return;
-    }
-
-    if (!/^[1-9][0-9]{5}$/.test(formData.postalCode.trim())) {
-      setErrorMessage('Please enter a valid 6-digit Indian PIN code (must start with digits 1-9).');
-      return;
-    }
-
-    if (formData.paymentMethod === 'UPI_MERCHANT_QR' && !paymentSettings.isMerchantConfirmed) {
-      setErrorMessage('Merchant UPI collection is not yet configured or approved by the business owner.');
+    if (formData.paymentMethod === 'UPI_MERCHANT_QR' && !paymentSettings.isMerchantConfirmed && !isFullyPaidByWallet) {
+      setErrorMessage('UPI payments are temporarily unavailable. Please choose Cash on Delivery if eligible.');
       return;
     }
 
     if (formData.paymentMethod === 'COD' && !paymentSettings.codEnabled) {
-      setErrorMessage('Cash on Delivery is currently disabled by store management.');
+      setErrorMessage('Cash on Delivery is currently disabled.');
       return;
     }
 
-    if (formData.paymentMethod === 'COD' && totalPayablePaise > 500000) {
-      setErrorMessage('Cash on Delivery is only available for orders up to ₹5,000. Please select UPI QR.');
+    if (formData.paymentMethod === 'COD' && totalPayablePaise > paymentSettings.codMaxPaise) {
+      setErrorMessage(`Cash on Delivery is available only up to ${formatPrice(paymentSettings.codMaxPaise)}. Please use UPI.`);
       return;
     }
 
     setIsSubmitting(true);
+    const cleanPhone = formData.phone.replace(/[\s-]/g, '');
+    const combinedAddressLine2 = [formData.addressLine2.trim(), formData.landmark.trim() ? `Landmark: ${formData.landmark.trim()}` : '']
+      .filter(Boolean)
+      .join(' · ');
 
     try {
       const response = await fetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-idempotency-key': idempotencyKey,
+        },
         body: JSON.stringify({
+          idempotencyKey,
           items: items.map((i) => ({
             variantId: i.variantId || i.id,
             quantity: i.quantity,
@@ -366,7 +627,7 @@ export default function CheckoutPage() {
             phone: cleanPhone,
             email: formData.email.trim() || undefined,
             addressLine1: formData.addressLine1.trim(),
-            addressLine2: formData.addressLine2.trim() || undefined,
+            addressLine2: combinedAddressLine2 || undefined,
             city: formData.city.trim(),
             stateCode: formData.stateCode,
             stateName: formData.stateName,
@@ -380,269 +641,234 @@ export default function CheckoutPage() {
       });
 
       const data = await response.json();
-
       if (!response.ok) {
         throw new Error(data.message || data.error || 'Failed to place order');
       }
 
-      // If fully paid with NAVA Wallet or already confirmed, redirect directly to success
+      if (customerUser && saveAddressToProfile) {
+        await fetch('/api/customer/addresses', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            addressLine1: formData.addressLine1.trim(),
+            addressLine2: combinedAddressLine2 || undefined,
+            city: formData.city.trim(),
+            stateName: formData.stateName,
+            stateCode: formData.stateCode,
+            postalCode: formData.postalCode.trim(),
+            isDefault: savedAddresses.length === 0,
+          }),
+        }).catch(() => {});
+      }
+
+      try {
+        localStorage.removeItem(CHECKOUT_DRAFT_KEY);
+      } catch {}
+      clearCart();
+
       if (isFullyPaidByWallet || data.order?.status === 'PAYMENT_CONFIRMED') {
-        clearCart();
         window.location.href = `/checkout/success?order=${encodeURIComponent(data.order.orderNumber)}`;
         return;
       }
 
-      // Optionally save address to customer profile if requested
-      if (customerUser && saveAddressToProfile) {
-        try {
-          await fetch('/api/customer/addresses', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              addressLine1: formData.addressLine1.trim(),
-              addressLine2: formData.addressLine2.trim() || undefined,
-              city: formData.city.trim(),
-              stateName: formData.stateName,
-              stateCode: formData.stateCode,
-              postalCode: formData.postalCode.trim(),
-              isDefault: savedAddresses.length === 0,
-            }),
-          });
-        } catch {
-          // Non-blocking address save
-        }
-      }
-
-      // If user chose interactive 1-Tap UPI Intent Modal OR Cards / NetBanking
-      if (
-        formData.paymentMethod === 'NET_BANKING_DIRECT' ||
-        (action === 'modal' && formData.paymentMethod === 'UPI_MERCHANT_QR')
-      ) {
-        const intentRes = await fetch('/api/payments/create-intent', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orderNumber: data.order.orderNumber }),
-        });
-        const intentData = await intentRes.json();
-        if (intentRes.ok && intentData.upiUri) {
-          // Trigger safe deep link redirect without breaking automated browsers or desktop state
-          const targetLink =
-            selectedUpiApp === 'gpay'
-              ? intentData.appDeepLinks?.gpay
-              : selectedUpiApp === 'phonepe'
-              ? intentData.appDeepLinks?.phonepe
-              : selectedUpiApp === 'paytm'
-              ? intentData.appDeepLinks?.paytm
-              : selectedUpiApp === 'bhim'
-              ? intentData.appDeepLinks?.bhim
-              : intentData.upiUri;
-
-          if (targetLink && typeof window !== 'undefined') {
-            const isAutomated = Boolean(
-              (navigator as any).webdriver ||
-              window.navigator.userAgent.includes('Headless')
-            );
-            const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-
-            if (isMobile && !isAutomated) {
-              window.location.assign(targetLink);
-            } else if (!isAutomated) {
-              try {
-                const iframe = document.createElement('iframe');
-                iframe.style.display = 'none';
-                iframe.src = targetLink;
-                document.body.appendChild(iframe);
-                setTimeout(() => iframe.remove(), 1000);
-              } catch (_e) {}
-            }
-          }
-
-          setUpiModalData({
-            isOpen: true,
-            paymentMode: formData.paymentMethod === 'NET_BANKING_DIRECT' ? 'NET_BANKING_DIRECT' : 'UPI',
-            onClose: () => {
-              clearCart();
-              setUpiModalData(null);
-              router.push(`/orders/${data.order.orderNumber}`);
-            },
-            orderNumber: intentData.orderNumber,
-            amountRupees: intentData.amountRupees,
-            amountFormatted: intentData.amountFormatted,
-            upiVpa: intentData.upiVpa,
-            merchantName: intentData.merchantName,
-            upiUri: intentData.upiUri,
-            qrDataUrl: intentData.qrDataUrl,
-            appDeepLinks: intentData.appDeepLinks,
-            selectedApp: selectedUpiApp,
-            onPaymentConfirmed: () => {
-              clearCart();
-              window.location.href = `/checkout/success?order=${encodeURIComponent(data.order.orderNumber)}`;
-            },
-          });
-          setIsSubmitting(false);
-          return;
-        }
-      }
-
-      clearCart();
-      // Default standard redirect to Order Confirmation
       router.push(`/orders/${data.order.orderNumber}`);
     } catch (err: unknown) {
       setIsSubmitting(false);
-      setErrorMessage(err instanceof Error ? err.message : 'An unexpected error occurred while placing order.');
+      setErrorMessage(err instanceof Error ? err.message : 'Something went wrong placing your order.');
     }
   };
 
-  const handleSubmitOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (formData.paymentMethod === 'NET_BANKING_DIRECT') {
-      await executeOrderPlacement('modal');
-    } else {
-      await executeOrderPlacement('redirect');
-    }
-  };
-
-  if (items.length === 0 && !upiModalData) {
+  if (items.length === 0) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-20 text-center">
         <div className="w-16 h-16 rounded-full bg-brand-cream flex items-center justify-center text-brand-maroon mx-auto mb-4">
           <ShoppingBagIcon className="w-8 h-8" />
         </div>
         <h1 className="font-serif text-2xl text-stone-900 mb-2">Your Shopping Bag is Empty</h1>
-        <p className="text-xs text-stone-600 mb-6">
-          Add artisanal bangles or Kundan sets from our catalogue before checking out.
+        <p className="text-sm text-stone-600 mb-6">
+          Add handcrafted bangles or Kundan sets before checking out.
         </p>
         <Link
           href="/shop"
           prefetch={true}
-          className="inline-flex items-center gap-2 px-6 py-2.5 bg-brand-maroon text-white rounded text-xs font-semibold hover:bg-brand-deepMaroon transition-colors"
+          className="inline-flex items-center gap-2 px-6 py-3 bg-brand-maroon text-white rounded-lg text-xs font-semibold hover:bg-brand-deepMaroon transition-colors"
         >
-          <span>Explore Jewellery</span>
+          <span>Explore Collection</span>
           <ArrowRightIcon className="w-4 h-4" />
         </Link>
       </div>
     );
   }
 
+  const codDisabledByCap = totalPayablePaise > paymentSettings.codMaxPaise;
+  const primaryButtonLabel = isSubmitting
+    ? 'Processing Order...'
+    : isFullyPaidByWallet
+    ? `Complete Order with Wallet (${formatPrice(0)})`
+    : formData.paymentMethod === 'COD'
+    ? `Place order · ${formatPrice(totalPayablePaise)}`
+    : `Pay ${formatPrice(totalPayablePaise)} securely`;
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-28 md:py-12 space-y-6">
       {/* Breadcrumb */}
-      <nav aria-label="Breadcrumb" className="flex items-center text-xs text-stone-500 gap-1.5">
+      <nav aria-label="Breadcrumb" className="flex items-center text-xs text-stone-600 gap-1.5">
         <Link href="/" prefetch={true} className="hover:text-brand-maroon">
           Home
         </Link>
         <ChevronRightIcon className="w-3.5 h-3.5" />
         <Link href="/cart" prefetch={true} className="hover:text-brand-maroon">
-          Shopping Bag
+          Bag
         </Link>
         <ChevronRightIcon className="w-3.5 h-3.5" />
         <span className="text-stone-900 font-medium">Checkout</span>
       </nav>
 
-      <div className="border-b border-brand-sand pb-4">
-        <h1 className="font-serif text-3xl sm:text-4xl font-normal text-stone-900">
-          Complete Your Order
-        </h1>
-        <p className="text-xs sm:text-sm text-stone-500 mt-1">
-          Direct dispatch from our Bengaluru studio. Zero payment gateway transaction fees.
-        </p>
+      <div className="border-b border-brand-sand pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <div>
+          <h1 className="font-serif text-2xl sm:text-3xl font-normal text-stone-900">
+            Complete Your Order
+          </h1>
+          <p className="text-xs sm:text-sm text-stone-600 mt-1">
+            Guest checkout enabled · Handcrafted and dispatched from Bengaluru.
+          </p>
+        </div>
+        {!customerUser ? (
+          <Link
+            href="/login?redirect=/checkout"
+            prefetch={true}
+            className="text-xs text-brand-maroon hover:underline font-medium"
+          >
+            Returning patron? Sign in &rarr;
+          </Link>
+        ) : (
+          <span className="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full font-medium self-start sm:self-auto">
+            Logged in as {customerUser.name || customerUser.email || 'Member'}
+          </span>
+        )}
       </div>
 
       {errorMessage && (
-        <div className="p-4 bg-red-50 border border-red-200 text-red-900 rounded-lg text-xs flex items-center gap-2">
+        <div
+          role="alert"
+          data-testid="checkout-form-error"
+          className="p-4 bg-red-50 border border-red-200 text-red-900 rounded-xl text-xs flex items-center gap-2.5"
+        >
           <AlertCircleIcon className="w-4 h-4 text-red-700 flex-shrink-0" />
           <span>{errorMessage}</span>
         </div>
       )}
 
-      <form onSubmit={handleSubmitOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Left Column: Delivery & Payment Details */}
+      <form id="checkout-form" onSubmit={handleSubmitOrder} noValidate className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        {/* Left Column: Single-Page Contact, Address & Payment */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Section 1: Customer Contact */}
-          <div className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-              <h2 className="font-serif text-lg font-medium text-stone-900">
-                1. Customer Information
-              </h2>
-              {customerUser ? (
-                <span className="text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 rounded-full font-medium">
-                  Logged in as {customerUser.name || customerUser.email || 'Customer'}
-                </span>
-              ) : (
-                <Link
-                  href="/login?redirect=/checkout"
-                  prefetch={true}
-                  className="text-xs text-brand-maroon hover:underline font-medium"
-                >
-                  Sign in for saved addresses &rarr;
-                </Link>
-              )}
-            </div>
+          {/* 1. Contact Details */}
+          <section className="bg-white rounded-xl border border-stone-200 p-5 sm:p-6 shadow-xs space-y-4">
+            <h2 className="font-serif text-lg font-medium text-stone-900 border-b border-stone-100 pb-2.5">
+              1. Contact Details
+            </h2>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">
+                <label htmlFor="checkout-name" className="block text-xs font-medium text-stone-800 mb-1">
                   Full Name *
                 </label>
                 <input
+                  id="checkout-name"
+                  ref={nameRef}
                   type="text"
                   name="name"
                   autoComplete="name"
                   required
                   value={formData.name}
                   onChange={handleInputChange}
+                  onBlur={() => handleFieldBlur('name')}
+                  aria-invalid={Boolean(fieldErrors.name)}
                   placeholder="e.g. Ananya Sharma"
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon"
+                  className={`w-full text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
+                    fieldErrors.name
+                      ? 'border-red-400 focus:ring-red-200'
+                      : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
+                  }`}
                 />
+                {fieldErrors.name && (
+                  <p className="text-xs text-red-700 mt-1">{fieldErrors.name}</p>
+                )}
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-medium text-stone-700">
-                    Mobile Number (WhatsApp) *
+                  <label htmlFor="checkout-phone" className="block text-xs font-medium text-stone-800">
+                    Mobile Number *
                   </label>
-                  {formData.phone.replace(/\D/g, '').length === 10 && (
-                    <span className="text-[10px] text-emerald-700 font-medium">✓ 10 digits verified</span>
+                  {isPhoneValid && (
+                    <span className="text-xs text-emerald-700 font-medium" data-testid="phone-looks-valid">
+                      Looks valid
+                    </span>
                   )}
                 </div>
                 <input
+                  id="checkout-phone"
+                  ref={phoneRef}
                   type="tel"
+                  inputMode="tel"
                   name="phone"
                   autoComplete="tel"
                   required
                   value={formData.phone}
                   onChange={handleInputChange}
-                  placeholder="10-digit Indian Mobile"
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon"
+                  onBlur={() => handleFieldBlur('phone')}
+                  aria-invalid={Boolean(fieldErrors.phone)}
+                  placeholder="10-digit Indian mobile"
+                  className={`w-full text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
+                    fieldErrors.phone
+                      ? 'border-red-400 focus:ring-red-200'
+                      : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
+                  }`}
                 />
+                {fieldErrors.phone && (
+                  <p className="text-xs text-red-700 mt-1">{fieldErrors.phone}</p>
+                )}
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-stone-700 mb-1">
-                  Email Address (Optional)
+                <label htmlFor="checkout-email" className="block text-xs font-medium text-stone-800 mb-1">
+                  Get receipt by email <span className="text-stone-500 font-normal">(Optional)</span>
                 </label>
                 <input
+                  id="checkout-email"
+                  ref={emailRef}
                   type="email"
                   name="email"
                   autoComplete="email"
                   value={formData.email}
                   onChange={handleInputChange}
-                  placeholder="For order dispatch and invoice notifications"
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon"
+                  onBlur={() => handleFieldBlur('email')}
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  placeholder="name@example.com"
+                  className={`w-full text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
+                    fieldErrors.email
+                      ? 'border-red-400 focus:ring-red-200'
+                      : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
+                  }`}
                 />
+                {fieldErrors.email && (
+                  <p className="text-xs text-red-700 mt-1">{fieldErrors.email}</p>
+                )}
               </div>
             </div>
-          </div>
+          </section>
 
-          {/* Section 2: Delivery Address */}
-          <div className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm space-y-4">
-            <h2 className="font-serif text-lg font-medium text-stone-900 border-b border-stone-100 pb-3">
-              2. Shipping Address (Pan-India Courier)
+          {/* 2. Delivery Address (PIN Code First) */}
+          <section className="bg-white rounded-xl border border-stone-200 p-5 sm:p-6 shadow-xs space-y-4">
+            <h2 className="font-serif text-lg font-medium text-stone-900 border-b border-stone-100 pb-2.5">
+              2. Delivery Address
             </h2>
 
             {savedAddresses.length > 0 && (
-              <div className="p-3 bg-brand-cream/30 border border-brand-sand rounded-xl space-y-2">
-                <span className="text-xs font-semibold text-stone-700 block">
-                  Select from Saved Addresses:
+              <div className="p-3 bg-brand-cream/40 border border-brand-sand rounded-xl space-y-2">
+                <span className="text-xs font-semibold text-stone-800 block">
+                  Saved Addresses
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {savedAddresses.map((addr) => {
@@ -650,14 +876,14 @@ export default function CheckoutPage() {
                     const line2 = addr.addressLine2 || addr.streetLine2 || '';
                     const stateVal = addr.stateName || addr.state || '';
                     const isSelected =
-                      formData.addressLine1 === line1 &&
-                      formData.postalCode === addr.postalCode;
+                      formData.addressLine1 === line1 && formData.postalCode === addr.postalCode;
                     return (
                       <button
                         key={addr.id}
                         type="button"
                         data-testid={`saved-address-card-${addr.id}`}
                         onClick={() => {
+                          setUserEditedLocation(true);
                           const stateMatch = INDIAN_STATES.find(
                             (s) => s.name.toLowerCase() === stateVal.toLowerCase()
                           );
@@ -667,27 +893,30 @@ export default function CheckoutPage() {
                             phone: addr.phone || prev.phone,
                             addressLine1: line1,
                             addressLine2: line2,
+                            landmark: addr.landmark || '',
                             city: addr.city,
                             stateName: stateVal || prev.stateName,
                             stateCode: addr.stateCode || stateMatch?.code || prev.stateCode,
                             postalCode: addr.postalCode,
                           }));
                         }}
-                        className={`p-2.5 text-left rounded-lg text-xs border transition-all ${
+                        className={`p-3 text-left rounded-lg text-xs border transition-all min-h-[44px] ${
                           isSelected
                             ? 'bg-white border-brand-maroon ring-1 ring-brand-maroon'
                             : 'bg-white/80 border-stone-200 hover:border-brand-gold'
                         }`}
                       >
                         <div className="flex items-center justify-between mb-1">
-                          <span className="font-medium text-stone-900">{addr.recipientName || customerUser?.name || 'Saved Address'}</span>
+                          <span className="font-semibold text-stone-900">
+                            {addr.recipientName || customerUser?.name || 'Saved Address'}
+                          </span>
                           {addr.isDefault && (
-                            <span className="text-[10px] bg-brand-sand/50 text-brand-maroon px-1.5 py-0.2 rounded font-semibold">
+                            <span className="text-[11px] bg-brand-sand/50 text-brand-maroon px-1.5 py-0.5 rounded font-semibold">
                               Default
                             </span>
                           )}
                         </div>
-                        <p className="text-stone-500 text-[11px] truncate">
+                        <p className="text-stone-600 text-xs truncate">
                           {line1}, {addr.city}
                         </p>
                       </button>
@@ -696,65 +925,152 @@ export default function CheckoutPage() {
                 </div>
               </div>
             )}
+
             <div className="space-y-4">
+              {/* PIN Code First */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                <div>
+                  <label htmlFor="checkout-postalCode" className="block text-xs font-medium text-stone-800 mb-1">
+                    PIN Code *
+                  </label>
+                  <input
+                    id="checkout-postalCode"
+                    ref={postalCodeRef}
+                    type="text"
+                    inputMode="numeric"
+                    name="postalCode"
+                    autoComplete="postal-code"
+                    required
+                    maxLength={6}
+                    value={formData.postalCode}
+                    onChange={handleInputChange}
+                    onBlur={() => handleFieldBlur('postalCode')}
+                    aria-invalid={Boolean(fieldErrors.postalCode)}
+                    placeholder="6-digit PIN (e.g. 560038)"
+                    className={`w-full text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
+                      fieldErrors.postalCode
+                        ? 'border-red-400 focus:ring-red-200'
+                        : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
+                    }`}
+                  />
+                  {fieldErrors.postalCode && (
+                    <p className="text-xs text-red-700 mt-1">{fieldErrors.postalCode}</p>
+                  )}
+                </div>
+
+                {pincodeStatus && (
+                  <div
+                    data-testid="pincode-delivery-estimate"
+                    className="sm:mt-6 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2"
+                  >
+                    <TruckIcon className="w-4 h-4 text-emerald-700 flex-shrink-0" />
+                    <span>
+                      Delivers to <strong>{pincodeStatus.checkedPin}</strong> · Dispatch in{' '}
+                      {pincodeStatus.leadTimeDays} business days
+                    </span>
+                  </div>
+                )}
+              </div>
+
               <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">
-                  Street Address / House No. / Apartment *
+                <label htmlFor="checkout-address1" className="block text-xs font-medium text-stone-800 mb-1">
+                  Flat, House no., Building, Street *
                 </label>
                 <input
+                  id="checkout-address1"
+                  ref={addressLine1Ref}
                   type="text"
                   name="addressLine1"
                   autoComplete="address-line1"
                   required
                   value={formData.addressLine1}
                   onChange={handleInputChange}
+                  onBlur={() => handleFieldBlur('addressLine1')}
+                  aria-invalid={Boolean(fieldErrors.addressLine1)}
                   placeholder="e.g. 104, Royal Palms, 2nd Main"
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon"
+                  className={`w-full text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
+                    fieldErrors.addressLine1
+                      ? 'border-red-400 focus:ring-red-200'
+                      : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
+                  }`}
                 />
+                {fieldErrors.addressLine1 && (
+                  <p className="text-xs text-red-700 mt-1">{fieldErrors.addressLine1}</p>
+                )}
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">
-                  Landmark / Area (Optional)
-                </label>
-                <input
-                  type="text"
-                  name="addressLine2"
-                  autoComplete="address-line2"
-                  value={formData.addressLine2}
-                  onChange={handleInputChange}
-                  placeholder="Near Metro Station, Indiranagar"
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-stone-700 mb-1">
+                  <label htmlFor="checkout-address2" className="block text-xs font-medium text-stone-800 mb-1">
+                    Area, Colony, Sector <span className="text-stone-500 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    id="checkout-address2"
+                    type="text"
+                    name="addressLine2"
+                    autoComplete="address-line2"
+                    value={formData.addressLine2}
+                    onChange={handleInputChange}
+                    placeholder="Indiranagar 100ft Road"
+                    className="w-full text-sm border border-stone-300 rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-2 focus:ring-brand-maroon/20"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="checkout-landmark" className="block text-xs font-medium text-stone-800 mb-1">
+                    Landmark <span className="text-stone-500 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    id="checkout-landmark"
+                    type="text"
+                    name="landmark"
+                    value={formData.landmark}
+                    onChange={handleInputChange}
+                    placeholder="Near Metro Station"
+                    className="w-full text-sm border border-stone-300 rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-2 focus:ring-brand-maroon/20"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="checkout-city" className="block text-xs font-medium text-stone-800 mb-1">
                     City *
                   </label>
                   <input
+                    id="checkout-city"
+                    ref={cityRef}
                     type="text"
                     name="city"
                     autoComplete="address-level2"
                     required
                     value={formData.city}
                     onChange={handleInputChange}
+                    onBlur={() => handleFieldBlur('city')}
+                    aria-invalid={Boolean(fieldErrors.city)}
                     placeholder="e.g. Bengaluru"
-                    className="w-full text-xs border border-stone-300 rounded px-3 py-2 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon"
+                    className={`w-full text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
+                      fieldErrors.city
+                        ? 'border-red-400 focus:ring-red-200'
+                        : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
+                    }`}
                   />
+                  {fieldErrors.city && (
+                    <p className="text-xs text-red-700 mt-1">{fieldErrors.city}</p>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-stone-700 mb-1">
+                  <label htmlFor="checkout-state" className="block text-xs font-medium text-stone-800 mb-1">
                     State *
                   </label>
                   <select
+                    id="checkout-state"
                     name="stateCode"
                     autoComplete="address-level1"
                     value={formData.stateCode}
                     onChange={handleInputChange}
-                    className="w-full text-xs border border-stone-300 rounded px-2.5 py-2 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon"
+                    className="w-full text-sm border border-stone-300 rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-2 focus:ring-brand-maroon/20"
                   >
                     {INDIAN_STATES.map((s) => (
                       <option key={s.code} value={s.code}>
@@ -763,236 +1079,259 @@ export default function CheckoutPage() {
                     ))}
                   </select>
                 </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-medium text-stone-700">
-                      PIN Code *
-                    </label>
-                    {formData.postalCode.length === 6 && (
-                      <span className="text-[10px] text-emerald-700 font-medium">✓ 6 digits</span>
-                    )}
-                  </div>
-                  <input
-                    type="text"
-                    name="postalCode"
-                    autoComplete="postal-code"
-                    required
-                    maxLength={6}
-                    value={formData.postalCode}
-                    onChange={handleInputChange}
-                    placeholder="6 digits"
-                    className="w-full text-xs border border-stone-300 rounded px-3 py-2 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon"
-                  />
-                </div>
               </div>
 
               {customerUser && (
                 <div className="pt-2 border-t border-stone-100">
-                  <label className="inline-flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                  <label className="inline-flex items-center gap-2.5 text-xs text-stone-800 cursor-pointer min-h-[44px]">
                     <input
                       type="checkbox"
                       data-testid="save-address-to-profile-checkbox"
                       checked={saveAddressToProfile}
                       onChange={(e) => setSaveAddressToProfile(e.target.checked)}
-                      className="rounded border-stone-300 text-brand-maroon focus:ring-brand-maroon"
+                      className="rounded border-stone-300 text-brand-maroon focus:ring-brand-maroon h-4 w-4"
                     />
-                    <span>Save this delivery address to my account profile</span>
+                    <span>Save this address to my account</span>
                   </label>
                 </div>
               )}
             </div>
-          </div>
+          </section>
 
-          {/* Section 3: Payment Method Selection */}
-          <div className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm space-y-4">
-            <h2 className="font-serif text-lg font-medium text-stone-900 border-b border-stone-100 pb-3">
-              3. Payment Selection (Sovereign Zero-MDR)
+          {/* 3. Payment Method (Only selected row expands) */}
+          <section className="bg-white rounded-xl border border-stone-200 p-5 sm:p-6 shadow-xs space-y-4">
+            <h2 className="font-serif text-lg font-medium text-stone-900 border-b border-stone-100 pb-2.5">
+              3. Payment Method
             </h2>
+
             <div className="space-y-3">
-              <label
-                className={`flex items-start gap-3 p-4 rounded-lg border transition-all ${
-                  paymentSettings.isMerchantConfirmed ? 'cursor-pointer' : 'opacity-70 cursor-not-allowed'
-                } ${
+              {/* UPI Row */}
+              <div
+                className={`rounded-xl border transition-all ${
                   formData.paymentMethod === 'UPI_MERCHANT_QR'
-                    ? 'border-brand-maroon bg-brand-cream/50 ring-1 ring-brand-maroon'
+                    ? 'border-brand-maroon bg-brand-cream/40 ring-1 ring-brand-maroon'
                     : 'border-stone-200 hover:border-stone-300'
                 }`}
               >
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="UPI_MERCHANT_QR"
-                  disabled={!paymentSettings.isMerchantConfirmed}
-                  checked={formData.paymentMethod === 'UPI_MERCHANT_QR'}
-                  onChange={handleInputChange}
-                  className="mt-0.5 text-brand-maroon focus:ring-brand-maroon"
-                />
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-stone-900">
-                      BharatPe Merchant UPI QR &amp; UPI Intent (Recommended)
-                    </span>
-                    <span className="text-[10px] px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-medium">
-                      0% Convenience Fee
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-stone-600 leading-relaxed">
-                    Instant 1-Tap UPI App Launch or Scannable Dynamic QR (<span className="font-mono text-[10px]">mc=5944</span>, <span className="font-mono text-[10px]">mode=02</span>). Auto-confirms within seconds with ₹0 payment gateway fee.
-                  </p>
-                  {paymentSettings.upiVpa && (
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-stone-100 rounded text-[11px] font-mono text-stone-700">
-                      <span>UPI ID:</span>
-                      <span className="font-semibold text-brand-maroon">{paymentSettings.upiVpa}</span>
+                <label className="flex items-start gap-3 p-4 cursor-pointer min-h-[44px]">
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="UPI_MERCHANT_QR"
+                    disabled={!paymentSettings.isMerchantConfirmed}
+                    checked={formData.paymentMethod === 'UPI_MERCHANT_QR'}
+                    onChange={handleInputChange}
+                    className="mt-1 text-brand-maroon focus:ring-brand-maroon h-4 w-4"
+                  />
+                  <div className="flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-sm font-semibold text-stone-900">
+                        UPI (Recommended)
+                      </span>
+                      <span className="text-xs px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-medium">
+                        No extra fees
+                      </span>
                     </div>
-                  )}
-                  {!paymentSettings.isMerchantConfirmed && (
-                    <p className="text-[11px] text-amber-800 bg-amber-50 px-2 py-1 rounded font-medium">
-                      Merchant UPI onboarding is currently unapproved or unconfigured (MERCHANT_ONBOARDING_APPROVED is false).
+                    <p className="text-xs text-stone-600">
+                      Pay with UPI. No extra fees.
                     </p>
-                  )}
+                  </div>
+                </label>
 
-                  {formData.paymentMethod === 'UPI_MERCHANT_QR' && (
-                    <div className="pt-3 border-t border-brand-sand/40 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-stone-700 uppercase tracking-wider">
-                          Choose 1-Tap UPI App or Dynamic QR:
-                        </span>
-                        <span className="text-[10px] text-emerald-700 font-medium bg-emerald-50 px-1.5 py-0.5 rounded">
-                          0% Gateway Fee
-                        </span>
+                {formData.paymentMethod === 'UPI_MERCHANT_QR' && (
+                  <div className="px-4 pb-4 pt-2 border-t border-brand-sand/50 space-y-3">
+                    {paymentSettings.upiVpa && (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-stone-200 rounded text-xs font-mono text-stone-800">
+                        <span>UPI ID:</span>
+                        <span className="font-semibold text-brand-maroon">{paymentSettings.upiVpa}</span>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    )}
+
+                    {/* Desktop QR view — intent app buttons strictly hidden on desktop */}
+                    <div
+                      data-testid="checkout-desktop-upi-qr"
+                      className="hidden md:flex items-center gap-4 p-3 bg-white rounded-lg border border-stone-200"
+                    >
+                      {desktopQrUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={desktopQrUrl}
+                          alt="Merchant UPI QR preview"
+                          className="w-24 h-24 rounded border border-stone-100 flex-shrink-0"
+                        />
+                      )}
+                      <div className="text-xs text-stone-700 space-y-1">
+                        <p className="font-semibold text-stone-900">
+                          Scan the full UPI QR on the next step
+                        </p>
+                        <p>
+                          After clicking Pay, scan with any UPI app (Google Pay, PhonePe, Paytm, BHIM) on your phone to complete your payment.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Mobile UPI app selector — visible ONLY below md (768px) */}
+                    <div className="md:hidden space-y-2" data-testid="checkout-mobile-upi-apps">
+                      <span className="text-xs font-medium text-stone-700 block">
+                        Preferred UPI App on This Phone
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
                         {[
-                          { id: 'gpay', label: 'Google Pay', badge: 'Fastest', testId: 'upi-app-gpay' },
-                          { id: 'phonepe', label: 'PhonePe', badge: 'Zero-Fee', testId: 'upi-app-phonepe' },
-                          { id: 'paytm', label: 'Paytm UPI', badge: 'Instant', testId: 'upi-app-paytm' },
-                          { id: 'bhim', label: 'BHIM UPI', badge: 'NPCI', testId: 'upi-app-bhim' },
-                          { id: 'qr', label: 'Scan QR', badge: 'Any App', testId: 'upi-app-qr' },
+                          { id: 'gpay', label: 'Google Pay', testId: 'upi-app-gpay' },
+                          { id: 'phonepe', label: 'PhonePe', testId: 'upi-app-phonepe' },
+                          { id: 'paytm', label: 'Paytm', testId: 'upi-app-paytm' },
+                          { id: 'other', label: 'Other UPI App', testId: 'upi-app-other' },
                         ].map((app) => (
                           <button
                             key={app.id}
                             type="button"
                             data-testid={app.testId}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              setSelectedUpiApp(app.id as any);
-                            }}
-                            className={`flex flex-col items-center justify-center p-2.5 rounded-lg border text-center transition-all ${
+                            onClick={() => setSelectedUpiApp(app.id as any)}
+                            className={`min-h-[44px] px-3 py-2 rounded-lg border text-xs font-semibold transition-all ${
                               selectedUpiApp === app.id
-                                ? 'border-brand-maroon bg-white ring-2 ring-brand-maroon/20 shadow-sm'
-                                : 'border-stone-200 bg-stone-50/70 hover:bg-white hover:border-stone-300'
+                                ? 'border-brand-maroon bg-white text-brand-maroon ring-1 ring-brand-maroon'
+                                : 'border-stone-200 bg-white text-stone-800 hover:border-stone-300'
                             }`}
                           >
-                            <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded mb-1">
-                              {app.badge}
-                            </span>
-                            <span className="text-xs font-semibold text-stone-900">{app.label}</span>
-                            <span className="text-[9px] text-stone-500">₹0 Fee</span>
+                            {app.label}
                           </button>
                         ))}
                       </div>
-                      <button
-                        type="button"
-                        data-testid="pay-via-upi-app-btn"
-                        onClick={() => executeOrderPlacement('modal')}
-                        className="w-full mt-2 py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <SparklesIcon className="w-3.5 h-3.5 text-emerald-700" />
-                        <span>Instant 1-Tap {selectedUpiApp === 'gpay' ? 'Google Pay' : selectedUpiApp === 'phonepe' ? 'PhonePe' : selectedUpiApp === 'paytm' ? 'Paytm' : selectedUpiApp === 'bhim' ? 'BHIM' : 'Dynamic QR'} Sheet &rarr;</span>
-                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* COD Row */}
+              {paymentSettings.codEnabled && (
+                <div
+                  className={`rounded-xl border transition-all ${
+                    formData.paymentMethod === 'COD'
+                      ? 'border-brand-maroon bg-brand-cream/40 ring-1 ring-brand-maroon'
+                      : 'border-stone-200 hover:border-stone-300'
+                  } ${codDisabledByCap ? 'opacity-65' : ''}`}
+                >
+                  <label className="flex items-start gap-3 p-4 cursor-pointer min-h-[44px]">
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="COD"
+                      disabled={codDisabledByCap}
+                      checked={formData.paymentMethod === 'COD'}
+                      onChange={handleInputChange}
+                      className="mt-1 text-brand-maroon focus:ring-brand-maroon h-4 w-4"
+                    />
+                    <div className="flex-1 space-y-1">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-sm font-semibold text-stone-900">
+                          Cash on Delivery (COD)
+                        </span>
+                        {paymentSettings.codCourierChargePaise > 0 && (
+                          <span className="text-xs px-2 py-0.5 bg-stone-100 text-stone-700 rounded font-medium">
+                            + {formatPrice(paymentSettings.codCourierChargePaise)} COD handling
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-stone-600">
+                        {codDisabledByCap
+                          ? `Available for orders up to ${formatPrice(paymentSettings.codMaxPaise)}.`
+                          : 'Pay in cash when your parcel arrives.'}
+                      </p>
+                    </div>
+                  </label>
+
+                  {formData.paymentMethod === 'COD' && !codDisabledByCap && (
+                    <div className="px-4 pb-4 pt-2 border-t border-brand-sand/50 space-y-2.5 text-xs">
+                      {needsCodOtpSafeguard ? (
+                        <div
+                          data-testid="cod-otp-safeguard-banner"
+                          className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-950 space-y-2"
+                        >
+                          <p className="font-semibold">
+                            Confirmation required above {formatPrice(paymentSettings.codOtpThresholdPaise)}
+                          </p>
+                          <p className="text-amber-900">
+                            Cash on Delivery orders over {formatPrice(paymentSettings.codOtpThresholdPaise)} require a quick WhatsApp / OTP confirmation before dispatch.
+                          </p>
+                          <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+                            <input
+                              type="checkbox"
+                              data-testid="cod-otp-confirm-checkbox"
+                              checked={codSafeguardConfirmed}
+                              onChange={(e) => {
+                                setCodSafeguardConfirmed(e.target.checked);
+                                setFieldErrors((prev) => ({ ...prev, codConfirm: undefined }));
+                              }}
+                              className="mt-0.5 rounded border-amber-400 text-brand-maroon focus:ring-brand-maroon h-4 w-4"
+                            />
+                            <span className="font-medium text-stone-900">
+                              I agree to confirm this COD order on WhatsApp / OTP before dispatch.
+                            </span>
+                          </label>
+                          {fieldErrors.codConfirm && (
+                            <p className="text-xs text-red-700 font-medium">{fieldErrors.codConfirm}</p>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-stone-600">
+                          Pay with cash at doorstep delivery. Exact change is appreciated.
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
-              </label>
-
-              {paymentSettings.codEnabled ? (
-                <label
-                  className={`flex items-start gap-3 p-4 rounded-lg border transition-all cursor-pointer ${
-                    formData.paymentMethod === 'COD'
-                      ? 'border-brand-maroon bg-brand-cream/50 ring-1 ring-brand-maroon'
-                      : 'border-stone-200 hover:border-stone-300'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="paymentMethod"
-                    value="COD"
-                    checked={formData.paymentMethod === 'COD'}
-                    onChange={handleInputChange}
-                    className="mt-0.5 text-brand-maroon focus:ring-brand-maroon"
-                  />
-                  <div className="space-y-1">
-                    <span className="text-xs font-semibold text-stone-900 block">
-                      Cash on Delivery (COD)
-                    </span>
-                    <p className="text-[11px] text-stone-600 leading-relaxed">
-                      Pay in cash upon doorstep delivery by our courier partner. Available across eligible PIN codes.
-                    </p>
-                  </div>
-                </label>
-              ) : (
-                <div className="p-3 bg-stone-50 border border-stone-200 rounded-lg text-stone-500 text-xs">
-                  Cash on Delivery is currently disabled by store management (COD_ENABLED is false).
-                </div>
               )}
-
-              {/* Cards / Net Banking Direct */}
-              <label
-                className={`flex items-start gap-3 p-4 rounded-lg border transition-all cursor-pointer ${
-                  formData.paymentMethod === 'NET_BANKING_DIRECT'
-                    ? 'border-brand-maroon bg-brand-cream/50 ring-1 ring-brand-maroon'
-                    : 'border-stone-200 hover:border-stone-300'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="NET_BANKING_DIRECT"
-                  checked={formData.paymentMethod === 'NET_BANKING_DIRECT'}
-                  onChange={handleInputChange}
-                  className="mt-0.5 text-brand-maroon focus:ring-brand-maroon"
-                />
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-stone-900 block">
-                      Cards / Net Banking / Direct Bank Wire
-                    </span>
-                    <span className="text-[10px] px-2 py-0.5 bg-blue-100 text-blue-800 rounded font-medium">
-                      All Major Banks
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-stone-600 leading-relaxed">
-                    Direct IMPS / NEFT transfer or verified cards for high-value bridal ensemble orders.
-                  </p>
-                </div>
-              </label>
             </div>
-          </div>
+          </section>
         </div>
 
-        {/* Right Column: Order Summary & Placement */}
-        <div className="lg:col-span-5 space-y-6">
-          <div className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm space-y-4 sticky top-6">
-            <h2 className="font-serif text-lg font-medium text-stone-900 border-b border-stone-100 pb-3">
-              Order Summary ({totalItems} pieces)
-            </h2>
+        {/* Right Column: Compact Summary & ONE Primary CTA */}
+        <div className="lg:col-span-5">
+          <div className="bg-white rounded-xl border border-stone-200 p-5 sm:p-6 shadow-xs space-y-4 lg:sticky lg:top-6">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <h2 className="font-serif text-lg font-medium text-stone-900">
+                Order Summary ({totalItems} {totalItems === 1 ? 'piece' : 'pieces'})
+              </h2>
+              {totalSavingsPaise > 0 && (
+                <span
+                  data-testid="checkout-you-save"
+                  className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold"
+                >
+                  You save {formatPrice(totalSavingsPaise)}
+                </span>
+              )}
+            </div>
 
-            {/* Line Items */}
-            <div className="divide-y divide-stone-100 max-h-60 overflow-y-auto space-y-3 pr-1 text-xs">
+            {/* Items with Thumbnail, Size, Qty, Remove */}
+            <div className="divide-y divide-stone-100 max-h-64 overflow-y-auto space-y-3 pr-1">
               {items.map((item) => (
-                <div key={item.variantId || item.id} className="pt-3 first:pt-0 flex justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <span className="font-medium text-stone-900 block">{item.name}</span>
-                    <div className="flex items-center gap-1.5 pt-0.5">
-                      {item.size ? (
-                        <span className="inline-block px-1.5 py-0.2 bg-brand-cream text-brand-maroon font-semibold rounded text-[10px] border border-brand-sand">
+                <div key={item.id} className="pt-3 first:pt-0 flex items-start gap-3 text-xs">
+                  <div className="w-12 h-12 rounded-lg overflow-hidden border border-stone-200 bg-brand-cream flex-shrink-0">
+                    <SafeImage
+                      src={item.imageUrl}
+                      alt={item.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <span className="font-semibold text-stone-900 block truncate">{item.name}</span>
+                    <div className="flex items-center gap-2 text-stone-600">
+                      {item.size && (
+                        <span className="px-1.5 py-0.5 bg-brand-cream text-brand-maroon font-semibold rounded border border-brand-sand">
                           Size {item.size}
                         </span>
-                      ) : (
-                        <span className="text-[10px] text-stone-500">Standard</span>
                       )}
-                      <span className="text-[10px] text-stone-500">&bull; Qty: {item.quantity}</span>
+                      <span>Qty: {item.quantity}</span>
+                      <button
+                        type="button"
+                        data-testid={`checkout-remove-item-${item.id}`}
+                        onClick={() => removeItem(item.id)}
+                        className="text-stone-500 hover:text-red-700 inline-flex items-center gap-1 ml-1"
+                        aria-label={`Remove ${item.name}`}
+                      >
+                        <TrashIcon className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </button>
                     </div>
                   </div>
                   <span className="font-semibold text-stone-900 flex-shrink-0">
@@ -1002,68 +1341,69 @@ export default function CheckoutPage() {
               ))}
             </div>
 
-            {/* Coupon Code Section */}
+            {/* Coupon Code Collapsed by Default */}
             <div className="border-t border-stone-100 pt-3">
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={couponInput}
-                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                  placeholder="Enter coupon code (e.g. BRIDAL10)"
-                  className="flex-1 px-3 py-1.5 text-xs uppercase border border-stone-300 rounded bg-stone-50 focus:bg-white focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon"
-                  disabled={isCheckingCoupon || Boolean(appliedCoupon)}
-                />
-                {appliedCoupon ? (
-                  <button
-                    type="button"
-                    onClick={handleRemoveCoupon}
-                    className="px-3 py-1.5 text-xs text-red-600 font-semibold hover:text-red-800"
-                  >
-                    Remove
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleApplyCoupon()}
-                    disabled={isCheckingCoupon || !couponInput.trim()}
-                    className="px-3 py-1.5 bg-stone-900 text-white rounded text-xs font-semibold hover:bg-stone-800 transition-colors disabled:opacity-50"
-                  >
-                    {isCheckingCoupon ? 'Checking...' : 'Apply'}
-                  </button>
-                )}
-              </div>
-
-              {couponMsg && (
-                <p className="text-[11px] text-emerald-700 font-medium mt-1.5 flex items-center gap-1">
-                  <span>✓</span> {couponMsg}
-                </p>
-              )}
-              {couponError && (
-                <p className="text-[11px] text-red-600 font-medium mt-1.5 flex items-center gap-1">
-                  <span>⚠</span> {couponError}
-                </p>
+              {!showCouponBox && !appliedCoupon ? (
+                <button
+                  type="button"
+                  data-testid="toggle-coupon-btn"
+                  onClick={() => setShowCouponBox(true)}
+                  className="text-xs font-semibold text-brand-maroon hover:underline"
+                >
+                  + Have a coupon code?
+                </button>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                      placeholder="Enter coupon code"
+                      className="flex-1 px-3 py-2 text-xs uppercase border border-stone-300 rounded-lg bg-stone-50 focus:bg-white focus:outline-none focus:border-brand-maroon"
+                      disabled={isCheckingCoupon || Boolean(appliedCoupon)}
+                    />
+                    {appliedCoupon ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAppliedCoupon(null);
+                          setCouponMsg(null);
+                          setCouponError(null);
+                        }}
+                        className="px-3 py-2 text-xs text-red-700 font-semibold hover:underline"
+                      >
+                        Remove
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleApplyCoupon}
+                        disabled={isCheckingCoupon || !couponInput.trim()}
+                        className="px-4 py-2 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800 disabled:opacity-50"
+                      >
+                        {isCheckingCoupon ? 'Checking...' : 'Apply'}
+                      </button>
+                    )}
+                  </div>
+                  {couponMsg && <p className="text-xs text-emerald-700 font-medium">{couponMsg}</p>}
+                  {couponError && <p className="text-xs text-red-700 font-medium">{couponError}</p>}
+                </div>
               )}
             </div>
 
-            {/* NAVA Atelier Wallet Redemption Box */}
+            {/* NAVA Wallet Redemption */}
             <div data-testid="wallet-redemption-box" className="border-t border-stone-100 pt-3">
               {walletBalancePaise > 0 ? (
-                <div className="p-3 bg-gradient-to-r from-amber-50 to-brand-cream/60 rounded-xl border border-amber-200/80 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
+                <div className="p-3 bg-gradient-to-r from-amber-50 to-brand-cream/60 rounded-xl border border-amber-200 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-stone-900">
+                    <span className="flex items-center gap-1.5">
                       <SparklesIcon className="w-4 h-4 text-brand-maroon" />
-                      <span className="text-xs font-semibold text-stone-900">
-                        NAVA Atelier Wallet
-                      </span>
-                    </div>
-                    <span className="font-mono text-xs font-bold text-brand-maroon">
-                      {walletBalanceFormatted}
+                      NAVA Wallet
                     </span>
+                    <span className="font-mono text-brand-maroon">{walletBalanceFormatted}</span>
                   </div>
-                  <p className="text-[11px] text-stone-600">
-                    Use your earned welcome reward &amp; referral balance for instant order deduction.
-                  </p>
-                  <label className="flex items-center gap-2 pt-1 cursor-pointer">
+                  <label className="flex items-center gap-2.5 cursor-pointer min-h-[44px]">
                     <input
                       type="checkbox"
                       data-testid="apply-wallet-toggle"
@@ -1072,59 +1412,45 @@ export default function CheckoutPage() {
                       className="rounded border-stone-300 text-brand-maroon focus:ring-brand-maroon h-4 w-4"
                     />
                     <span className="text-xs font-medium text-stone-900">
-                      Apply wallet balance ({formatPrice(Math.min(walletBalancePaise, totalBeforeWalletPaise))} deduction)
+                      Use wallet credit (-{formatPrice(Math.min(walletBalancePaise, totalBeforeWalletPaise))})
                     </span>
                   </label>
                 </div>
               ) : customerUser ? (
-                <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 space-y-1">
-                  <div className="flex items-center justify-between text-xs font-semibold text-stone-800">
-                    <div className="flex items-center gap-1.5">
-                      <SparklesIcon className="w-3.5 h-3.5 text-brand-maroon" />
-                      <span>NAVA Atelier Wallet</span>
-                    </div>
-                    <span className="font-mono text-stone-600">{walletBalanceFormatted}</span>
-                  </div>
-                  <p className="text-[11px] text-stone-500">
-                    You will earn 5% instant cashback on this order upon delivery!
-                  </p>
+                <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs text-stone-700 flex items-center justify-between">
+                  <span>NAVA Wallet Balance</span>
+                  <span className="font-mono font-semibold text-stone-900">{walletBalanceFormatted}</span>
                 </div>
               ) : (
                 <Link
                   href="/login?redirect=/checkout"
-                  className="block mb-6 p-3.5 bg-gradient-to-r from-amber-50/90 to-brand-cream/80 hover:from-amber-100 hover:to-brand-cream rounded-xl border border-amber-200/90 transition-all text-xs group shadow-xs"
+                  className="block mb-6 p-3.5 bg-amber-50/90 hover:bg-amber-100/80 rounded-xl border border-amber-200 transition-colors text-xs text-brand-maroon font-semibold"
                 >
-                  <div className="flex items-center justify-between text-brand-maroon font-semibold">
-                    <div className="flex items-center gap-2">
-                      <SparklesIcon className="w-4 h-4 text-amber-600 flex-shrink-0" />
-                      <span>Have an account? Sign in to unlock ₹150 Welcome Wallet Cash &rarr;</span>
-                    </div>
-                    <ChevronRightIcon className="w-3.5 h-3.5 text-brand-maroon group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
-                  </div>
+                  Have an account? Sign in to use wallet balance &rarr;
                 </Link>
               )}
             </div>
 
-            {/* Financial Calculations */}
+            {/* Totals Breakdown */}
             <div className="space-y-2 text-xs border-t border-stone-100 pt-4">
-              <div className="flex justify-between text-stone-600">
-                <span>Items Subtotal</span>
+              <div className="flex justify-between text-stone-700">
+                <span>Subtotal</span>
                 <span className="font-semibold text-stone-900">{formatPrice(subtotalPaise)}</span>
               </div>
 
               {appliedCoupon && (
                 <div className="flex justify-between text-emerald-700 font-medium">
-                  <span>Coupon Discount ({appliedCoupon.couponCode})</span>
-                  <span>- ₹{appliedCoupon.discountRupees}</span>
+                  <span>Coupon ({appliedCoupon.couponCode})</span>
+                  <span>-{formatPrice(appliedCoupon.discountPaise)}</span>
                 </div>
               )}
 
-              <div className="flex justify-between text-stone-600">
-                <span>Pan-India Delivery</span>
+              <div className="flex justify-between text-stone-700">
+                <span>Delivery</span>
                 <span className="font-medium text-stone-900">
                   {shippingPaise === 0 ? (
                     <span className="text-emerald-700 font-semibold">
-                      {isTrialOrder ? 'FREE (₹1 Trial SKU)' : 'FREE (Over ₹1,999)'}
+                      {isTrialOrder ? 'FREE (₹1 Trial SKU)' : 'FREE'}
                     </span>
                   ) : (
                     formatPrice(shippingPaise)
@@ -1132,17 +1458,19 @@ export default function CheckoutPage() {
                 </span>
               </div>
 
-              {applyWallet && walletDeductionPaise > 0 && (
-                <div className="flex justify-between text-brand-maroon font-semibold">
-                  <span>NAVA Atelier Wallet Applied</span>
-                  <span>- {formatPrice(walletDeductionPaise)}</span>
+              {codFeePaise > 0 && (
+                <div className="flex justify-between text-stone-700">
+                  <span>COD Handling</span>
+                  <span className="font-medium text-stone-900">{formatPrice(codFeePaise)}</span>
                 </div>
               )}
 
-              <div className="flex justify-between text-stone-600">
-                <span>Taxes &amp; Packaging</span>
-                <span className="text-stone-500">Included in MRP</span>
-              </div>
+              {applyWallet && walletDeductionPaise > 0 && (
+                <div className="flex justify-between text-brand-maroon font-semibold">
+                  <span>Wallet Applied</span>
+                  <span>-{formatPrice(walletDeductionPaise)}</span>
+                </div>
+              )}
 
               <div className="border-t border-stone-100 pt-3 flex justify-between items-baseline">
                 <span className="text-sm font-semibold text-stone-900">Total Payable</span>
@@ -1152,72 +1480,30 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            {/* Unified Primary Action Button */}
-            {(() => {
-              let buttonLabel = '';
-              const appLabel =
-                selectedUpiApp === 'gpay'
-                  ? 'Google Pay'
-                  : selectedUpiApp === 'phonepe'
-                  ? 'PhonePe'
-                  : selectedUpiApp === 'paytm'
-                  ? 'Paytm'
-                  : selectedUpiApp === 'bhim'
-                  ? 'BHIM'
-                  : 'Dynamic QR';
-
-              if (isFullyPaidByWallet) {
-                buttonLabel = 'Complete Order with NAVA Wallet (₹0 Payable) →';
-              } else if (formData.paymentMethod === 'UPI_MERCHANT_QR') {
-                buttonLabel = `Pay ${formatPrice(totalPayablePaise)} via ${appLabel} (0% Fee) →`;
-              } else if (formData.paymentMethod === 'NET_BANKING_DIRECT') {
-                buttonLabel = `Pay ${formatPrice(totalPayablePaise)} via Cards / NetBanking →`;
-              } else {
-                buttonLabel = `Place COD Order • ${formatPrice(totalPayablePaise)} →`;
+            {/* ONE Primary Submit Button */}
+            <button
+              type="submit"
+              data-testid={isFullyPaidByWallet ? 'pay-with-wallet-btn' : 'checkout-submit-btn'}
+              disabled={
+                isSubmitting ||
+                (formData.paymentMethod === 'UPI_MERCHANT_QR' && !paymentSettings.isMerchantConfirmed && !isFullyPaidByWallet) ||
+                (formData.paymentMethod === 'COD' && (!paymentSettings.codEnabled || codDisabledByCap))
               }
+              className="w-full min-h-[48px] py-3.5 px-4 rounded-xl text-sm font-semibold bg-brand-maroon hover:bg-brand-deepMaroon text-white transition-all shadow-sm flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <span>{primaryButtonLabel}</span>
+            </button>
 
-              return (
-                <button
-                  type="submit"
-                  data-testid={isFullyPaidByWallet ? "pay-with-wallet-btn" : "checkout-submit-btn"}
-                  disabled={
-                    isSubmitting ||
-                    (formData.paymentMethod === 'UPI_MERCHANT_QR' && !paymentSettings.isMerchantConfirmed) ||
-                    (formData.paymentMethod === 'COD' && !paymentSettings.codEnabled)
-                  }
-                  className={`w-full py-3.5 px-4 rounded-lg text-sm font-semibold transition-all shadow-sm flex items-center justify-center gap-2 disabled:opacity-60 ${
-                    isFullyPaidByWallet || formData.paymentMethod === 'UPI_MERCHANT_QR'
-                      ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
-                      : 'bg-brand-maroon hover:bg-brand-deepMaroon text-white'
-                  }`}
-                >
-                  <span className="sr-only">Confirm &amp; Place Order</span>
-                  {isSubmitting ? (
-                    <span>Placing Your Order...</span>
-                  ) : (
-                    <span>{buttonLabel}</span>
-                  )}
-                </button>
-              );
-            })()}
-
-            {/* Trust Reassurance Strip Directly Beneath Pay Buttons */}
-            <div data-testid="checkout-trust-strip" className="p-3 bg-stone-50 rounded-lg border border-stone-200 space-y-1.5 text-[11px] text-stone-700">
-              <div className="flex items-center gap-2 font-medium text-stone-800">
-                <ShieldCheckIcon className="w-3.5 h-3.5 text-brand-maroon flex-shrink-0" />
-                <span>Zero Payment Gateway Surcharge (Direct NPCI / BharatPe)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <TruckIcon className="w-3.5 h-3.5 text-brand-maroon flex-shrink-0" />
-                <span>100% Insured Delivery with Keepsake Box</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <ShieldCheckIcon className="w-3.5 h-3.5 text-emerald-700 flex-shrink-0" />
-                <span>7-Day Free Size Exchange Assurance</span>
-              </div>
+            {/* Verified Trust Strip */}
+            <div
+              data-testid="checkout-trust-strip"
+              className="p-3 bg-stone-50 rounded-lg border border-stone-200 text-xs text-stone-700 flex items-center justify-center gap-2 text-center"
+            >
+              <ShieldCheckIcon className="w-4 h-4 text-brand-maroon flex-shrink-0" />
+              <span>7-day size exchange · Secure payment · Made in Bengaluru</span>
             </div>
 
-            <p className="text-[11px] text-stone-500 text-center">
+            <p className="text-xs text-stone-600 text-center">
               By confirming your order, you agree to our{' '}
               <Link href="/policies/terms" target="_blank" className="underline hover:text-brand-maroon">
                 Terms
@@ -1228,26 +1514,35 @@ export default function CheckoutPage() {
               </Link>
               , and{' '}
               <Link href="/policies/returns" target="_blank" className="underline hover:text-brand-maroon">
-                Return Policy
+                Returns
               </Link>
               .
             </p>
-
-            <div className="bg-brand-cream/60 rounded-lg p-3 space-y-2 text-[11px] text-stone-600 border border-brand-sand/60">
-              <div className="flex items-center gap-2">
-                <ShieldCheckIcon className="w-4 h-4 text-brand-maroon flex-shrink-0" />
-                <span>Direct UPI / Cash on Delivery. Server-authoritative integer paise.</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <TruckIcon className="w-4 h-4 text-brand-maroon flex-shrink-0" />
-                <span>Protective keepsake box packaging for safe delivery.</span>
-              </div>
-            </div>
           </div>
         </div>
       </form>
 
-      {upiModalData && <LiveUpiModal {...upiModalData} />}
+      {/* Sticky Mobile Bottom Checkout Bar */}
+      <div
+        data-testid="checkout-mobile-sticky-bar"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-stone-200 px-4 py-3 shadow-lg flex items-center justify-between gap-3"
+      >
+        <div>
+          <span className="text-xs text-stone-600 block">Total</span>
+          <span className="font-serif text-lg font-bold text-brand-maroon">
+            {formatPrice(totalPayablePaise)}
+          </span>
+        </div>
+        <button
+          type="submit"
+          form="checkout-form"
+          data-testid="checkout-mobile-submit-btn"
+          disabled={isSubmitting}
+          className="flex-1 min-h-[44px] py-2.5 px-4 bg-brand-maroon text-white rounded-xl text-xs font-semibold hover:bg-brand-deepMaroon disabled:opacity-60"
+        >
+          {primaryButtonLabel}
+        </button>
+      </div>
     </div>
   );
 }

@@ -30,7 +30,7 @@ test.describe('NAVA CREATIONS — Storefront UI/UX Refinements Suite', () => {
     await page.waitForURL('http://localhost:3000/collections/kundan-artistry');
 
     // Ensure page rendered cleanly without 404
-    await expect(page.locator('h1')).toContainText('Kundan Artistry');
+    await expect(page.getByRole('heading', { name: 'Kundan Artistry' })).toBeVisible();
     await expect(page.locator('text=404')).toHaveCount(0);
   });
 

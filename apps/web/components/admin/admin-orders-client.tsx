@@ -12,7 +12,12 @@ import {
 } from '@/lib/export-reports';
 
 export default function AdminOrdersPage() {
+  const [hydrated, setHydrated] = useState(false);
   const [orders, setOrders] = useState<OrderDto[]>([]);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -258,6 +263,14 @@ export default function AdminOrdersPage() {
       minimumFractionDigits: 0,
     }).format(paise / 100);
   };
+
+  if (!hydrated) {
+    return (
+      <div className="py-12 text-center text-xs text-stone-500">
+        Loading orders &amp; payment reconciliation...
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

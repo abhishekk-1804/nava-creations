@@ -18,7 +18,8 @@ _Last updated: Phase 1–2 Security & Payment State Machine Overhaul (`feat/nava
 
 ## 3. Intentionally Out-of-Scope Work (Halted at Phase 2 Boundary)
 
-- **Storefront & Admin UI visual redesign:** Per Phase 2 stop directive, broader storefront redesign (typography, hero layout, product page refresh, checkout layout redesign, Figma component restyling) has NOT been started.
+- **Cards / Net Banking hidden on `/checkout`:** Audit confirmed `NET_BANKING_DIRECT` had no backing payment gateway (Razorpay / Cashfree / PayU) and previously opened a static UPI/IMPS modal. Per security and honesty rules, Cards / Net Banking is hidden from customers until a live payment gateway merchant account and webhook signature integration are configured.
+- **Storefront & Admin UI visual redesign scope:** Broader storefront/cart/order visual updates are executed phase-by-phase across Phases 3–6 on branch `feat/nava-v2`.
 - **Production provider webhook integrations:** Live Meta WhatsApp delivery-receipt webhook (`/api/webhooks/notification-receipt`), Resend/Fast2SMS delivery callbacks, and BharatPe live production signing credentials remain placeholder-guarded until live merchant onboarding keys are provisioned.
 - **Supabase production email templates & RLS migration review:** Local/test environment uses PostgreSQL `otp_verifications` + `scrypt`; live Supabase SMTP templates and redirect allowlist configuration must be synchronized in the Supabase dashboard before production launch.
 

@@ -25,9 +25,10 @@ test.describe('NAVA Creations — Amazon-Style Ratings, Wrist-Fit Sentiment & Ve
 
   test('2. Product Detail top rating summary link smooth-scrolls to #reviews', async ({ page }) => {
     await page.goto('/products/regal-kundan-bridal-chuda-kada-set');
+    await page.waitForLoadState('networkidle');
 
     // Verify top rating summary link near title
-    const ratingSummaryLink = page.locator('[data-testid="product-rating-summary-link"]');
+    const ratingSummaryLink = page.locator('main [data-testid="product-rating-summary-link"]');
     await expect(ratingSummaryLink).toBeVisible({ timeout: 10000 });
 
     const linkText = await ratingSummaryLink.textContent();
@@ -39,7 +40,7 @@ test.describe('NAVA Creations — Amazon-Style Ratings, Wrist-Fit Sentiment & Ve
     await ratingSummaryLink.click();
 
     // Verify #reviews section is visible in DOM
-    const reviewsSection = page.locator('[data-testid="product-reviews-section"]');
+    const reviewsSection = page.locator('main [data-testid="product-reviews-section"]');
     await expect(reviewsSection).toBeVisible();
   });
 

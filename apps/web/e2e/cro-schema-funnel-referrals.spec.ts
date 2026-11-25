@@ -118,14 +118,14 @@ test.describe('CRO, JSON-LD SCHEMA, CONVERSION FUNNEL & REFERRALS CERTIFICATION'
 
     // Fill valid phone to trigger inline validation indicator
     await phoneInput.fill('9876543210');
-    await expect(page.locator('text=10 digits verified')).toBeVisible();
+    await expect(page.locator('text=Looks valid')).toBeVisible();
 
     // Check Trust Reassurance Strip
     const trustStrip = page.locator('[data-testid="checkout-trust-strip"]');
     await expect(trustStrip).toBeVisible();
-    await expect(trustStrip).toContainText('Zero Payment Gateway Surcharge');
-    await expect(trustStrip).toContainText('100% Insured Delivery with Keepsake Box');
-    await expect(trustStrip).toContainText('7-Day Free Size Exchange Assurance');
+    await expect(trustStrip).toContainText('7-day size exchange');
+    await expect(trustStrip).toContainText('Secure payment');
+    await expect(trustStrip).toContainText('Made in Bengaluru');
   });
 
   test('6. Order Confirmation & Tracking render "Share the Glow — Gift ₹200, Get ₹200" & WhatsApp Share', async ({ page, request }) => {
