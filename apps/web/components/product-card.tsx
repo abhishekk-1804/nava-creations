@@ -34,15 +34,20 @@ export function ProductCard({ product }: ProductCardProps) {
     }).format(paise / 100);
   };
 
+  const isGenuineMrp = Boolean((product as any).isGenuineMrp);
   const discountPercent =
-    product.compareAtPricePaise && product.compareAtPricePaise > product.pricePaise
+    isGenuineMrp &&
+    product.compareAtPricePaise &&
+    product.compareAtPricePaise > product.pricePaise
       ? Math.round(
           ((product.compareAtPricePaise - product.pricePaise) / product.compareAtPricePaise) * 100
         )
       : 0;
 
   const savingsPaise =
-    product.compareAtPricePaise && product.compareAtPricePaise > product.pricePaise
+    isGenuineMrp &&
+    product.compareAtPricePaise &&
+    product.compareAtPricePaise > product.pricePaise
       ? product.compareAtPricePaise - product.pricePaise
       : 0;
 
@@ -200,7 +205,9 @@ export function ProductCard({ product }: ProductCardProps) {
             <div className="text-base font-bold text-stone-900">
               {formatPrice(product.pricePaise)}
             </div>
-            {product.compareAtPricePaise && product.compareAtPricePaise > product.pricePaise && (
+            {isGenuineMrp &&
+              product.compareAtPricePaise &&
+              product.compareAtPricePaise > product.pricePaise && (
               <div className="text-xs text-stone-600 line-through">
                 {formatPrice(product.compareAtPricePaise)}
               </div>

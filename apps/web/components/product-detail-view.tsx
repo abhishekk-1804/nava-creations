@@ -102,8 +102,9 @@ export function ProductDetailView({
   const availableStock = selectedVariant?.availableStock ?? (product.isAvailable ? 10 : 0);
   const isOutOfStock = availableStock <= 0;
 
+  const isGenuineMrp = Boolean(product.isGenuineMrp);
   const discountPercent =
-    currentMrpPaise && currentMrpPaise > currentPricePaise
+    isGenuineMrp && currentMrpPaise && currentMrpPaise > currentPricePaise
       ? Math.round(((currentMrpPaise - currentPricePaise) / currentMrpPaise) * 100)
       : 0;
 
@@ -341,8 +342,8 @@ export function ProductDetailView({
                 {product.name}
               </h1>
 
-              {/* Verified Rating Summary Link (rendered when real verified reviews exist) */}
-              {reviewSummary.totalReviews > 0 ? (
+              {/* Verified Rating Summary Link (rendered only when verified review threshold is met) */}
+              {reviewSummary.meetsBadgeThreshold ? (
                 <a
                   href="#reviews"
                   onClick={(e) => {
@@ -353,14 +354,14 @@ export function ProductDetailView({
                   className="inline-flex items-center gap-2 mt-2 group cursor-pointer text-xs"
                 >
                   <div className="flex items-center text-amber-500 text-sm">
-                    {'★'.repeat(Math.round(reviewSummary.averageRating))}
+                    {'★'.repeat(Math.round(reviewSummary.bayesianRating ?? reviewSummary.averageRating))}
                   </div>
                   <span className="font-semibold text-stone-900 group-hover:text-brand-maroon transition-colors">
-                    {reviewSummary.averageRating.toFixed(1)} ★
+                    {(reviewSummary.bayesianRating ?? reviewSummary.averageRating).toFixed(1)} ★
                   </span>
                   <span className="text-stone-300">&bull;</span>
                   <span className="text-stone-600 underline underline-offset-2 group-hover:text-brand-maroon transition-colors">
-                    {reviewSummary.totalReviews} review{reviewSummary.totalReviews === 1 ? '' : 's'}
+                    {reviewSummary.verifiedReviewCount ?? reviewSummary.totalReviews} verified review{(reviewSummary.verifiedReviewCount ?? reviewSummary.totalReviews) === 1 ? '' : 's'}
                   </span>
                   {reviewSummary.fitBreakdown.trueToSizePercent > 0 && (
                     <span className="hidden sm:inline-flex items-center text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/60 font-medium">
@@ -395,7 +396,7 @@ export function ProductDetailView({
                   <span className="text-2xl sm:text-3xl font-semibold text-stone-900">
                     {formatPrice(currentPricePaise)}
                   </span>
-                  {currentMrpPaise && currentMrpPaise > currentPricePaise && (
+                  {isGenuineMrp && currentMrpPaise && currentMrpPaise > currentPricePaise && (
                     <span className="text-sm text-stone-600 line-through">
                       MRP {formatPrice(currentMrpPaise)}
                     </span>

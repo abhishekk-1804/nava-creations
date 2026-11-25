@@ -6,41 +6,64 @@ import { useParams } from 'next/navigation';
 import { SAMPLE_PRODUCTS } from '@/lib/sample-data';
 import { AlertCircleIcon, CheckIcon } from '@/components/admin-icons';
 
-export default function AdminEditProductPage() {
+export interface AdminEditProductInitial {
+  id: string;
+  name: string;
+  description: string;
+  pricePaise: number;
+  compareAtPricePaise: number | null;
+  status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+  isFeatured: boolean;
+  isGenuineMrp: boolean;
+}
+
+export default function AdminEditProductPage({
+  initialProduct,
+}: {
+  initialProduct?: AdminEditProductInitial | null;
+}) {
   const params = useParams();
-  const id = params?.id as string;
+  const id = (params?.id as string) || initialProduct?.id || '';
 
-  const product = SAMPLE_PRODUCTS.find((p) => p.id === id) || SAMPLE_PRODUCTS[0];
+  const fallbackSample = SAMPLE_PRODUCTS.find((p) => p.id === id) || SAMPLE_PRODUCTS[0];
+  const product = initialProduct || {
+    id: fallbackSample?.id || id,
+    name: fallbackSample?.name || '',
+    description: fallbackSample?.description || '',
+    pricePaise: fallbackSample?.pricePaise || 149900,
+    compareAtPricePaise: fallbackSample?.compareAtPricePaise ?? null,
+    status: (fallbackSample?.status || 'PUBLISHED') as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED',
+    isFeatured: Boolean(fallbackSample?.isFeatured),
+    isGenuineMrp: Boolean((fallbackSample as any)?.isGenuineMrp),
+  };
 
-  const [name, setName] = useState(product?.name || '');
-  const [description, setDescription] = useState(product?.description || '');
-  const [priceRupees, setPriceRupees] = useState(
-    product ? (product.pricePaise / 100).toString() : '1499'
-  );
+  const [name, setName] = useState(product.name);
+  const [description, setDescription] = useState(product.description);
+  const [priceRupees, setPriceRupees] = useState((product.pricePaise / 100).toString());
   const [mrpRupees, setMrpRupees] = useState(
-    product?.compareAtPricePaise ? (product.compareAtPricePaise / 100).toString() : '1999'
+    product.compareAtPricePaise ? (product.compareAtPricePaise / 100).toString() : ''
   );
-  const [status, setStatus] = useState<'DRAFT' | 'PUBLISHED' | 'ARCHIVED'>(
-    product?.status || 'PUBLISHED'
-  );
-  const [isFeatured, setIsFeatured] = useState(product?.isFeatured || false);
+  const [status, setStatus] = useState<'DRAFT' | 'PUBLISHED' | 'ARCHIVED'>(product.status);
+  const [isFeatured, setIsFeatured] = useState(product.isFeatured);
+  const [isGenuineMrp, setIsGenuineMrp] = useState(Boolean(product.isGenuineMrp));
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
   useEffect(() => {
-    if (product) {
-      setName(product.name);
-      setDescription(product.description || '');
-      setPriceRupees((product.pricePaise / 100).toString());
+    if (initialProduct) {
+      setName(initialProduct.name);
+      setDescription(initialProduct.description || '');
+      setPriceRupees((initialProduct.pricePaise / 100).toString());
       setMrpRupees(
-        product.compareAtPricePaise ? (product.compareAtPricePaise / 100).toString() : ''
+        initialProduct.compareAtPricePaise ? (initialProduct.compareAtPricePaise / 100).toString() : ''
       );
-      setStatus(product.status);
-      setIsFeatured(product.isFeatured);
+      setStatus(initialProduct.status);
+      setIsFeatured(initialProduct.isFeatured);
+      setIsGenuineMrp(Boolean(initialProduct.isGenuineMrp));
     }
-  }, [product]);
+  }, [initialProduct]);
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,6 +92,7 @@ export default function AdminEditProductPage() {
           compareAtPricePaise: mrpPaise,
           status,
           isFeatured,
+          isGenuineMrp,
         }),
       });
 
@@ -195,17 +219,32 @@ export default function AdminEditProductPage() {
               </select>
             </div>
 
-            <div className="flex items-center pt-6 gap-2">
-              <input
-                type="checkbox"
-                id="isFeatured"
-                checked={isFeatured}
-                onChange={(e) => setIsFeatured(e.target.checked)}
-                className="rounded text-brand-maroon focus:ring-brand-maroon"
-              />
-              <label htmlFor="isFeatured" className="text-xs text-stone-800 font-medium cursor-pointer">
-                Feature on Homepage Showcase
-              </label>
+            <div className="flex flex-col justify-center gap-2 pt-4">
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="isFeatured"
+                  checked={isFeatured}
+                  onChange={(e) => setIsFeatured(e.target.checked)}
+                  className="rounded text-brand-maroon focus:ring-brand-maroon"
+                />
+                <label htmlFor="isFeatured" className="text-xs text-stone-800 font-medium cursor-pointer">
+                  Feature on Homepage Showcase
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="isGenuineMrp"
+                  data-testid="admin-is-genuine-mrp"
+                  checked={isGenuineMrp}
+                  onChange={(e) => setIsGenuineMrp(e.target.checked)}
+                  className="rounded text-brand-maroon focus:ring-brand-maroon"
+                />
+                <label htmlFor="isGenuineMrp" className="text-xs text-stone-800 font-medium cursor-pointer">
+                  MRP is genuine (show strike-through MRP &amp; discount)
+                </label>
+              </div>
             </div>
           </div>
 

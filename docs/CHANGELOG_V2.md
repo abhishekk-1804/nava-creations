@@ -109,3 +109,13 @@
 
 ## Sections 11 & 12 — Handover Documentation & Final Certification
 - **`docs/MANUAL_TEST_PLAN.md`, `docs/LAUNCH_CHECKLIST.md`, & `docs/FINAL_REPORT_2.md`:** Added Section 11 handover documentation covering manual test procedures, live `₹1–₹10` UPI production smoke checks, `wallet_ledger` migration & RLS verification, exact Sections 0–10 commit summary, 3x Mobile Lighthouse medians, 10/10 mutation check results, deliberate test update inventory, external dependencies, and Top 10 owner pre-launch checks.
+
+---
+
+# NAVA Creations V3 Additions (B2C Polish, B2B Gifting & Mobile-First)
+
+## V3 Section 1 — Honest Catalog Ranking, Synonym Search & Admin Genuine MRP
+- **Schema & Migration (`2026112601_v3_product_genuine_mrp`):** Backed up `nava_gateb_test` outside the repo, verified idempotency across a restored scratch database (`nava_v3_sec1_scratch`), and added `products.is_genuine_mrp BOOLEAN NOT NULL DEFAULT false` alongside `ProductDto` ranking metadata and `StoreSettings.minReviewsForBadge` (default `3`, configurable `1–20` in `/admin/settings`).
+- **Honest Ranking & Bayesian Thresholds (`apps/web/lib/catalog-ranking.ts`, `catalog-service.ts`, `review-service.ts`, `product-card.tsx`, `product-detail-view.tsx`, `products/[slug]/page.tsx`):** Replaced raw review averages with Bayesian scores (`m = 5`, `C = 4.2`) computed solely from approved verified-purchase reviews (`0` badge until `>= minReviewsForBadge`); gated strike-through MRP, `"Save X%"`, `"% Off"`, and `"Best Deals"` discount scoring on `isGenuineMrp === true`; sorted all storefront queries server-side (`Recommended` default, `Best Deals`, `Top Rated`, `Price: Low to High`, `Price: High to Low`, `Newest Arrivals`) with stable tie-breakers before pagination.
+- **Synonym Search, Rich Empty State & Admin MRP Toggle (`shop-filters-client.tsx`, `app/shop/page.tsx`, `/admin/products/new`, `/admin/products/[id]`):** Added Indian bangle synonym expansion (`tamboolam`, `chooda`, `kangan`, `resham`, `haldi`), name-over-description relevance ranking, helpful `/shop` empty state with category pills + WhatsApp + custom quote links, real DB preloading on `/admin/products/[id]`, and `"MRP is genuine"` checkbox on create/edit product pages.
+- **Certification (`e2e/v3-catalog-sort-search.spec.ts`, updated `e2e/product-ratings-and-reviews.spec.ts` Test #1):** Added Section 1 unit/E2E tests and deliberately updated `product-ratings-and-reviews.spec.ts` Test #1 to verify the 3-verified-review badge threshold cleanly (resetting synthetic test reviews on `prod-kundan-chuda-01`).

@@ -53,7 +53,9 @@ const COLOUR_OPTIONS = [
   { label: 'Emerald & Mint', value: 'Emerald' },
 ];
 const SORT_OPTIONS = [
-  { label: 'Featured First', value: 'featured' },
+  { label: 'Recommended', value: 'recommended' },
+  { label: 'Best Deals', value: 'best-deals' },
+  { label: 'Top Rated', value: 'top-rated' },
   { label: 'Price: Low to High', value: 'price-asc' },
   { label: 'Price: High to Low', value: 'price-desc' },
   { label: 'Newest Arrivals', value: 'newest' },
@@ -77,7 +79,7 @@ export function ShopFiltersClient({
       shownCount,
       category: activeFilters.category || null,
       size: activeFilters.size || null,
-      sort: activeFilters.sort || 'featured',
+      sort: activeFilters.sort || 'recommended',
     });
   }, [totalCount, shownCount, activeFilters.category, activeFilters.size, activeFilters.sort]);
 
@@ -187,8 +189,8 @@ export function ShopFiltersClient({
             <select
               id="shop-sort-select"
               data-testid="shop-sort-select"
-              value={activeFilters.sort || 'featured'}
-              onChange={(e) => applyUpdate({ sort: e.target.value === 'featured' ? undefined : e.target.value })}
+              value={activeFilters.sort || 'recommended'}
+              onChange={(e) => applyUpdate({ sort: e.target.value === 'recommended' ? undefined : e.target.value })}
               className="text-xs border border-stone-300 rounded-lg px-2.5 py-2 bg-white text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[40px]"
             >
               {SORT_OPTIONS.map((opt) => (

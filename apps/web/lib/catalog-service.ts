@@ -12,6 +12,16 @@ import {
 } from '@nava/domain';
 import { ValidationError, NotFoundError, ConflictError } from '@nava/shared';
 import {
+  CatalogSortOption,
+  computeBayesianRating,
+  computeGenuineDiscountPercent,
+  computeSearchMatchScore,
+  expandSearchTerms,
+  normalizeCatalogSort,
+  sortCatalogProducts,
+} from './catalog-ranking';
+import { SettingsService } from './settings-service';
+import {
   SAMPLE_PRODUCTS,
   SAMPLE_CATEGORIES,
   SAMPLE_COLLECTIONS,
@@ -50,6 +60,7 @@ export interface CreateProductInput {
   compareAtPricePaise?: number | null;
   categoryId: string;
   isFeatured?: boolean;
+  isGenuineMrp?: boolean;
   status?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
   initialStock?: number;
   variants?: {
@@ -70,6 +81,7 @@ export interface UpdateProductInput {
   pricePaise?: number;
   compareAtPricePaise?: number | null;
   isFeatured?: boolean;
+  isGenuineMrp?: boolean;
   status?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 }
 
@@ -151,7 +163,7 @@ export interface StorefrontProductQueryOptions extends ProductQueryOptions {
   occasion?: string;
   material?: string;
   colour?: string;
-  sort?: 'featured' | 'price-asc' | 'price-desc' | 'newest';
+  sort?: CatalogSortOption;
 }
 
 export class CatalogService {
@@ -229,23 +241,19 @@ export class CatalogService {
       }
 
       if (options.search && options.search.trim() !== '') {
-        const term = options.search.trim().toLowerCase();
-        filtered = filtered.filter(
-          (p) =>
-            p.name.toLowerCase().includes(term) ||
-            p.description?.toLowerCase().includes(term) ||
-            p.sku?.toLowerCase().includes(term)
-        );
+        filtered = filtered.filter((p) => computeSearchMatchScore(p, options.search!) > 0);
       }
 
-      if (options.sort === 'price-asc') {
-        filtered.sort((a, b) => a.pricePaise - b.pricePaise);
-      } else if (options.sort === 'price-desc') {
-        filtered.sort((a, b) => b.pricePaise - a.pricePaise);
-      }
+      const sortMode = normalizeCatalogSort(options.sort);
+      const settings = await SettingsService.getSettings();
+      const sorted = sortCatalogProducts(filtered, {
+        sort: sortMode,
+        search: options.search,
+        minReviewsForBadge: settings.minReviewsForBadge,
+      });
 
-      const total = filtered.length;
-      const paginated = filtered.slice(offset, offset + limit);
+      const total = sorted.length;
+      const paginated = sorted.slice(offset, offset + limit);
       return buildPaginatedResult(paginated, total, page, limit);
     }
 
@@ -333,34 +341,29 @@ export class CatalogService {
     }
 
     if (options.search && options.search.trim() !== '') {
-      const term = options.search.trim();
-      andConditions.push({
-        OR: [
+      const { expandedTerms } = expandSearchTerms(options.search);
+      const searchOrs: any[] = [];
+      for (const term of expandedTerms) {
+        searchOrs.push(
           { name: { contains: term, mode: 'insensitive' } },
           { description: { contains: term, mode: 'insensitive' } },
           { sku: { contains: term, mode: 'insensitive' } },
-        ],
-      });
+          { category: { name: { contains: term, mode: 'insensitive' } } },
+          { collections: { some: { collection: { name: { contains: term, mode: 'insensitive' } } } } },
+          { variants: { some: { isActive: true, colour: { contains: term, mode: 'insensitive' } } } }
+        );
+      }
+      if (searchOrs.length > 0) {
+        andConditions.push({ OR: searchOrs });
+      }
     }
-
-    const orderBy: any[] =
-      options.sort === 'price-asc'
-        ? [{ pricePaise: 'asc' }, { createdAt: 'desc' }]
-        : options.sort === 'price-desc'
-        ? [{ pricePaise: 'desc' }, { createdAt: 'desc' }]
-        : options.sort === 'newest'
-        ? [{ createdAt: 'desc' }]
-        : [{ isFeatured: 'desc' }, { createdAt: 'desc' }];
 
     const where: any = andConditions.length === 1 ? andConditions[0] : { AND: andConditions };
 
-    const [total, products, reviewLogs] = await Promise.all([
-      prisma.product.count({ where }),
+    const [products, reviewLogs, settings] = await Promise.all([
       prisma.product.findMany({
         where,
-        skip: offset,
-        take: limit,
-        orderBy,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         include: {
           category: {
             select: { id: true, name: true, slug: true },
@@ -390,12 +393,20 @@ export class CatalogService {
         },
         select: { entityId: true, newValues: true },
       }),
+      SettingsService.getSettings(),
     ]);
 
     const reviewAggMap = new Map<string, { sum: number; count: number }>();
     for (const log of reviewLogs) {
       const nv = (log.newValues as Record<string, any>) || {};
-      if (!nv.rating || nv.moderationStatus === 'REJECTED' || nv.moderationStatus === 'HIDDEN') continue;
+      if (
+        !nv.rating ||
+        nv.moderationStatus === 'REJECTED' ||
+        nv.moderationStatus === 'HIDDEN' ||
+        !nv.verifiedPurchase
+      ) {
+        continue;
+      }
       const key = nv.productId || log.entityId;
       const curr = reviewAggMap.get(key) || { sum: 0, count: 0 };
       curr.sum += Number(nv.rating) || 0;
@@ -424,6 +435,21 @@ export class CatalogService {
         0
       );
 
+      const agg = reviewAggMap.get(prod.id);
+      const verifiedCount = agg?.count || 0;
+      const rawAverage = verifiedCount > 0 && agg ? agg.sum / verifiedCount : 0;
+      const { bayesianScore, showBadge } = computeBayesianRating(
+        rawAverage,
+        verifiedCount,
+        settings.minReviewsForBadge
+      );
+      const isGenuineMrp = Boolean(prod.isGenuineMrp);
+      const genuineDiscountPercent = computeGenuineDiscountPercent(
+        prod.pricePaise,
+        prod.compareAtPricePaise,
+        isGenuineMrp
+      );
+
       return {
         id: prod.id,
         name: prod.name,
@@ -432,6 +458,7 @@ export class CatalogService {
         sku: prod.sku,
         pricePaise: prod.pricePaise,
         compareAtPricePaise: prod.compareAtPricePaise,
+        isGenuineMrp,
         status: prod.status,
         isFeatured: prod.isFeatured,
         isAvailable: prod.isAvailable && totalAvailableStock > 0,
@@ -451,17 +478,27 @@ export class CatalogService {
           name: c.collection.name,
           slug: c.collection.slug,
         })),
-        averageRating: (() => {
-          const agg = reviewAggMap.get(prod.id);
-          return agg && agg.count > 0 ? Number((agg.sum / agg.count).toFixed(1)) : 0;
-        })(),
-        ratingCount: reviewAggMap.get(prod.id)?.count || 0,
+        verifiedReviewCount: verifiedCount,
+        rawVerifiedAverageRating: rawAverage,
+        averageRating: showBadge ? Number(bayesianScore.toFixed(1)) : 0,
+        ratingCount: showBadge ? verifiedCount : 0,
+        bayesianRating: showBadge ? Number(bayesianScore.toFixed(2)) : 0,
+        genuineDiscountPercent,
         createdAt: prod.createdAt.toISOString(),
         updatedAt: prod.updatedAt.toISOString(),
-      } as ProductDto & { averageRating?: number; ratingCount?: number };
+      };
     });
 
-    return buildPaginatedResult(items, total, page, limit);
+    const sortedItems = sortCatalogProducts(items, {
+      sort: options.sort,
+      search: options.search,
+      minReviewsForBadge: settings.minReviewsForBadge,
+    });
+
+    const total = sortedItems.length;
+    const paginatedItems = sortedItems.slice(offset, offset + limit);
+
+    return buildPaginatedResult(paginatedItems, total, page, limit);
   }
 
   /**
@@ -534,6 +571,7 @@ export class CatalogService {
       sku: prod.sku,
       pricePaise: prod.pricePaise,
       compareAtPricePaise: prod.compareAtPricePaise,
+      isGenuineMrp: Boolean(prod.isGenuineMrp),
       status: prod.status,
       isFeatured: prod.isFeatured,
       isAvailable: prod.isAvailable && totalAvailableStock > 0,
@@ -1132,6 +1170,7 @@ export class CatalogService {
           compareAtPricePaise: pricing.value.compareAtPrice?.paise ?? null,
           status: input.status || 'DRAFT',
           isFeatured: input.isFeatured ?? false,
+          isGenuineMrp: Boolean(input.isGenuineMrp ?? false),
           categoryId: input.categoryId,
         },
       });
@@ -1202,6 +1241,7 @@ export class CatalogService {
     if (input.description !== undefined) data.description = input.description;
     if (input.categoryId) data.categoryId = input.categoryId;
     if (input.isFeatured !== undefined) data.isFeatured = input.isFeatured;
+    if (input.isGenuineMrp !== undefined) data.isGenuineMrp = Boolean(input.isGenuineMrp);
     if (input.status) data.status = input.status;
 
     if (input.pricePaise !== undefined) {

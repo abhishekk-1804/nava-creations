@@ -19,6 +19,7 @@ export interface StudioSettingsDto {
   standardShippingFeePaise: number;
   standardLeadTimeDays: number;
   returnWindowDays: number;
+  minReviewsForBadge: number;
   underReviewEtaText: string;
   paymentApproverRoles: string[];
   gstStatus: 'none' | 'composition' | 'regular';
@@ -56,6 +57,7 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   standardShippingFeePaise: 15000, // ₹150
   standardLeadTimeDays: 4,
   returnWindowDays: 7,
+  minReviewsForBadge: 3,
   underReviewEtaText: '2 to 4 business hours',
   paymentApproverRoles: ['SUPER_ADMIN', 'STORE_MANAGER'],
   gstStatus: 'none',
@@ -245,6 +247,13 @@ export class SettingsService {
         throw new ValidationError('Return window days must be between 0 and 30.');
       }
       draft.returnWindowDays = Math.round(updates.returnWindowDays);
+    }
+
+    if (updates.minReviewsForBadge !== undefined) {
+      if (updates.minReviewsForBadge < 1 || updates.minReviewsForBadge > 20) {
+        throw new ValidationError('Minimum verified reviews for star badge must be between 1 and 20.');
+      }
+      draft.minReviewsForBadge = Math.round(updates.minReviewsForBadge);
     }
 
     if (updates.underReviewEtaText !== undefined) {

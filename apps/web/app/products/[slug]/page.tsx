@@ -81,12 +81,12 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
       '@type': 'Brand',
       name: 'NAVA CREATIONS',
     },
-    ...(initialReviewSummary.totalReviews > 0
+    ...(initialReviewSummary.meetsBadgeThreshold
       ? {
           aggregateRating: {
             '@type': 'AggregateRating',
-            ratingValue: initialReviewSummary.averageRating,
-            reviewCount: initialReviewSummary.totalReviews,
+            ratingValue: initialReviewSummary.bayesianRating ?? initialReviewSummary.averageRating,
+            reviewCount: initialReviewSummary.verifiedReviewCount ?? initialReviewSummary.totalReviews,
             bestRating: 5,
             worstRating: 1,
           },

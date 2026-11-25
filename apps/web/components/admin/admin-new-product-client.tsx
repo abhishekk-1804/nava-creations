@@ -14,6 +14,7 @@ export default function AdminNewProductPage() {
   const [mrpRupees, setMrpRupees] = useState('');
   const [status, setStatus] = useState<'DRAFT' | 'PUBLISHED'>('DRAFT');
   const [isFeatured, setIsFeatured] = useState(false);
+  const [isGenuineMrp, setIsGenuineMrp] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
 
   const [variants, setVariants] = useState([
@@ -61,6 +62,7 @@ export default function AdminNewProductPage() {
       compareAtPricePaise: mrpPaise,
       status,
       isFeatured,
+      isGenuineMrp,
       variants: variants.map((v) => ({
         title: v.title,
         size: v.size,
@@ -269,17 +271,32 @@ export default function AdminNewProductPage() {
               </select>
             </div>
 
-            <div className="flex items-center pt-6 gap-2">
-              <input
-                type="checkbox"
-                id="isFeatured"
-                checked={isFeatured}
-                onChange={(e) => setIsFeatured(e.target.checked)}
-                className="rounded text-brand-maroon focus:ring-brand-maroon"
-              />
-              <label htmlFor="isFeatured" className="text-xs text-stone-800 font-medium cursor-pointer">
-                Feature on Homepage Showcase
-              </label>
+            <div className="flex flex-col justify-center gap-2 pt-4">
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="isFeatured"
+                  checked={isFeatured}
+                  onChange={(e) => setIsFeatured(e.target.checked)}
+                  className="rounded text-brand-maroon focus:ring-brand-maroon"
+                />
+                <label htmlFor="isFeatured" className="text-xs text-stone-800 font-medium cursor-pointer">
+                  Feature on Homepage Showcase
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="isGenuineMrp"
+                  data-testid="admin-is-genuine-mrp"
+                  checked={isGenuineMrp}
+                  onChange={(e) => setIsGenuineMrp(e.target.checked)}
+                  className="rounded text-brand-maroon focus:ring-brand-maroon"
+                />
+                <label htmlFor="isGenuineMrp" className="text-xs text-stone-800 font-medium cursor-pointer">
+                  MRP is genuine (show strike-through MRP &amp; discount)
+                </label>
+              </div>
             </div>
           </div>
         </div>

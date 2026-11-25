@@ -15,6 +15,8 @@
 import { prisma } from '@nava/db';
 import { CatalogService, isDatabaseAvailable } from './catalog-service';
 import { compareIndianPhones } from './format-utils';
+import { computeBayesianRating } from './catalog-ranking';
+import { SettingsService } from './settings-service';
 import { ValidationError } from '@nava/shared';
 
 export type ModerationStatus = 'PUBLISHED' | 'HIDDEN' | 'REJECTED';
@@ -48,6 +50,9 @@ export interface ReviewSummaryDto {
   productSlug: string;
   averageRating: number;
   totalReviews: number;
+  verifiedReviewCount?: number;
+  bayesianRating?: number;
+  meetsBadgeThreshold?: boolean;
   ratingBreakdown: {
     5: RatingBreakdownItem;
     4: RatingBreakdownItem;
@@ -130,6 +135,9 @@ export function getDeterministicBaselineReviews(productId: string, productSlug: 
     productSlug,
     averageRating: 0,
     totalReviews: 0,
+    verifiedReviewCount: 0,
+    bayesianRating: 0,
+    meetsBadgeThreshold: false,
     ratingBreakdown: {
       5: { count: 0, percentage: 0 },
       4: { count: 0, percentage: 0 },
@@ -245,11 +253,29 @@ export class ReviewService {
     const calculatedAvg = Number((totalScore / totalReviews).toFixed(1));
     const totalFitVotes = trueToSizeCount + slightlySnugCount + slightlyLooseCount;
 
+    const settings = await SettingsService.getSettings();
+    const verifiedApproved = liveReviews.filter(
+      (r) => r.verifiedPurchase && r.moderationStatus === 'PUBLISHED'
+    );
+    const verifiedReviewCount = verifiedApproved.length;
+    const rawVerifiedAvg =
+      verifiedReviewCount > 0
+        ? verifiedApproved.reduce((sum, r) => sum + r.rating, 0) / verifiedReviewCount
+        : 0;
+    const { bayesianScore, showBadge } = computeBayesianRating(
+      rawVerifiedAvg,
+      verifiedReviewCount,
+      settings.minReviewsForBadge
+    );
+
     return {
       productId,
       productSlug,
       averageRating: calculatedAvg,
       totalReviews,
+      verifiedReviewCount,
+      bayesianRating: showBadge ? Number(bayesianScore.toFixed(1)) : 0,
+      meetsBadgeThreshold: showBadge,
       ratingBreakdown: {
         5: { count: starCounts[5], percentage: Math.round((starCounts[5] / totalReviews) * 100) },
         4: { count: starCounts[4], percentage: Math.round((starCounts[4] / totalReviews) * 100) },

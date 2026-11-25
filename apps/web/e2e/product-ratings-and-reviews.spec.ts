@@ -3,18 +3,40 @@ import { test, expect } from '@playwright/test';
 test.describe('NAVA Creations — Amazon-Style Ratings, Wrist-Fit Sentiment & Verified Reviews', () => {
   test.describe.configure({ mode: 'serial' });
 
-  test('1. Shop hides fake ratings when 0 reviews exist, and renders genuine verified rating after real review submission', async ({
+  test.afterAll(async () => {
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+    try {
+      await prisma.auditLog.deleteMany({
+        where: { entity: 'PRODUCT_REVIEW', entityId: 'prod-kundan-chuda-01' },
+      });
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
+  test('1. Shop hides ratings below minimum verified threshold (3), and renders Bayesian verified rating once threshold is met', async ({
     page,
     request,
   }) => {
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+    try {
+      await prisma.auditLog.deleteMany({
+        where: { entity: 'PRODUCT_REVIEW', entityId: 'prod-kundan-chuda-01' },
+      });
+    } finally {
+      await prisma.$disconnect();
+    }
+
     await page.goto('/shop');
     await page.waitForLoadState('networkidle');
 
     // No fabricated ratings when 0 reviews exist on initial seeded catalog
     await expect(page.locator('[data-testid="product-card-rating"]')).toHaveCount(0);
 
-    // Seed one genuine verified-purchase review via /api/products/[slug]/reviews using seeded order NAV-2026-8821
-    const seedRevRes = await request.post('/api/products/regal-kundan-bridal-chuda-kada-set/reviews', {
+    // Seed 1 verified-purchase review using seeded order NAV-2026-8821 -> badge must remain hidden (< 3)
+    const firstRevRes = await request.post('/api/products/regal-kundan-bridal-chuda-kada-set/reviews', {
       data: {
         rating: 5,
         reviewerName: 'Kavya Nair',
@@ -25,7 +47,29 @@ test.describe('NAVA Creations — Amazon-Style Ratings, Wrist-Fit Sentiment & Ve
         comment: 'Fit comfortably over knuckles in size 2.4 and matches gold jewellery seamlessly.',
       },
     });
-    expect(seedRevRes.ok()).toBeTruthy();
+    expect(firstRevRes.ok()).toBeTruthy();
+
+    await page.goto('/shop?search=Regal+Kundan');
+    await expect(page.locator('main [data-testid="product-card-rating"]')).toHaveCount(0);
+
+    // Seed 2 more verified-purchase reviews (3 total = minReviewsForBadge) -> Bayesian rating now displays
+    for (const reviewer of [
+      { name: 'Meenakshi Iyer', title: 'Heirloom wedding luster', comment: 'Loved the hand-set Kundan work for my sister wedding ceremony.' },
+      { name: 'Ananya Rao', title: 'Comfortable wrist drape', comment: 'Size 2.4 slipped gently over the wrist and stayed bright all evening.' },
+    ]) {
+      const res = await request.post('/api/products/regal-kundan-bridal-chuda-kada-set/reviews', {
+        data: {
+          rating: 5,
+          reviewerName: reviewer.name,
+          orderNumber: 'NAV-2026-8821',
+          bangleSize: '2.4',
+          wristFit: 'True to Size',
+          title: reviewer.title,
+          comment: reviewer.comment,
+        },
+      });
+      expect(res.ok()).toBeTruthy();
+    }
 
     await page.goto('/shop?search=Regal+Kundan');
 

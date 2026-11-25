@@ -172,6 +172,7 @@ model Product {
   sku                 String?
   pricePaise          Int           @default(0) @map("price_paise")
   compareAtPricePaise Int?          @map("compare_at_price_paise")
+  isGenuineMrp        Boolean       @default(false) @map("is_genuine_mrp")
   status              ProductStatus @default(DRAFT)
   isFeatured          Boolean       @default(false) @map("is_featured")
   isAvailable         Boolean       @default(true) @map("is_available")

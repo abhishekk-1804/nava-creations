@@ -39,6 +39,7 @@ export default function AdminSettingsPage() {
   const [codOtpThresholdRupees, setCodOtpThresholdRupees] = useState('2500');
   const [standardLeadTimeDays, setStandardLeadTimeDays] = useState('4');
   const [returnWindowDays, setReturnWindowDays] = useState('7');
+  const [minReviewsForBadge, setMinReviewsForBadge] = useState('3');
   const [underReviewEtaText, setUnderReviewEtaText] = useState('2 to 4 business hours');
   const [gstStatus, setGstStatus] = useState<'none' | 'composition' | 'regular'>('none');
   const [paymentApproverRoles, setPaymentApproverRoles] = useState<string[]>(['SUPER_ADMIN', 'STORE_MANAGER']);
@@ -72,6 +73,7 @@ export default function AdminSettingsPage() {
         setCodOtpThresholdRupees(((s.codOtpThresholdPaise ?? 250000) / 100).toString());
         setStandardLeadTimeDays((s.standardLeadTimeDays ?? 4).toString());
         setReturnWindowDays((s.returnWindowDays ?? 7).toString());
+        setMinReviewsForBadge((s.minReviewsForBadge ?? 3).toString());
         setUnderReviewEtaText(s.underReviewEtaText || '2 to 4 business hours');
         setGstStatus(s.gstStatus || 'none');
         setPaymentApproverRoles(
@@ -122,6 +124,7 @@ export default function AdminSettingsPage() {
         codOtpThresholdPaise: Math.round((parseFloat(codOtpThresholdRupees) || 0) * 100),
         standardLeadTimeDays: parseInt(standardLeadTimeDays, 10) || 4,
         returnWindowDays: parseInt(returnWindowDays, 10) || 7,
+        minReviewsForBadge: parseInt(minReviewsForBadge, 10) || 3,
         underReviewEtaText: underReviewEtaText.trim() || '2 to 4 business hours',
         gstStatus,
         paymentApproverRoles,
@@ -602,6 +605,21 @@ export default function AdminSettingsPage() {
                   data-testid="settings-return-window-input"
                   value={returnWindowDays}
                   onChange={(e) => setReturnWindowDays(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  Min Verified Reviews for Star Rating
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="20"
+                  data-testid="settings-min-reviews-input"
+                  value={minReviewsForBadge}
+                  onChange={(e) => setMinReviewsForBadge(e.target.value)}
                   className="w-full text-xs border border-stone-300 rounded px-3 py-2"
                 />
               </div>

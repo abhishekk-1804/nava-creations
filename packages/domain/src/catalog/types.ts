@@ -45,6 +45,7 @@ export interface ProductDto {
   sku: string | null;
   pricePaise: number;
   compareAtPricePaise: number | null;
+  isGenuineMrp?: boolean;
   status: ProductStatus;
   isFeatured: boolean;
   isAvailable: boolean;
@@ -53,6 +54,11 @@ export interface ProductDto {
   images?: ProductImageDto[];
   variants?: ProductVariantDto[];
   collections?: CollectionSummaryDto[];
+  averageRating?: number;
+  ratingCount?: number;
+  verifiedReviewCount?: number;
+  bayesianRating?: number;
+  genuineDiscountPercent?: number;
   createdAt: string;
   updatedAt: string;
 }

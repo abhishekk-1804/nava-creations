@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CatalogService, DatabaseUnavailableError } from '@/lib/catalog-service';
+import { normalizeCatalogSort } from '@/lib/catalog-ranking';
 
 export async function GET(request: NextRequest) {
   try {
@@ -12,6 +13,17 @@ export async function GET(request: NextRequest) {
       ? searchParams.get('featured') === 'true'
       : undefined;
     const search = searchParams.get('search') || undefined;
+    const size = searchParams.get('size') || undefined;
+    const minPricePaise = searchParams.get('minPricePaise')
+      ? parseInt(searchParams.get('minPricePaise')!, 10)
+      : undefined;
+    const maxPricePaise = searchParams.get('maxPricePaise')
+      ? parseInt(searchParams.get('maxPricePaise')!, 10)
+      : undefined;
+    const occasion = searchParams.get('occasion') || undefined;
+    const material = searchParams.get('material') || undefined;
+    const colour = searchParams.get('colour') || undefined;
+    const sort = normalizeCatalogSort(searchParams.get('sort'));
 
     const result = await CatalogService.getPublishedProducts({
       page,
@@ -20,6 +32,13 @@ export async function GET(request: NextRequest) {
       collectionId,
       isFeatured,
       search,
+      size,
+      minPricePaise: Number.isFinite(minPricePaise) ? minPricePaise : undefined,
+      maxPricePaise: Number.isFinite(maxPricePaise) ? maxPricePaise : undefined,
+      occasion,
+      material,
+      colour,
+      sort,
     });
 
     return NextResponse.json(result, { status: 200 });

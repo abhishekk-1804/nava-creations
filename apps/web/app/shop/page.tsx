@@ -2,9 +2,11 @@ import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { CatalogService } from '@/lib/catalog-service';
+import { CatalogSortOption, normalizeCatalogSort } from '@/lib/catalog-ranking';
+import { buildWhatsAppLink } from '@/lib/config';
 import { ProductCard } from '@/components/product-card';
 import { ShopFiltersClient } from '@/components/shop-filters-client';
-import { SearchIcon, ChevronRightIcon, ArrowRightIcon } from '@/components/icons';
+import { SearchIcon, ChevronRightIcon, ArrowRightIcon, WhatsAppIcon } from '@/components/icons';
 
 export const revalidate = 3600;
 
@@ -64,7 +66,9 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
   const occasion = params.occasion || undefined;
   const material = params.material || undefined;
   const colour = params.colour || undefined;
-  const sort = (params.sort as 'featured' | 'price-asc' | 'price-desc' | 'newest' | undefined) || undefined;
+  const sort: CatalogSortOption | undefined = params.sort
+    ? normalizeCatalogSort(params.sort)
+    : undefined;
   const { minPricePaise, maxPricePaise } = parsePriceBounds(price);
 
   const [productsResult, categories, collections] = await Promise.all([
@@ -184,32 +188,70 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
 
       {/* Product Grid or Empty State */}
       {products.length === 0 ? (
-        <div className="py-16 sm:py-20 text-center bg-brand-cream/40 rounded-2xl border border-brand-sand p-8 sm:p-12 max-w-2xl mx-auto space-y-5">
+        <div
+          data-testid="shop-empty-state"
+          className="py-12 sm:py-16 text-center bg-brand-cream/40 rounded-2xl border border-brand-sand p-6 sm:p-10 max-w-2xl mx-auto space-y-6"
+        >
           <div className="w-12 h-12 rounded-full bg-brand-gold/15 border border-brand-gold/30 flex items-center justify-center text-brand-darkGold mx-auto">
             <SearchIcon className="w-5 h-5" />
           </div>
           <div>
             <span className="text-[11px] uppercase tracking-widest text-brand-darkGold font-semibold block mb-1">
-              Atelier Catalogue Update
+              Atelier Catalogue Search
             </span>
             <h3 className="font-serif text-2xl sm:text-3xl text-stone-900 font-normal">
               No pieces found
             </h3>
           </div>
           <p className="text-xs sm:text-sm text-stone-600 max-w-md mx-auto leading-relaxed">
-            We couldn&apos;t find any pieces matching your current filters. Our Bengaluru artisans craft bespoke bridal chuda, kadas, and custom sizes (2.2&ndash;2.10) to order.
+            Our Bengaluru artisans craft bespoke bridal chuda, kadas, and custom sizes (2.2&ndash;2.10) to order.{search ? ` No pieces matched “${search}”.` : ''}
           </p>
+
+          {categories.length > 0 && (
+            <div data-testid="shop-empty-suggestions" className="space-y-2.5">
+              <span className="text-[11px] uppercase tracking-wider text-stone-600 font-semibold block">
+                Popular Categories
+              </span>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {categories.slice(0, 5).map((cat) => (
+                  <Link
+                    key={cat.id}
+                    href={`/shop?category=${encodeURIComponent(cat.slug)}`}
+                    className="min-h-[40px] px-4 py-2 rounded-full bg-white hover:bg-brand-cream border border-brand-sand text-xs font-medium text-stone-800 hover:border-brand-maroon transition-colors flex items-center"
+                  >
+                    {cat.name}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <a
+              href={buildWhatsAppLink(
+                search
+                  ? `Namaskara NAVA Atelier, I searched for "${search}" on your shop and would love assistance finding or customising a piece.`
+                  : 'Namaskara NAVA Atelier, I need help finding handcrafted bangles or placing a custom order.'
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="shop-empty-whatsapp"
+              className="w-full sm:w-auto min-h-[44px] px-5 py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold uppercase tracking-wider rounded-xl transition-colors shadow-sm flex items-center justify-center gap-2"
+            >
+              <WhatsAppIcon className="w-4 h-4" />
+              <span>Ask Atelier on WhatsApp</span>
+            </a>
             <Link
               href="/contact"
-              className="w-full sm:w-auto px-6 py-3 bg-brand-maroon hover:bg-brand-deepMaroon text-white text-xs font-semibold uppercase tracking-wider rounded-xl transition-colors shadow-sm flex items-center justify-center gap-2"
+              data-testid="shop-empty-quote"
+              className="w-full sm:w-auto min-h-[44px] px-5 py-3 bg-brand-maroon hover:bg-brand-deepMaroon text-white text-xs font-semibold uppercase tracking-wider rounded-xl transition-colors shadow-sm flex items-center justify-center gap-2"
             >
               <span>Request Bespoke Order</span>
               <ArrowRightIcon className="w-3.5 h-3.5" />
             </Link>
             <Link
               href="/shop"
-              className="w-full sm:w-auto px-6 py-3 bg-white hover:bg-brand-cream border border-brand-sand text-stone-800 text-xs font-medium uppercase tracking-wider rounded-xl transition-colors"
+              className="w-full sm:w-auto min-h-[44px] px-5 py-3 bg-white hover:bg-brand-cream border border-brand-sand text-stone-800 text-xs font-medium uppercase tracking-wider rounded-xl transition-colors flex items-center justify-center"
             >
               Clear All Filters
             </Link>
