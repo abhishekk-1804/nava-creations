@@ -1,14 +1,10 @@
 /**
  * NAVA CREATIONS — Atelier Wallet & Rewards Engine
- * 
+ *
  * Manages customer wallet credits, debits, welcome rewards, order cashback, and referral incentives.
- * Persists all ledger transactions as immutable records in the existing AuditLog table:
- *   - entity: 'WALLET_LEDGER'
- *   - entityId: customerId (UUID)
- *   - action: 'CREDIT' | 'DEBIT'
- *   - newValues: JSON payload with { amountPaise, reason, description, orderNumber, idempotencyKey }
- * 
- * Zero new database tables, 100% compliant with PostgreSQL Row-Level Security (RLS).
+ * Authoritative persistence: PostgreSQL `wallet_ledger` table with unique `idempotency_key`
+ * and per-customer advisory locking (`pg_advisory_xact_lock`) inside transactions so
+ * concurrent credits are idempotent and concurrent debits can never take balance below zero.
  */
 
 import crypto from 'node:crypto';
@@ -55,17 +51,23 @@ export interface DebitWalletInput {
   amountPaise: number;
   reason: 'ORDER_REDEMPTION' | 'MANUAL_DEBIT' | string;
   orderNumber?: string;
+  idempotencyKey?: string;
 }
+
+type PrismaTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 // In-memory fallback for offline test isolation
 const globalForWallet = globalThis as unknown as {
   __nava_memory_wallet_ledger__?: Array<{
     id: string;
+    customerId: string;
     userId: string | null;
-    action: string;
-    entity: string;
-    entityId: string;
-    newValues: any;
+    amountPaise: number;
+    direction: 'CREDIT' | 'DEBIT';
+    reason: string;
+    description: string;
+    orderReference: string | null;
+    idempotencyKey: string;
     createdAt: Date;
   }>;
 };
@@ -96,7 +98,7 @@ export class WalletService {
   }
 
   /**
-   * Generates or retrieves a cryptographically random referral code (never derived from order numbers).
+   * Generates a cryptographically random referral code (never derived from order numbers).
    */
   static getReferralCode(_customerId: string): string {
     return `GLOW-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -138,9 +140,38 @@ export class WalletService {
     return this.getReferralCode(cleanId);
   }
 
+  private static async resolveUserId(tx: PrismaTx | typeof prisma, customerId: string): Promise<string | null> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId)) {
+      return null;
+    }
+    try {
+      const u = await tx.user.findUnique({ where: { id: customerId }, select: { id: true } });
+      return u ? u.id : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private static async computeBalanceInTx(tx: PrismaTx | typeof prisma, customerId: string): Promise<number> {
+    const rows = await tx.walletLedger.findMany({
+      where: { customerId },
+      select: { direction: true, amountPaise: true },
+    });
+    let credits = 0;
+    let debits = 0;
+    for (const row of rows) {
+      if (row.direction === 'DEBIT') {
+        debits += row.amountPaise;
+      } else {
+        credits += row.amountPaise;
+      }
+    }
+    return Math.max(0, credits - debits);
+  }
+
   /**
-   * Retrieves wallet summary, calculating authoritative balance (sum(credits) - sum(debits)).
-   * Idempotently grants a ₹150 (15,000 paise) Welcome Atelier Reward on the first lookup.
+   * Retrieves wallet summary, calculating authoritative balance (sum(credits) - sum(debits))
+   * from the `wallet_ledger` table. Idempotently grants ₹150 Welcome Bonus on first lookup.
    */
   static async getWalletSummary(customerId: string): Promise<WalletSummaryDto> {
     if (!customerId || typeof customerId !== 'string') {
@@ -149,72 +180,70 @@ export class WalletService {
 
     const cleanCustomerId = customerId.trim();
 
-    // 1. Fetch all raw ledger entries for this customer
-    let rawLogs: Array<{
+    let rows: Array<{
       id: string;
-      action: string;
-      newValues: any;
+      direction: string;
+      amountPaise: number;
+      reason: string;
+      description: string;
+      orderReference: string | null;
+      idempotencyKey: string;
       createdAt: Date;
     }> = [];
 
     if (isDatabaseAvailable()) {
-      rawLogs = await prisma.auditLog.findMany({
-        where: {
-          entity: 'WALLET_LEDGER',
-          entityId: cleanCustomerId,
-        },
+      rows = await prisma.walletLedger.findMany({
+        where: { customerId: cleanCustomerId },
         orderBy: { createdAt: 'asc' },
-        select: {
-          id: true,
-          action: true,
-          newValues: true,
-          createdAt: true,
-        },
-      });
-    } else {
-      rawLogs = memoryLedger
-        .filter((l) => l.entity === 'WALLET_LEDGER' && l.entityId === cleanCustomerId)
-        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-    }
-
-    // 2. Check if one-time Welcome Bonus was ever granted
-    const hasWelcomeBonus = rawLogs.some((l) => {
-      const val = l.newValues as any;
-      return val?.reason === 'WELCOME_BONUS' || val?.idempotencyKey === `welcome_${cleanCustomerId}`;
-    });
-
-    if (!hasWelcomeBonus) {
-      // Grant the ₹150 (15000 paise) Welcome Atelier Reward
-      const welcomeCredit = await this.creditWallet({
-        customerId: cleanCustomerId,
-        amountPaise: 15000,
-        reason: 'WELCOME_BONUS',
-        description: 'NAVA Atelier Welcome Reward (₹150.00)',
-        idempotencyKey: `welcome_${cleanCustomerId}`,
       });
 
-      rawLogs.push({
-        id: welcomeCredit.id,
-        action: 'CREDIT',
-        newValues: {
+      const hasWelcomeBonus = rows.some(
+        (r) => r.reason === 'WELCOME_BONUS' || r.idempotencyKey === `welcome_${cleanCustomerId}`
+      );
+
+      if (!hasWelcomeBonus) {
+        await this.creditWallet({
+          customerId: cleanCustomerId,
           amountPaise: 15000,
           reason: 'WELCOME_BONUS',
           description: 'NAVA Atelier Welcome Reward (₹150.00)',
           idempotencyKey: `welcome_${cleanCustomerId}`,
-        },
-        createdAt: new Date(),
-      });
+        });
+        rows = await prisma.walletLedger.findMany({
+          where: { customerId: cleanCustomerId },
+          orderBy: { createdAt: 'asc' },
+        });
+      }
+    } else {
+      rows = memoryLedger
+        .filter((l) => l.customerId === cleanCustomerId)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
+      const hasWelcomeBonus = rows.some(
+        (r) => r.reason === 'WELCOME_BONUS' || r.idempotencyKey === `welcome_${cleanCustomerId}`
+      );
+
+      if (!hasWelcomeBonus) {
+        await this.creditWallet({
+          customerId: cleanCustomerId,
+          amountPaise: 15000,
+          reason: 'WELCOME_BONUS',
+          description: 'NAVA Atelier Welcome Reward (₹150.00)',
+          idempotencyKey: `welcome_${cleanCustomerId}`,
+        });
+        rows = memoryLedger
+          .filter((l) => l.customerId === cleanCustomerId)
+          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      }
     }
 
-    // 3. Compute authoritative balances & serialize transactions
     let totalCredits = 0;
     let totalDebits = 0;
     const transactions: WalletTransactionDto[] = [];
 
-    for (const log of rawLogs) {
-      const data = (log.newValues || {}) as any;
-      const amountPaise = Number(data.amountPaise) || 0;
-      const type = log.action === 'DEBIT' ? 'DEBIT' : 'CREDIT';
+    for (const row of rows) {
+      const amountPaise = Number(row.amountPaise) || 0;
+      const type = row.direction === 'DEBIT' ? 'DEBIT' : 'CREDIT';
 
       if (type === 'CREDIT') {
         totalCredits += amountPaise;
@@ -223,22 +252,19 @@ export class WalletService {
       }
 
       transactions.push({
-        id: log.id,
+        id: row.id,
         type,
         amountPaise,
         amountFormatted: formatPaiseToRupees(amountPaise),
-        reason: data.reason || 'TRANSACTION',
-        description: data.description || (type === 'CREDIT' ? 'Wallet Credit' : 'Order Redemption'),
-        orderNumber: data.orderNumber || null,
-        createdAt: log.createdAt instanceof Date ? log.createdAt.toISOString() : new Date(log.createdAt).toISOString(),
+        reason: row.reason || 'TRANSACTION',
+        description: row.description || (type === 'CREDIT' ? 'Wallet Credit' : 'Order Redemption'),
+        orderNumber: row.orderReference || null,
+        createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : new Date(row.createdAt).toISOString(),
       });
     }
 
-    // Chronological order: most recent transaction first for display
     transactions.reverse();
-
     const balancePaise = Math.max(0, totalCredits - totalDebits);
-
     const resolvedReferralCode = await this.getOrCreateCustomerReferralCode(cleanCustomerId);
 
     return {
@@ -255,172 +281,203 @@ export class WalletService {
   }
 
   /**
-   * Idempotently credits an amount to the customer's wallet.
+   * Transactionally and idempotently credits an amount to the customer's wallet_ledger.
    */
   static async creditWallet(input: CreditWalletInput): Promise<{ id: string; balancePaise: number }> {
     const { customerId, amountPaise, reason, description, orderNumber, idempotencyKey } = input;
 
-    if (!customerId) throw new ValidationError('Customer ID is required.');
-    if (!amountPaise || amountPaise <= 0) {
+    if (!customerId || !customerId.trim()) throw new ValidationError('Customer ID is required.');
+    if (!amountPaise || !Number.isInteger(amountPaise) || amountPaise <= 0) {
       throw new ValidationError('Credit amount must be greater than zero.');
     }
 
     const cleanCustomerId = customerId.trim();
-
-    // Check idempotency if key provided
-    if (idempotencyKey) {
-      if (isDatabaseAvailable()) {
-        const existing = await prisma.auditLog.findFirst({
-          where: {
-            entity: 'WALLET_LEDGER',
-            entityId: cleanCustomerId,
-          },
-        });
-        // Scan for matching idempotencyKey
-        if (existing) {
-          const allLogs = await prisma.auditLog.findMany({
-            where: { entity: 'WALLET_LEDGER', entityId: cleanCustomerId },
-            select: { id: true, newValues: true },
-          });
-          const match = allLogs.find((l) => (l.newValues as any)?.idempotencyKey === idempotencyKey);
-          if (match) {
-            const summary = await this.getWalletSummary(cleanCustomerId);
-            return { id: match.id, balancePaise: summary.balancePaise };
-          }
-        }
-      } else {
-        const match = memoryLedger.find(
-          (l) => l.entityId === cleanCustomerId && (l.newValues as any)?.idempotencyKey === idempotencyKey
-        );
-        if (match) {
-          const summary = await this.getWalletSummary(cleanCustomerId);
-          return { id: match.id, balancePaise: summary.balancePaise };
-        }
-      }
-    }
-
-    const payload = {
-      amountPaise,
-      reason,
-      description,
-      orderNumber: orderNumber || null,
-      idempotencyKey: idempotencyKey || null,
-      createdAt: new Date().toISOString(),
-    };
-
-    let createdId = `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const cleanIdemKey = idempotencyKey?.trim() || `credit_${cleanCustomerId}_${crypto.randomUUID()}`;
 
     if (isDatabaseAvailable()) {
-      // Determine if cleanCustomerId is an existing User ID to link foreign key if possible
-      let validUserId: string | null = null;
       try {
-        const user = await prisma.user.findUnique({
-          where: { id: cleanCustomerId },
-          select: { id: true },
-        });
-        if (user) validUserId = user.id;
-      } catch {
-        validUserId = null;
-      }
+        return await prisma.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `wallet_${cleanCustomerId}`);
 
-      const log = await prisma.auditLog.create({
-        data: {
-          entity: 'WALLET_LEDGER',
-          entityId: cleanCustomerId,
-          userId: validUserId,
-          action: 'CREDIT',
-          newValues: payload,
-        },
-      });
-      createdId = log.id;
-    } else {
-      memoryLedger.push({
-        id: createdId,
-        entity: 'WALLET_LEDGER',
-        entityId: cleanCustomerId,
-        userId: cleanCustomerId,
-        action: 'CREDIT',
-        newValues: payload,
-        createdAt: new Date(),
-      });
+          const existing = await tx.walletLedger.findUnique({
+            where: { idempotencyKey: cleanIdemKey },
+            select: { id: true },
+          });
+          if (existing) {
+            const bal = await this.computeBalanceInTx(tx, cleanCustomerId);
+            return { id: existing.id, balancePaise: bal };
+          }
+
+          const validUserId = await this.resolveUserId(tx, cleanCustomerId);
+          const created = await tx.walletLedger.create({
+            data: {
+              customerId: cleanCustomerId,
+              userId: validUserId,
+              amountPaise,
+              direction: 'CREDIT',
+              reason,
+              description,
+              orderReference: orderNumber || null,
+              idempotencyKey: cleanIdemKey,
+            },
+          });
+          const bal = await this.computeBalanceInTx(tx, cleanCustomerId);
+          return { id: created.id, balancePaise: bal };
+        });
+      } catch (err: any) {
+        if (err?.code === 'P2002') {
+          const existing = await prisma.walletLedger.findUnique({
+            where: { idempotencyKey: cleanIdemKey },
+            select: { id: true },
+          });
+          const bal = await this.computeBalanceInTx(prisma, cleanCustomerId);
+          return { id: existing?.id || cleanIdemKey, balancePaise: bal };
+        }
+        throw err;
+      }
     }
 
-    const summary = await this.getWalletSummary(cleanCustomerId);
-    return { id: createdId, balancePaise: summary.balancePaise };
+    const existingMem = memoryLedger.find((l) => l.idempotencyKey === cleanIdemKey);
+    if (existingMem) {
+      const bal = memoryLedger
+        .filter((l) => l.customerId === cleanCustomerId)
+        .reduce((acc, l) => acc + (l.direction === 'CREDIT' ? l.amountPaise : -l.amountPaise), 0);
+      return { id: existingMem.id, balancePaise: Math.max(0, bal) };
+    }
+
+    const createdId = `wl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    memoryLedger.push({
+      id: createdId,
+      customerId: cleanCustomerId,
+      userId: cleanCustomerId,
+      amountPaise,
+      direction: 'CREDIT',
+      reason,
+      description,
+      orderReference: orderNumber || null,
+      idempotencyKey: cleanIdemKey,
+      createdAt: new Date(),
+    });
+    const bal = memoryLedger
+      .filter((l) => l.customerId === cleanCustomerId)
+      .reduce((acc, l) => acc + (l.direction === 'CREDIT' ? l.amountPaise : -l.amountPaise), 0);
+    return { id: createdId, balancePaise: Math.max(0, bal) };
   }
 
   /**
-   * Atomically debits an amount from the customer's wallet.
-   * Throws ValidationError if the customer has insufficient balance.
+   * Executes a serialized, race-safe wallet debit inside an existing Prisma transaction.
+   * Ensures balance can NEVER drop below zero even under simultaneous concurrent debits.
+   */
+  static async debitWalletInTx(
+    tx: PrismaTx,
+    input: DebitWalletInput
+  ): Promise<{ id: string; balancePaise: number }> {
+    const cleanCustomerId = input.customerId.trim();
+    if (!cleanCustomerId) throw new ValidationError('Customer ID is required.');
+    if (!input.amountPaise || !Number.isInteger(input.amountPaise) || input.amountPaise <= 0) {
+      throw new ValidationError('Debit amount must be greater than zero.');
+    }
+
+    await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `wallet_${cleanCustomerId}`);
+
+    const cleanIdemKey = input.idempotencyKey?.trim() || `debit_${cleanCustomerId}_${crypto.randomUUID()}`;
+    const existingDebit = await tx.walletLedger.findUnique({
+      where: { idempotencyKey: cleanIdemKey },
+      select: { id: true },
+    });
+    if (existingDebit) {
+      const bal = await this.computeBalanceInTx(tx, cleanCustomerId);
+      return { id: existingDebit.id, balancePaise: bal };
+    }
+
+    // Grant one-time welcome bonus inside tx if customer has no welcome ledger entry yet
+    const welcomeKey = `welcome_${cleanCustomerId}`;
+    const existingWelcome = await tx.walletLedger.findUnique({
+      where: { idempotencyKey: welcomeKey },
+      select: { id: true },
+    });
+    if (!existingWelcome) {
+      const validUserId = await this.resolveUserId(tx, cleanCustomerId);
+      await tx.walletLedger.create({
+        data: {
+          customerId: cleanCustomerId,
+          userId: validUserId,
+          amountPaise: 15000,
+          direction: 'CREDIT',
+          reason: 'WELCOME_BONUS',
+          description: 'NAVA Atelier Welcome Reward (₹150.00)',
+          idempotencyKey: welcomeKey,
+        },
+      });
+    }
+
+    const currentBalance = await this.computeBalanceInTx(tx, cleanCustomerId);
+    if (currentBalance < input.amountPaise) {
+      throw new ValidationError(
+        `Insufficient NAVA Wallet balance. Available: ${formatPaiseToRupees(currentBalance)}, Attempted: ${formatPaiseToRupees(input.amountPaise)}.`
+      );
+    }
+
+    const validUserId = await this.resolveUserId(tx, cleanCustomerId);
+    const created = await tx.walletLedger.create({
+      data: {
+        customerId: cleanCustomerId,
+        userId: validUserId,
+        amountPaise: input.amountPaise,
+        direction: 'DEBIT',
+        reason: input.reason,
+        description: `Redeemed for Order ${input.orderNumber || 'Checkout'}`,
+        orderReference: input.orderNumber || null,
+        idempotencyKey: cleanIdemKey,
+      },
+    });
+
+    return { id: created.id, balancePaise: currentBalance - input.amountPaise };
+  }
+
+  /**
+   * Atomically debits an amount from the customer's wallet inside a transaction.
+   * Throws ValidationError if the customer has insufficient balance (never goes below zero).
    */
   static async debitWallet(input: DebitWalletInput): Promise<{ id: string; balancePaise: number }> {
     const { customerId, amountPaise, reason, orderNumber } = input;
 
-    if (!customerId) throw new ValidationError('Customer ID is required.');
-    if (!amountPaise || amountPaise <= 0) {
+    if (!customerId || !customerId.trim()) throw new ValidationError('Customer ID is required.');
+    if (!amountPaise || !Number.isInteger(amountPaise) || amountPaise <= 0) {
       throw new ValidationError('Debit amount must be greater than zero.');
     }
 
-    const cleanCustomerId = customerId.trim();
-    const currentSummary = await this.getWalletSummary(cleanCustomerId);
+    if (isDatabaseAvailable()) {
+      return await prisma.$transaction(async (tx) => this.debitWalletInTx(tx, input));
+    }
 
+    const cleanCustomerId = customerId.trim();
+    const cleanIdemKey = input.idempotencyKey?.trim() || `debit_${cleanCustomerId}_${crypto.randomUUID()}`;
+    const currentSummary = await this.getWalletSummary(cleanCustomerId);
     if (currentSummary.balancePaise < amountPaise) {
       throw new ValidationError(
         `Insufficient NAVA Wallet balance. Available: ${currentSummary.balanceFormatted}, Attempted: ${formatPaiseToRupees(amountPaise)}.`
       );
     }
 
-    const payload = {
+    const createdId = `wl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    memoryLedger.push({
+      id: createdId,
+      customerId: cleanCustomerId,
+      userId: cleanCustomerId,
       amountPaise,
+      direction: 'DEBIT',
       reason,
       description: `Redeemed for Order ${orderNumber || 'Checkout'}`,
-      orderNumber: orderNumber || null,
-      createdAt: new Date().toISOString(),
-    };
-
-    let createdId = `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-
-    if (isDatabaseAvailable()) {
-      let validUserId: string | null = null;
-      try {
-        const user = await prisma.user.findUnique({
-          where: { id: cleanCustomerId },
-          select: { id: true },
-        });
-        if (user) validUserId = user.id;
-      } catch {
-        validUserId = null;
-      }
-
-      const log = await prisma.auditLog.create({
-        data: {
-          entity: 'WALLET_LEDGER',
-          entityId: cleanCustomerId,
-          userId: validUserId,
-          action: 'DEBIT',
-          newValues: payload,
-        },
-      });
-      createdId = log.id;
-    } else {
-      memoryLedger.push({
-        id: createdId,
-        entity: 'WALLET_LEDGER',
-        entityId: cleanCustomerId,
-        userId: cleanCustomerId,
-        action: 'DEBIT',
-        newValues: payload,
-        createdAt: new Date(),
-      });
-    }
-
-    const newBalancePaise = Math.max(0, currentSummary.balancePaise - amountPaise);
-    return { id: createdId, balancePaise: newBalancePaise };
+      orderReference: orderNumber || null,
+      idempotencyKey: cleanIdemKey,
+      createdAt: new Date(),
+    });
+    return { id: createdId, balancePaise: Math.max(0, currentSummary.balancePaise - amountPaise) };
   }
 
   /**
-   * Redeems a valid referral code or promo code (e.g. NAVA200), granting ₹200 (20,000 paise).
-   * Strictly limited to one referral redemption per customer.
+   * Redeems a valid referral code or promo code, granting ₹200 (20,000 paise).
    */
   static async redeemReferralCode(customerId: string, code: string): Promise<WalletSummaryDto> {
     if (!customerId) throw new ValidationError('Customer ID is required.');
@@ -429,7 +486,6 @@ export class WalletService {
     const cleanCustomerId = customerId.trim();
     const cleanCode = code.trim().toUpperCase();
 
-    // Check if customer already claimed a referral bonus
     const summary = await this.getWalletSummary(cleanCustomerId);
     const alreadyRedeemed = summary.transactions.some(
       (t) => t.reason === 'REFERRAL_REWARD' || t.description.toLowerCase().includes('referral')
@@ -439,7 +495,6 @@ export class WalletService {
       throw new ConflictError('A referral reward has already been claimed on this account.');
     }
 
-    // Validate code pattern (NAVA200, FRIEND200, GLOW-XXXXXXXX, NAVA-XXXXXX, REF-XXXXXX)
     const isValidFormat =
       cleanCode === 'NAVA200' ||
       cleanCode === 'FRIEND200' ||
@@ -451,12 +506,10 @@ export class WalletService {
       throw new ValidationError('Invalid referral code. Please check the code and try again.');
     }
 
-    // Ensure customer doesn't redeem their own code
     if (cleanCode === summary.referralCode) {
       throw new ValidationError('You cannot redeem your own referral code.');
     }
 
-    // Cross-account self-referral & duplicate-account guards using phone/email
     if (isDatabaseAvailable()) {
       const claimant = await prisma.user.findUnique({
         where: { id: cleanCustomerId },
@@ -464,7 +517,6 @@ export class WalletService {
       });
 
       if (claimant) {
-        // Check if code belongs to an owner sharing email or normalized Indian phone
         const ownerLogs = await prisma.auditLog.findMany({
           where: { entity: 'REFERRAL_CODE_OWNER', action: 'ASSIGNED' },
           select: { entityId: true, newValues: true },
@@ -489,7 +541,6 @@ export class WalletService {
           }
         }
 
-        // Reject duplicate account claiming referral using same normalized Indian phone
         if (claimant.phone) {
           const allUsers = await prisma.user.findMany({
             where: { phone: { not: null }, id: { not: cleanCustomerId } },
@@ -499,15 +550,15 @@ export class WalletService {
             .filter((u) => u.phone && compareIndianPhones(u.phone, claimant.phone!))
             .map((u) => u.id);
           if (samePhoneUserIds.length > 0) {
-            const dupClaim = await prisma.auditLog.findFirst({
+            const dupClaim = await prisma.walletLedger.findFirst({
               where: {
-                entity: 'WALLET_LEDGER',
-                entityId: { in: samePhoneUserIds },
-                action: 'CREDIT',
+                customerId: { in: samePhoneUserIds },
+                direction: 'CREDIT',
+                reason: 'REFERRAL_REWARD',
               },
-              select: { newValues: true },
+              select: { id: true },
             });
-            if (dupClaim && (dupClaim.newValues as any)?.reason === 'REFERRAL_REWARD') {
+            if (dupClaim) {
               throw new ConflictError('A referral reward has already been claimed on an account with this phone number.');
             }
           }
@@ -515,7 +566,6 @@ export class WalletService {
       }
     }
 
-    // Credit ₹200 (20000 paise)
     await this.creditWallet({
       customerId: cleanCustomerId,
       amountPaise: 20000,
@@ -622,7 +672,6 @@ export class WalletService {
       });
     }
 
-    // Credit friend referral reward to referrer ONLY after referred order completes delivery + return window
     const referralAttribution = await prisma.auditLog.findFirst({
       where: { entity: 'ORDER_REFERRAL_ATTRIBUTION', entityId: order.orderNumber },
     });
@@ -673,67 +722,55 @@ export class WalletService {
   }
 
   /**
-   * Reverses any cashback or order-linked referral credits when an order is cancelled or returned.
+   * Idempotently reverses any cashback or order-linked referral credits when an order is cancelled or refunded.
+   * Uses `rev_<creditLedgerId>` unique idempotencyKey + transaction lock so simultaneous/duplicate calls reverse once only.
    */
   static async reverseOrderRewards(orderNumber: string, reason: string): Promise<number> {
     if (!orderNumber || !isDatabaseAvailable()) return 0;
 
     const cleanOrderNumber = orderNumber.trim();
-    const rewardReasons = new Set(['ORDER_CASHBACK', 'MILESTONE_CASHBACK', 'REFERRAL_REWARD']);
+    const rewardReasons = ['ORDER_CASHBACK', 'MILESTONE_CASHBACK', 'REFERRAL_REWARD'];
 
-    const creditLogs = await prisma.auditLog.findMany({
+    const creditRows = await prisma.walletLedger.findMany({
       where: {
-        entity: 'WALLET_LEDGER',
-        action: 'CREDIT',
+        orderReference: cleanOrderNumber,
+        direction: 'CREDIT',
+        reason: { in: rewardReasons },
       },
       orderBy: { createdAt: 'asc' },
     });
 
     let reversedCount = 0;
-    for (const log of creditLogs) {
-      const vals = (log.newValues || {}) as any;
-      if (vals.orderNumber !== cleanOrderNumber || !rewardReasons.has(vals.reason)) {
-        continue;
+    for (const credit of creditRows) {
+      const revIdemKey = `rev_${credit.id}`;
+      try {
+        const applied = await prisma.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `wallet_${credit.customerId}`);
+
+          const existingReversal = await tx.walletLedger.findUnique({
+            where: { idempotencyKey: revIdemKey },
+            select: { id: true },
+          });
+          if (existingReversal) return false;
+
+          await tx.walletLedger.create({
+            data: {
+              customerId: credit.customerId,
+              userId: credit.userId,
+              amountPaise: credit.amountPaise,
+              direction: 'DEBIT',
+              reason: 'CASHBACK_REVERSAL',
+              description: `Reward reversed (${reason}) for Order ${cleanOrderNumber}`,
+              orderReference: cleanOrderNumber,
+              idempotencyKey: revIdemKey,
+            },
+          });
+          return true;
+        });
+        if (applied) reversedCount += 1;
+      } catch (err: any) {
+        if (err?.code !== 'P2002') throw err;
       }
-      const revIdemKey = `rev_${log.id}`;
-      const existingReversal = await prisma.auditLog.findFirst({
-        where: {
-          entity: 'WALLET_LEDGER',
-          entityId: log.entityId,
-          action: 'DEBIT',
-        },
-        select: { id: true, newValues: true },
-      });
-      const alreadyReversed =
-        existingReversal &&
-        (await prisma.auditLog.findMany({
-          where: { entity: 'WALLET_LEDGER', entityId: log.entityId, action: 'DEBIT' },
-          select: { newValues: true },
-        })).some((d) => (d.newValues as any)?.idempotencyKey === revIdemKey);
-
-      if (alreadyReversed) continue;
-
-      const amountPaise = Number(vals.amountPaise) || 0;
-      if (amountPaise <= 0) continue;
-
-      await prisma.auditLog.create({
-        data: {
-          entity: 'WALLET_LEDGER',
-          entityId: log.entityId,
-          userId: log.userId,
-          action: 'DEBIT',
-          newValues: {
-            amountPaise,
-            reason: 'CASHBACK_REVERSAL',
-            description: `Reward reversed (${reason}) for Order ${cleanOrderNumber}`,
-            orderNumber: cleanOrderNumber,
-            idempotencyKey: revIdemKey,
-            reversedLogId: log.id,
-            createdAt: new Date().toISOString(),
-          },
-        },
-      });
-      reversedCount += 1;
     }
 
     return reversedCount;

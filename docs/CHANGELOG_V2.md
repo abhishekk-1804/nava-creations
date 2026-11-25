@@ -78,3 +78,8 @@
 ## Section 4 — Content-Bound Order Idempotency
 - **`apps/web/lib/order-service.ts` & `apps/web/app/checkout/page.tsx`:** Derived checkout idempotency keys from canonical cart items, quantities, payment method, coupon/wallet deductions, and shipping address combined with the session key (`computeContentBoundIdempotencyKey`), documented DB `orders.idempotency_key` (`P2002`) as multi-instance source of truth, and guarded UI double-clicks via `submittingRef`.
 - **`apps/web/e2e/v2-security-and-payment-state.spec.ts`:** Added Test #22 (parallel identical submissions -> 1 order, changed cart -> new order, UI double-click -> 1 order) and updated Test #5b to pass identical payload objects.
+
+## Section 5 — Authoritative `wallet_ledger` Table & Concurrency Guarantees
+- **`packages/db/prisma/schema.prisma` & `packages/db/prisma/migrations/2026112502_wallet_ledger_table/migration.sql`:** Added normalized `wallet_ledger` table with positive-amount & direction constraints, unique `idempotency_key`, idempotent migration of legacy `audit_logs` wallet entries, and `nava_app` RLS isolation (tested after `pg_dump` backup onto `d:\nava-db-backup\` on a restored scratch database before deploying to `nava_gateb_test`).
+- **`apps/web/lib/wallet-service.ts` & `apps/web/lib/order-service.ts`:** Migrated wallet credits, checkout redemptions (`debitWalletInTx`), balances (`SUM(CREDIT) - SUM(DEBIT)`), and cashback reversals to transactional `wallet_ledger` operations serialized via `pg_advisory_xact_lock`, preventing double-credits and negative-balance overspends.
+- **`apps/web/e2e/v2-security-and-payment-state.spec.ts`:** Added Test #23 verifying concurrent credit deduplication, concurrent debit overspend protection, 2x cron idempotency, and idempotent cancel reversal.

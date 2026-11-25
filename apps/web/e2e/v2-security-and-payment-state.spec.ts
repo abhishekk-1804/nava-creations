@@ -1588,4 +1588,109 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     });
     expect(createdForDbl.length).toBe(1);
   });
+
+  test('23. Section 5: wallet_ledger concurrency (parallel duplicate credit -> 1 row, parallel overspend debit -> blocked, 2x cron -> 1 cashback, 2x cancel reversal -> 1 debit)', async ({
+    request,
+  }) => {
+    const { WalletService } = await import('../lib/wallet-service');
+    const suffix = Date.now().toString();
+    const custEmail = `sec5_wallet_${suffix}@example.in`;
+    const custPhone = `+9198869${suffix.slice(-5)}`;
+
+    const regRes = await request.post('/api/auth/register', {
+      data: { name: 'Wallet Concurrency Patron', email: custEmail, phone: custPhone, password: 'Password123!' },
+    });
+    expect(regRes.status()).toBe(201);
+    const custCookie = (regRes.headers()['set-cookie'] || '').match(/nava_customer_session=([^;]+)/)?.[1] || '';
+    const dbUser = await prisma.user.findUnique({ where: { email: custEmail } });
+    const cid = dbUser!.id;
+
+    // Seed initial wallet welcome bonus via summary call
+    const initSummary = await WalletService.getWalletSummary(cid);
+    expect(initSummary.balancePaise).toBe(15000);
+
+    // 23a. Two simultaneous credits with the same idempotencyKey create exactly ONE row
+    const sameCreditKey = `conc_credit_${suffix}`;
+    const [c1, c2] = await Promise.all([
+      WalletService.creditWallet({
+        customerId: cid,
+        amountPaise: 5000,
+        reason: 'MANUAL_CREDIT',
+        description: 'Concurrent credit check',
+        idempotencyKey: sameCreditKey,
+      }),
+      WalletService.creditWallet({
+        customerId: cid,
+        amountPaise: 5000,
+        reason: 'MANUAL_CREDIT',
+        description: 'Concurrent credit check',
+        idempotencyKey: sameCreditKey,
+      }),
+    ]);
+    expect(c1.id).toBe(c2.id);
+    const creditRows = await prisma.walletLedger.findMany({ where: { idempotencyKey: sameCreditKey } });
+    expect(creditRows.length).toBe(1);
+
+    // Balance is now 20000 paise (15000 welcome + 5000 credit)
+    // 23b. Two simultaneous debits of 15000 paise each -> ONLY 1 succeeds, 2nd fails, balance never drops below 0
+    const debitResults = await Promise.allSettled([
+      WalletService.debitWallet({ customerId: cid, amountPaise: 15000, reason: 'ORDER_REDEMPTION', orderNumber: `CONC-A-${suffix}` }),
+      WalletService.debitWallet({ customerId: cid, amountPaise: 15000, reason: 'ORDER_REDEMPTION', orderNumber: `CONC-B-${suffix}` }),
+    ]);
+    const fulfilledDebits = debitResults.filter((r) => r.status === 'fulfilled');
+    const rejectedDebits = debitResults.filter((r) => r.status === 'rejected');
+    expect(fulfilledDebits.length).toBe(1);
+    expect(rejectedDebits.length).toBe(1);
+
+    const balAfterRace = await WalletService.getWalletSummary(cid);
+    expect(balAfterRace.balancePaise).toBe(5000);
+
+    // 23c. Delivered order + cron run twice -> cashback credited ONCE; cancel reversal run twice -> reversed ONCE
+    const orderRes = await request.post('/api/orders', {
+      headers: { Cookie: `nava_customer_session=${custCookie}` },
+      data: makeOrderPayload(`${suffix}9`),
+    });
+    expect(orderRes.status()).toBe(201);
+    const ord = (await orderRes.json()).order;
+    const adminCookie = await getAdminCookie(request);
+    await request.post(`/api/admin/orders/${ord.orderNumber}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { verifiedTransactionId: `4711${suffix.slice(-8)}` },
+    });
+
+    await prisma.order.update({
+      where: { orderNumber: ord.orderNumber },
+      data: { status: 'DELIVERED', paymentState: 'delivered', updatedAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) },
+    });
+    await prisma.auditLog.create({
+      data: {
+        entity: 'Order',
+        entityId: ord.id,
+        action: 'ORDER_DELIVERED',
+        newValues: { deliveredAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString() },
+      },
+    });
+
+    // Run cron twice simultaneously/sequentially
+    await Promise.all([
+      request.post('/api/cron/release-reservations', { headers: { Authorization: `Bearer ${CRON_SECRET}` } }),
+      request.post('/api/cron/release-reservations', { headers: { Authorization: `Bearer ${CRON_SECRET}` } }),
+    ]);
+
+    const cashbackRows = await prisma.walletLedger.findMany({
+      where: { customerId: cid, orderReference: ord.orderNumber, direction: 'CREDIT', reason: 'ORDER_CASHBACK' },
+    });
+    expect(cashbackRows.length).toBe(1);
+
+    // Concurrent reversal on cancel applies exactly ONCE
+    const [r1, r2] = await Promise.all([
+      WalletService.reverseOrderRewards(ord.orderNumber, 'ORDER_CANCELLED'),
+      WalletService.reverseOrderRewards(ord.orderNumber, 'ORDER_CANCELLED'),
+    ]);
+    expect(r1 + r2).toBeGreaterThanOrEqual(1);
+    const revRows = await prisma.walletLedger.findMany({
+      where: { customerId: cid, orderReference: ord.orderNumber, direction: 'DEBIT', reason: 'CASHBACK_REVERSAL' },
+    });
+    expect(revRows.length).toBe(cashbackRows.length + 1); // cashback + milestone reversal (since order total >= 3499) -> 1 per credit row!
+  });
 });

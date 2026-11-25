@@ -738,3 +738,24 @@ model OtpVerification {
   @@index([orderId, purpose])
   @@map("otp_verifications")
 }
+
+// -----------------------------------------------------------------------------
+// Authoritative Customer Wallet Ledger (Section 5)
+// -----------------------------------------------------------------------------
+
+model WalletLedger {
+  id             String   @id @default(uuid())
+  customerId     String   @map("customer_id")
+  userId         String?  @map("user_id")
+  amountPaise    Int      @map("amount_paise")
+  direction      String
+  reason         String
+  description    String
+  orderReference String?  @map("order_reference")
+  idempotencyKey String   @unique @map("idempotency_key")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([customerId, createdAt])
+  @@index([orderReference])
+  @@map("wallet_ledger")
+}

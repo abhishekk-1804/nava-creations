@@ -777,22 +777,15 @@ export class OrderService {
           }
         }
 
-        // Step E: Debit Customer Wallet directly within transaction boundary
+        // Step E: Debit Customer Wallet directly within transaction boundary via authoritative wallet_ledger
         if (input.userId && walletRedeemedPaise > 0) {
-          await tx.auditLog.create({
-            data: {
-              entity: 'WALLET_LEDGER',
-              entityId: input.userId,
-              userId: input.userId,
-              action: 'DEBIT',
-              newValues: {
-                amountPaise: walletRedeemedPaise,
-                reason: 'ORDER_REDEMPTION',
-                description: `Redeemed for Order ${orderDto.orderNumber}`,
-                orderNumber: orderDto.orderNumber,
-                createdAt: new Date().toISOString(),
-              },
-            },
+          const { WalletService } = await import('./wallet-service');
+          await WalletService.debitWalletInTx(tx, {
+            customerId: input.userId,
+            amountPaise: walletRedeemedPaise,
+            reason: 'ORDER_REDEMPTION',
+            orderNumber: orderDto.orderNumber,
+            idempotencyKey: `order_debit_${orderDto.orderNumber}`,
           });
         }
 
