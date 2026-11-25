@@ -240,21 +240,17 @@ export class PaymentService {
     };
   }
 
-  /**
-   * Store Owner / Manager Manual Verification Workflow.
-   * Authoritative bank ledger match: checks exact amount, beneficiary account, and records unique verifiedTransactionId.
-   */
-  static verifyUpiPayment(input: UpiVerificationInput): UpiVerificationResult {
+  static validateUpiVerification(input: UpiVerificationInput): {
+    verifiedTransactionId: string;
+    claimedUtr: string;
+    verifiedAt: Date;
+    verifiedByUserId: string;
+  } {
     if (!input.verifiedByUserId || input.verifiedByUserId.trim() === '') {
       throw new Error('Authorized administrator user ID required for payment verification audit');
     }
 
-    // Guard 1: Prevent double-verification of the same order
-    if (verifiedOrders.has(input.orderNumber)) {
-      throw new Error(`Payment for order ${input.orderNumber} has already been verified`);
-    }
-
-    const verifiedId = (input.verifiedTransactionId || input.bankReference || input.claimedUtr || '').trim().toUpperCase();
+    const verifiedId = (input.verifiedTransactionId || input.bankReference || '').trim().toUpperCase();
     if (!/^[0-9A-Za-z_-]{8,35}$/.test(verifiedId)) {
       throw new Error('Invalid verified transaction reference: must be 8-35 characters (alphanumeric, hyphens or underscores)');
     }
@@ -263,15 +259,6 @@ export class PaymentService {
       throw new Error('Valid order amount in paise is required');
     }
 
-    // Guard 2: Enforce uniqueness of verified bank transaction ID across all orders
-    const existingVerified = verifiedBankTransactions.get(verifiedId);
-    if (existingVerified && existingVerified.orderNumber !== input.orderNumber) {
-      throw new ConflictError(
-        `Bank transaction reference "${verifiedId}" has already been verified and credited for order ${existingVerified.orderNumber}`
-      );
-    }
-
-    // Enforce domain state machine transition for payment
     const paymentTransition = PaymentStateMachine.transition('AWAITING_VERIFICATION', 'VERIFIED', {
       performedByUserId: input.verifiedByUserId,
       reason: input.verificationNotes || 'Verified against bank current account credit statement',
@@ -281,7 +268,6 @@ export class PaymentService {
       throw new Error(paymentTransition.error.message);
     }
 
-    // Enforce domain state machine transition for order
     const orderTransition = OrderStateMachine.transition('AWAITING_PAYMENT_VERIFICATION', 'PAYMENT_CONFIRMED', {
       performedByUserId: input.verifiedByUserId,
       reason: `UPI Payment verified [Bank Ref: ${verifiedId}]`,
@@ -291,21 +277,54 @@ export class PaymentService {
       throw new Error(orderTransition.error.message);
     }
 
-    // Register verified transaction and order
-    verifiedBankTransactions.set(verifiedId, {
-      orderNumber: input.orderNumber,
+    return {
+      verifiedTransactionId: verifiedId,
+      claimedUtr: input.claimedUtr || '',
       verifiedAt: new Date(),
-      verifiedBy: input.verifiedByUserId,
+      verifiedByUserId: input.verifiedByUserId,
+    };
+  }
+
+  static recordVerifiedUpi(orderNumber: string, verifiedTransactionId: string, verifiedByUserId: string): void {
+    const verifiedId = verifiedTransactionId.trim().toUpperCase();
+    verifiedBankTransactions.set(verifiedId, {
+      orderNumber,
+      verifiedAt: new Date(),
+      verifiedBy: verifiedByUserId,
     });
-    verifiedOrders.add(input.orderNumber);
+    verifiedOrders.add(orderNumber);
+  }
+
+  /**
+   * Store Owner / Manager Manual Verification Workflow.
+   * Authoritative bank ledger match: checks exact amount, beneficiary account, and records unique verifiedTransactionId.
+   */
+  static verifyUpiPayment(input: UpiVerificationInput): UpiVerificationResult {
+    const validated = this.validateUpiVerification(input);
+
+    // Guard 1: Prevent double-verification of the same order
+    if (verifiedOrders.has(input.orderNumber)) {
+      throw new Error(`Payment for order ${input.orderNumber} has already been verified`);
+    }
+
+    // Guard 2: Enforce uniqueness of verified bank transaction ID across all orders
+    const existingVerified = verifiedBankTransactions.get(validated.verifiedTransactionId);
+    if (existingVerified && existingVerified.orderNumber !== input.orderNumber) {
+      throw new ConflictError(
+        `Bank transaction reference "${validated.verifiedTransactionId}" has already been verified and credited for order ${existingVerified.orderNumber}`
+      );
+    }
+
+    // Register verified transaction and order
+    this.recordVerifiedUpi(input.orderNumber, validated.verifiedTransactionId, validated.verifiedByUserId);
 
     return {
       success: true,
-      verifiedAt: new Date(),
-      verifiedByUserId: input.verifiedByUserId,
+      verifiedAt: validated.verifiedAt,
+      verifiedByUserId: validated.verifiedByUserId,
       orderNumber: input.orderNumber,
-      claimedUtr: input.claimedUtr || verifiedId,
-      verifiedTransactionId: verifiedId,
+      claimedUtr: validated.claimedUtr,
+      verifiedTransactionId: validated.verifiedTransactionId,
     };
   }
 

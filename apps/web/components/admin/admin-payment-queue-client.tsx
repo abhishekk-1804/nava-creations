@@ -40,6 +40,7 @@ export function AdminPaymentQueueClient({
     action: 'APPROVE' | 'REJECT';
     bankRef: string;
     reason: string;
+    requiresStockResolution?: boolean;
   } | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -57,7 +58,7 @@ export function AdminPaymentQueueClient({
   const fetchQueue = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/orders?paymentState=under_review&limit=100', {
+      const res = await fetch('/api/admin/orders?paymentState=under_review,paid_late,amount_mismatch&limit=100', {
         cache: 'no-store',
       });
       if (res.ok) {
@@ -75,7 +76,7 @@ export function AdminPaymentQueueClient({
     fetchQueue();
   }, []);
 
-  const executeRowDecision = async () => {
+  const executeRowDecision = async (lateResolution?: 'REFUND' | 'BACKORDER') => {
     if (!confirmDecision) return;
     const { order, action, bankRef, reason } = confirmDecision;
     const trimmedBankRef = bankRef.trim();
@@ -103,6 +104,7 @@ export function AdminPaymentQueueClient({
               verifiedTransactionId: trimmedBankRef,
               amountPaise: order.totalPaise,
               notes: trimmedReason || undefined,
+              ...(lateResolution ? { lateResolution } : {}),
             }
           : {
               action: 'REJECT',
@@ -117,12 +119,17 @@ export function AdminPaymentQueueClient({
 
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 409 && data.requiresResolution) {
+          setConfirmDecision({ ...confirmDecision, requiresStockResolution: true });
+        }
         throw new Error(data.message || data.error || 'Action failed');
       }
 
       setActionMessage(
         action === 'APPROVE'
-          ? `Approved payment for ${order.orderNumber} (Bank Ref ${trimmedBankRef}).`
+          ? data.order?.paymentState === 'refund_pending'
+            ? `Approved UTR ${trimmedBankRef} for ${order.orderNumber}; stock exhausted so order moved to Refund Pending.`
+            : `Approved payment for ${order.orderNumber} (Bank Ref ${trimmedBankRef}).`
           : `Rejected payment for ${order.orderNumber} and released reserved inventory.`
       );
       setConfirmDecision(null);
@@ -328,7 +335,14 @@ export function AdminPaymentQueueClient({
                         <div className="inline-flex items-center gap-2">
                           <button
                             type="button"
-                            disabled={!canDecide || isBusy || !ord.payment?.claimedUtr}
+                            disabled={
+                              !canDecide ||
+                              isBusy ||
+                              (!ord.payment?.claimedUtr &&
+                                ord.paymentState !== 'paid_late' &&
+                                ord.paymentState !== 'amount_mismatch' &&
+                                ord.paymentState !== 'expired')
+                            }
                             data-testid={`approve-payment-btn-${ord.orderNumber}`}
                             onClick={() => {
                               setModalError(null);
@@ -452,7 +466,7 @@ export function AdminPaymentQueueClient({
                 />
               </div>
             )}
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setConfirmDecision(null)}
@@ -460,23 +474,46 @@ export function AdminPaymentQueueClient({
               >
                 Cancel
               </button>
-              <button
-                type="button"
-                data-testid="confirm-review-decision-btn"
-                disabled={busyOrder === confirmDecision.order.orderNumber}
-                onClick={executeRowDecision}
-                className={`px-4 py-2 text-xs font-semibold text-white rounded-lg ${
-                  confirmDecision.action === 'APPROVE'
-                    ? 'bg-emerald-700 hover:bg-emerald-800'
-                    : 'bg-red-600 hover:bg-red-700'
-                }`}
-              >
-                {busyOrder === confirmDecision.order.orderNumber
-                  ? 'Saving Audit Record...'
-                  : confirmDecision.action === 'APPROVE'
-                  ? 'Confirm Approve'
-                  : 'Confirm Reject'}
-              </button>
+              {confirmDecision.action === 'APPROVE' && confirmDecision.requiresStockResolution ? (
+                <>
+                  <button
+                    type="button"
+                    data-testid="resolve-late-refund-btn"
+                    disabled={busyOrder === confirmDecision.order.orderNumber}
+                    onClick={() => executeRowDecision('REFUND')}
+                    className="px-4 py-2 text-xs font-semibold text-white rounded-lg bg-amber-700 hover:bg-amber-800"
+                  >
+                    Refund Customer
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="resolve-late-backorder-btn"
+                    disabled={busyOrder === confirmDecision.order.orderNumber}
+                    onClick={() => executeRowDecision('BACKORDER')}
+                    className="px-4 py-2 text-xs font-semibold text-white rounded-lg bg-brand-maroon hover:bg-brand-deepMaroon"
+                  >
+                    Approve Backorder
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="confirm-review-decision-btn"
+                  disabled={busyOrder === confirmDecision.order.orderNumber}
+                  onClick={() => executeRowDecision()}
+                  className={`px-4 py-2 text-xs font-semibold text-white rounded-lg ${
+                    confirmDecision.action === 'APPROVE'
+                      ? 'bg-emerald-700 hover:bg-emerald-800'
+                      : 'bg-red-600 hover:bg-red-700'
+                  }`}
+                >
+                  {busyOrder === confirmDecision.order.orderNumber
+                    ? 'Saving Audit Record...'
+                    : confirmDecision.action === 'APPROVE'
+                    ? 'Confirm Approve'
+                    : 'Confirm Reject'}
+                </button>
+              )}
             </div>
           </div>
         </div>

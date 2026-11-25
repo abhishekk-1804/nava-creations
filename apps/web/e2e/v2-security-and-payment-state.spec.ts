@@ -1246,4 +1246,186 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     await expect(logoLink).toContainText('NAVA CREATIONS');
     await expect(logoLink).toContainText('Bengaluru');
   });
+
+  test('20. Section 1: No claimedUtr fallback on approval, unique verifiedTransactionId (409), reject RBAC (403) + audit log, & late stock exhaustion resolution', async ({
+    request,
+    page,
+  }) => {
+    const { PaymentService } = await import('../lib/payment-service');
+    PaymentService.resetRegistriesForTesting();
+
+    // 20a. PaymentService.verifyUpiPayment refuses fallback to claimedUtr
+    expect(() =>
+      PaymentService.verifyUpiPayment({
+        orderNumber: 'NAV-TEST-NO-FALLBACK',
+        claimedUtr: '412345678901',
+        verifiedTransactionId: '',
+        amountPaise: 10000,
+        verifiedByUserId: 'admin-1',
+      })
+    ).toThrow(/Invalid verified transaction reference/i);
+
+    const adminCookie = await getAdminCookie(request);
+
+    // 20b. Reusing an already-verified admin bank reference across orders returns 409 Conflict
+    const orderARes = await request.post('/api/orders', { data: makeOrderPayload(`${Date.now()}1`) });
+    const orderBRes = await request.post('/api/orders', { data: makeOrderPayload(`${Date.now()}2`) });
+    expect(orderARes.status()).toBe(201);
+    expect(orderBRes.status()).toBe(201);
+    const orderANum = (await orderARes.json()).order.orderNumber;
+    const orderBNum = (await orderBRes.json()).order.orderNumber;
+    const sharedBankRef = `4488${Date.now().toString().slice(-8)}`;
+
+    const approveA = await request.post(`/api/admin/orders/${orderANum}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { verifiedTransactionId: sharedBankRef, notes: 'Matched bank line A' },
+    });
+    expect(approveA.status()).toBe(200);
+
+    const approveBDup = await request.post(`/api/admin/orders/${orderBNum}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { verifiedTransactionId: sharedBankRef },
+    });
+    expect(approveBDup.status()).toBe(409);
+
+    // 20c. ORDER_OPERATOR gets 403 on BOTH approve and reject; reject requires reason & writes complete audit log
+    const opEmail = `op.reject.${Date.now()}@nava-creations.internal`;
+    const opPassword = 'OperatorPass123!';
+    const opSalt = crypto.randomBytes(16);
+    const opHash = crypto.scryptSync(opPassword, opSalt, 64, { N: 16384, r: 8, p: 1 });
+    const opUser = await prisma.user.create({
+      data: {
+        email: opEmail,
+        phone: `+9198864${Date.now().toString().slice(-5)}`,
+        name: 'Operator Reject Test',
+        role: 'ORDER_OPERATOR',
+        passwordHash: `scrypt:${opSalt.toString('hex')}:${opHash.toString('hex')}`,
+        isActive: true,
+      },
+    });
+    try {
+      const opAuth = await request.post('/api/admin/auth', { data: { account: opEmail, password: opPassword } });
+      const opCookie = (opAuth.headers()['set-cookie'] || '').match(/nava_admin_session=([^;]+)/)?.[1];
+      const opApprove = await request.post(`/api/admin/orders/${orderBNum}/verify-payment`, {
+        headers: { Cookie: `nava_admin_session=${opCookie}` },
+        data: { verifiedTransactionId: `4499${Date.now().toString().slice(-8)}` },
+      });
+      expect(opApprove.status()).toBe(403);
+      const opReject = await request.post(`/api/admin/orders/${orderBNum}/verify-payment`, {
+        headers: { Cookie: `nava_admin_session=${opCookie}` },
+        data: { action: 'REJECT', reason: 'Not settled' },
+      });
+      expect(opReject.status()).toBe(403);
+    } finally {
+      await prisma.user.delete({ where: { id: opUser.id } }).catch(() => {});
+    }
+
+    const blankReject = await request.post(`/api/admin/orders/${orderBNum}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { action: 'REJECT', reason: '   ' },
+    });
+    expect(blankReject.status()).toBe(422);
+
+    const validReject = await request.post(`/api/admin/orders/${orderBNum}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { action: 'REJECT', reason: 'Credit missing from ICICI statement', notes: 'Checked 18:00 batch' },
+    });
+    expect(validReject.status()).toBe(200);
+    const orderBDb = await prisma.order.findUnique({ where: { orderNumber: orderBNum } });
+    const rejectAudit = await prisma.auditLog.findFirst({
+      where: { entity: 'Order', entityId: orderBDb!.id, action: 'PAYMENT_REJECTED' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(rejectAudit).toBeTruthy();
+    expect((rejectAudit!.newValues as any).rejectedBy).toBeTruthy();
+    expect((rejectAudit!.newValues as any).decidedAt).toBeTruthy();
+    expect((rejectAudit!.newValues as any).reason).toBe('Credit missing from ICICI statement');
+
+    // 20d. Late/expired approval when stock is exhausted -> 409 STOCK_EXHAUSTED, admin chooses REFUND or BACKORDER without oversell
+    const invBefore = await prisma.inventoryItem.findUnique({ where: { variantId: 'var-1-24' } });
+    const lateOrderCRes = await request.post('/api/orders', { data: makeOrderPayload(`${Date.now()}3`) });
+    const lateOrderCNum = (await lateOrderCRes.json()).order.orderNumber;
+    const lateOrderCDb = await prisma.order.findUnique({ where: { orderNumber: lateOrderCNum } });
+
+    await prisma.inventoryReservation.updateMany({
+      where: { orderId: lateOrderCDb!.id },
+      data: { expiresAt: new Date(Date.now() - 20 * 60 * 1000) },
+    });
+    await request.post('/api/cron/release-reservations', {
+      headers: { Authorization: `Bearer ${CRON_SECRET}` },
+    });
+
+    // Zero out stock on var-1-24 after reservation expired
+    await prisma.inventoryItem.update({ where: { variantId: 'var-1-24' }, data: { availableQty: 0 } });
+    try {
+      const refC = `4455${Date.now().toString().slice(-8)}`;
+      const noChoiceRes = await request.post(`/api/admin/orders/${lateOrderCNum}/verify-payment`, {
+        headers: { Cookie: `nava_admin_session=${adminCookie}` },
+        data: { verifiedTransactionId: refC },
+      });
+      expect(noChoiceRes.status()).toBe(409);
+      const noChoiceJson = await noChoiceRes.json();
+      expect(noChoiceJson.code).toBe('STOCK_EXHAUSTED');
+      expect(noChoiceJson.requiresResolution).toBe(true);
+
+      const invWhileBlocked = await prisma.inventoryItem.findUnique({ where: { variantId: 'var-1-24' } });
+      expect(invWhileBlocked!.availableQty).toBe(0);
+
+      // Admin chooses REFUND -> paymentState=refund_pending + PENDING refund created, zero negative stock
+      const refundChoiceRes = await request.post(`/api/admin/orders/${lateOrderCNum}/verify-payment`, {
+        headers: { Cookie: `nava_admin_session=${adminCookie}` },
+        data: { verifiedTransactionId: refC, lateResolution: 'REFUND', notes: 'Sold out during expiry window' },
+      });
+      expect(refundChoiceRes.status()).toBe(200);
+      const refundChoiceJson = await refundChoiceRes.json();
+      expect(refundChoiceJson.order.paymentState).toBe('refund_pending');
+
+      const lateRefundRow = await prisma.refund.findFirst({ where: { orderId: lateOrderCDb!.id } });
+      expect(lateRefundRow).toBeTruthy();
+      expect(lateRefundRow!.status).toBe('PENDING');
+
+      const invAfterRefund = await prisma.inventoryItem.findUnique({ where: { variantId: 'var-1-24' } });
+      expect(invAfterRefund!.availableQty).toBe(0);
+
+      // Admin UI modal test on another expired out-of-stock order choosing BACKORDER
+      await prisma.inventoryItem.update({ where: { variantId: 'var-1-24' }, data: { availableQty: 2 } });
+      const lateOrderDRes = await request.post('/api/orders', { data: makeOrderPayload(`${Date.now()}4`) });
+      const lateOrderDNum = (await lateOrderDRes.json()).order.orderNumber;
+      const lateOrderDDb = await prisma.order.findUnique({ where: { orderNumber: lateOrderDNum } });
+      await prisma.inventoryReservation.updateMany({
+        where: { orderId: lateOrderDDb!.id },
+        data: { expiresAt: new Date(Date.now() - 20 * 60 * 1000) },
+      });
+      await request.post('/api/cron/release-reservations', {
+        headers: { Authorization: `Bearer ${CRON_SECRET}` },
+      });
+      await prisma.order.update({
+        where: { id: lateOrderDDb!.id },
+        data: { paymentState: 'paid_late' },
+      });
+      await prisma.inventoryItem.update({ where: { variantId: 'var-1-24' }, data: { availableQty: 0 } });
+
+      await page.context().addCookies([
+        { name: 'nava_admin_session', value: adminCookie, domain: '127.0.0.1', path: '/' },
+      ]);
+      await page.goto('/admin/payments');
+      await page.click(`[data-testid="approve-payment-btn-${lateOrderDNum}"]`);
+      const refD = `4466${Date.now().toString().slice(-8)}`;
+      await page.fill('[data-testid="approve-bank-ref-input"]', refD);
+      await page.click('[data-testid="confirm-review-decision-btn"]');
+      await expect(page.locator('[data-testid="resolve-late-backorder-btn"]')).toBeVisible({ timeout: 10000 });
+      await page.click('[data-testid="resolve-late-backorder-btn"]');
+      await expect(page.locator(`[data-testid="review-row-${lateOrderDNum}"]`)).toHaveCount(0, { timeout: 10000 });
+
+      const invAfterBackorder = await prisma.inventoryItem.findUnique({ where: { variantId: 'var-1-24' } });
+      expect(invAfterBackorder!.availableQty).toBe(0);
+    } finally {
+      if (invBefore) {
+        await prisma.inventoryItem.update({
+          where: { variantId: 'var-1-24' },
+          data: { availableQty: invBefore.availableQty },
+        });
+      }
+    }
+  });
 });

@@ -47,6 +47,7 @@ export async function POST(
       const rejected = await OrderService.rejectPayment(targetOrder.orderNumber, {
         reason: rejectReason,
         rejectedByUserId: session.userId,
+        notes: typeof body.notes === 'string' ? body.notes.trim() || undefined : undefined,
       });
       return NextResponse.json({
         success: true,
@@ -62,6 +63,18 @@ export async function POST(
       );
     }
 
+    let lateResolution: 'REFUND' | 'BACKORDER' | undefined;
+    if (body.lateResolution !== undefined && body.lateResolution !== null) {
+      const normalized = String(body.lateResolution).trim().toUpperCase();
+      if (normalized !== 'REFUND' && normalized !== 'BACKORDER') {
+        return NextResponse.json(
+          { error: 'Validation failed', message: 'lateResolution must be "REFUND" or "BACKORDER".' },
+          { status: 422 }
+        );
+      }
+      lateResolution = normalized;
+    }
+
     const order = await OrderService.getAdminOrder(id);
     if (!order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
@@ -72,16 +85,29 @@ export async function POST(
       verifiedByUserId: session.userId,
       amountPaise: body.amountPaise || order.totalPaise,
       notes: typeof body.notes === 'string' ? body.notes.trim() || undefined : undefined,
+      lateResolution,
+      viaAdminApproval: true,
     });
 
     return NextResponse.json({
       success: true,
       order: OrderService.sanitizeOrder(verified),
-      message: 'Payment verified successfully and credited to order.',
+      message:
+        verified.paymentState === 'refund_pending'
+          ? 'Late payment recorded and customer refund initiated (stock exhausted).'
+          : 'Payment verified successfully and credited to order.',
     });
   } catch (err: unknown) {
     if (err instanceof ConflictError) {
-      return NextResponse.json({ error: 'Conflict', message: err.message }, { status: 409 });
+      const requiresResolution = err.message.startsWith('STOCK_EXHAUSTED:');
+      return NextResponse.json(
+        {
+          error: requiresResolution ? 'STOCK_UNAVAILABLE' : 'Conflict',
+          ...(requiresResolution ? { code: 'STOCK_EXHAUSTED', requiresResolution: true } : {}),
+          message: err.message,
+        },
+        { status: 409 }
+      );
     }
     if (err instanceof ValidationError) {
       return NextResponse.json({ error: 'Validation failed', message: err.message }, { status: 422 });

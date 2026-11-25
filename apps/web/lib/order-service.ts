@@ -1108,6 +1108,8 @@ export class OrderService {
       verifiedByUserId: string;
       amountPaise: number;
       notes?: string;
+      lateResolution?: 'REFUND' | 'BACKORDER';
+      viaAdminApproval?: boolean;
     }
   ): Promise<OrderDto> {
     const order = await this.getOrder(orderNumber);
@@ -1128,12 +1130,17 @@ export class OrderService {
         paymentMethod: order.paymentMethod,
       });
 
-    // Guard: Prevent verifying manually cancelled/rejected orders (unless late-payment expired)
-    if (order.status === 'CANCELLED' && currentPaymentState !== 'expired') {
+    // Guard: Prevent verifying manually cancelled/rejected orders (unless late-payment expired/paid_late)
+    if (order.status === 'CANCELLED' && currentPaymentState !== 'expired' && currentPaymentState !== 'paid_late') {
       throw new ValidationError(`Cannot verify payment: Order ${orderNumber} is cancelled.`);
     }
 
-    assertPaymentLifecycleTransition(currentPaymentState, 'paid');
+    const isLateState = currentPaymentState === 'expired' || currentPaymentState === 'paid_late';
+    if (currentPaymentState !== 'expired') {
+      assertPaymentLifecycleTransition(currentPaymentState, 'paid');
+    } else {
+      assertPaymentLifecycleTransition('expired', 'paid_late');
+    }
 
     // Guard: Amount verification integrity
     if (input.amountPaise !== order.totalPaise) {
@@ -1143,7 +1150,7 @@ export class OrderService {
     }
 
     const normVerifiedId = input.verifiedTransactionId.trim().toUpperCase();
-    const result = PaymentService.verifyUpiPayment({
+    const result = PaymentService.validateUpiVerification({
       orderNumber: order.orderNumber,
       verifiedTransactionId: normVerifiedId,
       verifiedByUserId: input.verifiedByUserId,
@@ -1166,6 +1173,8 @@ export class OrderService {
     }
 
     const decisionTimestamp = new Date();
+    let finalPaymentState: PaymentLifecycleState = 'paid';
+    let finalOrderStatus: OrderStatus = nextStatus;
 
     // Atomic interactive database transaction
     try {
@@ -1187,35 +1196,12 @@ export class OrderService {
           );
         }
 
-        // Update Order Status & Explicit Payment State
-        await tx.order.update({
-          where: { orderNumber },
-          data: {
-            status: nextStatus,
-            paymentState: 'paid',
-            timerPausedAt: null,
-            verificationDeadlineAt: null,
-          },
-        });
-
-        // Update the exact payment record by unique ID
-        await tx.payment.update({
-          where: { id: existingPayment.id },
-          data: {
-            status: 'VERIFIED',
-            verifiedTransactionId: normVerifiedId,
-            verifiedAt: result.verifiedAt,
-            verifiedByUserId: result.verifiedByUserId,
-            verificationNotes: input.notes || null,
-          },
-        });
-
-        // Enforce HELD_STOCK_UNAVAILABLE or re-allocate stock cleanly on late-payment approval
         const linkedReservations = await tx.inventoryReservation.findMany({
           where: { orderId: order.id },
         });
 
         const hasActivePending =
+          !isLateState &&
           linkedReservations.length > 0 &&
           linkedReservations.every(
             (r) =>
@@ -1223,13 +1209,16 @@ export class OrderService {
               (r.status === 'PENDING' && (r.expiresAt >= decisionTimestamp || Boolean(order.timerPausedAt)))
           );
 
+        const sortedOrderItems = [...order.items].sort((a, b) => a.variantId.localeCompare(b.variantId));
+        let resolvedAction = 'PAYMENT_VERIFIED';
+
         if (hasActivePending) {
           await tx.inventoryReservation.updateMany({
             where: { orderId: order.id, status: 'PENDING' },
             data: { status: 'CONFIRMED' },
           });
 
-          for (const item of order.items) {
+          for (const item of sortedOrderItems) {
             await tx.inventoryItem.updateMany({
               where: { variantId: item.variantId },
               data: {
@@ -1239,34 +1228,105 @@ export class OrderService {
             });
           }
         } else {
-          // Late payment approval after 15-min expiry: attempt safe direct allocation from available stock
-          const sortedOrderItems = [...order.items].sort((a, b) => a.variantId.localeCompare(b.variantId));
+          // Late / expired / released reservation: always re-check live stock
+          const shortages: string[] = [];
+          const invMap = new Map<string, number>();
           for (const item of sortedOrderItems) {
             const inv = await tx.inventoryItem.findUnique({ where: { variantId: item.variantId } });
-            if (!inv || inv.availableQty < item.quantity) {
-              await tx.inventoryReservation.updateMany({
-                where: { orderId: order.id, status: 'PENDING' },
-                data: { status: 'HELD_STOCK_UNAVAILABLE' as any },
-              });
-              throw new ConflictError(
-                `Cannot verify late payment for order ${order.orderNumber}: Stock reservation expired and current stock (${inv?.availableQty ?? 0}) is insufficient for ${item.title}.`
-              );
+            const available = inv?.availableQty ?? 0;
+            invMap.set(item.variantId, available);
+            if (available < item.quantity) {
+              shortages.push(`${item.title} (need ${item.quantity}, available ${available})`);
             }
           }
-          for (const item of sortedOrderItems) {
-            await tx.inventoryItem.update({
-              where: { variantId: item.variantId },
+
+          if (shortages.length > 0 && !input.lateResolution) {
+            throw new ConflictError(
+              `STOCK_EXHAUSTED: Insufficient stock for late approval on order ${order.orderNumber} (${shortages.join('; ')}). Admin must choose "refund" or "backorder".`
+            );
+          }
+
+          if (shortages.length > 0 && input.lateResolution === 'REFUND') {
+            finalPaymentState = 'refund_pending';
+            finalOrderStatus = 'CANCELLED';
+            resolvedAction = 'PAYMENT_VERIFIED_REFUND_INITIATED';
+
+            await tx.inventoryReservation.updateMany({
+              where: { orderId: order.id, status: { in: ['PENDING', 'EXPIRED'] } },
+              data: { status: 'RELEASED' },
+            });
+
+            await tx.refund.create({
               data: {
-                availableQty: { decrement: item.quantity },
-                allocatedSoldQty: { increment: item.quantity },
+                orderId: order.id,
+                paymentId: existingPayment.id,
+                amountPaise: order.totalPaise,
+                status: 'PENDING',
+                reason: `Late payment verified after stock exhaustion (${shortages.join('; ')})`,
+                idempotencyKey: `late_stock_refund_${order.id}_${existingPayment.id}`,
               },
             });
+          } else if (shortages.length > 0 && input.lateResolution === 'BACKORDER') {
+            resolvedAction = 'PAYMENT_VERIFIED_BACKORDER';
+            for (const item of sortedOrderItems) {
+              const available = invMap.get(item.variantId) ?? 0;
+              const take = Math.min(available, item.quantity);
+              if (take > 0) {
+                await tx.inventoryItem.update({
+                  where: { variantId: item.variantId },
+                  data: {
+                    availableQty: { decrement: take },
+                    allocatedSoldQty: { increment: take },
+                  },
+                });
+              }
+            }
+            await tx.inventoryReservation.updateMany({
+              where: { orderId: order.id, status: { in: ['PENDING', 'EXPIRED'] } },
+              data: { status: 'CONFIRMED' },
+            });
+          } else {
+            for (const item of sortedOrderItems) {
+              await tx.inventoryItem.update({
+                where: { variantId: item.variantId },
+                data: {
+                  availableQty: { decrement: item.quantity },
+                  allocatedSoldQty: { increment: item.quantity },
+                },
+              });
+            }
+            await tx.inventoryReservation.updateMany({
+              where: { orderId: order.id, status: { in: ['PENDING', 'EXPIRED'] } },
+              data: { status: 'CONFIRMED' },
+            });
           }
-          await tx.inventoryReservation.updateMany({
-            where: { orderId: order.id, status: { in: ['PENDING', 'EXPIRED'] } },
-            data: { status: 'CONFIRMED' },
-          });
         }
+
+        await tx.order.update({
+          where: { orderNumber },
+          data: {
+            status: finalOrderStatus,
+            paymentState: finalPaymentState,
+            timerPausedAt: null,
+            verificationDeadlineAt: null,
+          },
+        });
+
+        await tx.payment.update({
+          where: { id: existingPayment.id },
+          data: {
+            status: 'VERIFIED',
+            verifiedTransactionId: normVerifiedId,
+            verifiedAt: result.verifiedAt,
+            verifiedByUserId: result.verifiedByUserId,
+            verificationNotes:
+              input.lateResolution === 'BACKORDER'
+                ? `[BACKORDER] ${input.notes || 'Approved as backorder after stock check'}`
+                : input.lateResolution === 'REFUND'
+                ? `[LATE_STOCK_REFUND] ${input.notes || 'Stock exhausted; refund initiated'}`
+                : input.notes || null,
+          },
+        });
 
         // Safe check for valid user foreign key in audit log
         let auditUserId: string | null = null;
@@ -1284,19 +1344,21 @@ export class OrderService {
         await tx.auditLog.create({
           data: {
             userId: auditUserId,
-            action: 'PAYMENT_VERIFIED',
+            action: resolvedAction,
             entity: 'Payment',
             entityId: existingPayment.id,
             oldValues: { status: existingPayment.status, paymentState: currentPaymentState },
             newValues: {
               decision: 'APPROVE',
               status: 'VERIFIED',
-              paymentState: 'paid',
+              paymentState: finalPaymentState,
+              enteredReference: normVerifiedId,
               enteredUtr: existingPayment.claimedUtr || null,
               verifiedTransactionId: normVerifiedId,
               verifiedBy: input.verifiedByUserId,
               decidedAt: decisionTimestamp.toISOString(),
               notes: input.notes || null,
+              lateResolution: input.lateResolution || null,
               orderNumber,
             },
           },
@@ -1331,8 +1393,9 @@ export class OrderService {
     }
 
     // In-memory state updated ONLY AFTER database transaction commits
-    order.status = nextStatus;
-    order.paymentState = 'paid';
+    PaymentService.recordVerifiedUpi(order.orderNumber, normVerifiedId, input.verifiedByUserId);
+    order.status = finalOrderStatus;
+    order.paymentState = finalPaymentState;
     order.timerPausedAt = null;
     order.verificationDeadlineAt = null;
     if (order.payment) {
@@ -1347,10 +1410,12 @@ export class OrderService {
     memoryOrders.set(order.orderNumber, order);
 
     try {
-      const { NotificationService } = await import('./notification-service');
-      await NotificationService.sendOrderConfirmationNotifications(order);
-      if (order.status === 'SHIPPED' || order.status === 'OUT_FOR_DELIVERY' || order.payment?.courierAwb) {
-        await NotificationService.sendShipmentDispatchedNotifications(order);
+      if (finalPaymentState === 'paid') {
+        const { NotificationService } = await import('./notification-service');
+        await NotificationService.sendOrderConfirmationNotifications(order);
+        if (order.status === 'SHIPPED' || order.status === 'OUT_FOR_DELIVERY' || order.payment?.courierAwb) {
+          await NotificationService.sendShipmentDispatchedNotifications(order);
+        }
       }
       // Note: Cashback & referral rewards are intentionally deferred until DELIVERED + returnWindowDays.
     } catch (_notifErr) {}
@@ -1365,8 +1430,13 @@ export class OrderService {
    */
   static async rejectPayment(
     orderNumber: string,
-    input: { reason: string; rejectedByUserId: string }
+    input: { reason: string; rejectedByUserId: string; notes?: string }
   ): Promise<OrderDto> {
+    const cleanReason = (input.reason || '').trim();
+    if (!cleanReason) {
+      throw new ValidationError('Rejection reason is required.');
+    }
+
     const order = await this.getOrder(orderNumber);
     if (!order) {
       throw new NotFoundError(`Order ${orderNumber} not found.`);
@@ -1450,10 +1520,12 @@ export class OrderService {
             status: 'CANCELLED',
             paymentState: 'failed',
             paymentStatus: 'REJECTED',
+            enteredReference: order.payment?.claimedUtr || null,
             enteredUtr: order.payment?.claimedUtr || null,
             rejectedBy: input.rejectedByUserId,
             decidedAt: new Date().toISOString(),
-            reason: input.reason,
+            reason: cleanReason,
+            notes: input.notes || cleanReason,
             orderNumber,
           },
         },
@@ -1624,7 +1696,15 @@ export class OrderService {
           where.status = filters.status;
         }
         if (filters?.paymentState) {
-          where.paymentState = filters.paymentState;
+          const states = filters.paymentState
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+          if (states.length > 1) {
+            where.paymentState = { in: states };
+          } else if (states.length === 1) {
+            where.paymentState = states[0];
+          }
         }
         if (filters?.paymentMethod) {
           where.paymentMethod = filters.paymentMethod;
