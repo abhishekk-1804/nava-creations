@@ -1093,7 +1093,7 @@ export class CatalogService {
           name: matchingCat.name,
           slug: matchingCat.slug,
           description: matchingCat.description || `Curated artisanal collection featuring handcrafted ${matchingCat.name}.`,
-          coverImageUrl: 'https://images.unsplash.com/photo-1611591475850-53818e69234b?auto=format&fit=crop&w=1200&q=80',
+          coverImageUrl: '/branding/sample-chuda-1.jpg',
           status: 'PUBLISHED',
           displayOrder: 99,
         };

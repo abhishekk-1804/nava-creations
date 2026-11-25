@@ -49,7 +49,7 @@ export const SAMPLE_COLLECTIONS: CollectionDto[] = [
     name: 'Bridal Edit 2026',
     slug: 'bridal-edit-2026',
     description: 'Curated royal bridal bangles, Kundan kadas, and statement heirloom accessories.',
-    coverImageUrl: 'https://images.unsplash.com/photo-1611591475850-53818e69234b?auto=format&fit=crop&w=1200&q=80',
+    coverImageUrl: '/branding/sample-chuda-1.jpg',
     status: 'PUBLISHED',
     displayOrder: 1,
     productCount: 4,
@@ -79,7 +79,7 @@ export const SAMPLE_COLLECTIONS: CollectionDto[] = [
     name: 'Kundan Artistry',
     slug: 'kundan-artistry',
     description: 'Traditional Jadau and Kundan stonework set in antique gold finish by master Bengaluru artisans.',
-    coverImageUrl: 'https://images.unsplash.com/photo-1611591475850-53818e69234b?auto=format&fit=crop&w=1200&q=80',
+    coverImageUrl: '/branding/sample-chuda-1.jpg',
     status: 'PUBLISHED',
     displayOrder: 4,
     productCount: 3,
@@ -108,7 +108,7 @@ export const SAMPLE_PRODUCTS: (ProductDto & { isDevelopmentPlaceholder?: boolean
     images: [
       {
         id: 'img-1',
-        url: 'https://images.unsplash.com/photo-1611591475850-53818e69234b?auto=format&fit=crop&w=1000&q=80',
+        url: '/branding/sample-chuda-1.jpg',
         altText: 'Regal Kundan Bridal Chuda & Kada Set - Front View',
         isPrimary: true,
         displayOrder: 1,

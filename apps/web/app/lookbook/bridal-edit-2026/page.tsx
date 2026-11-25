@@ -38,21 +38,30 @@ export default function BridalLookbookPage() {
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href="/nava-bridal-edit-2026.pdf"
+              download="nava-bridal-edit-2026.pdf"
+              data-testid="lookbook-download-pdf-link"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-brand-maroon text-white hover:bg-brand-deepMaroon rounded-lg text-xs font-semibold transition-all shadow-sm min-h-[44px]"
+            >
+              <span>Download Lookbook (PDF)</span>
+            </a>
+
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-brand-maroon text-white hover:bg-brand-deepMaroon rounded-lg text-xs font-semibold transition-all shadow-sm"
-              title="Print or Save as PDF"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-stone-300 text-stone-800 hover:bg-stone-50 rounded-lg text-xs font-semibold transition-all min-h-[44px]"
+              title="Print Guide"
             >
-              <span>Print / Save as PDF</span>
+              <span>Print Guide</span>
             </button>
 
             <a
               href={primaryWhatsAppUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold transition-colors shadow-sm"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold transition-colors shadow-sm min-h-[44px]"
             >
               <WhatsAppIcon className="w-3.5 h-3.5" />
               <span>WhatsApp Concierge</span>
@@ -388,6 +397,19 @@ export default function BridalLookbookPage() {
           </div>
         </section>
       </main>
+
+      <style jsx global>{`
+        @media print {
+          @page {
+            size: A4;
+            margin: 12mm;
+          }
+          body {
+            background: #ffffff !important;
+            color: #1c1917 !important;
+          }
+        }
+      `}</style>
     </div>
   );
 }

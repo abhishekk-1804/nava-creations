@@ -92,13 +92,23 @@ export default async function CollectionPage({ params }: CollectionPageProps) {
           )}
           <div className="pt-2 flex flex-wrap gap-4 items-center">
             {slug === 'bridal-edit-2026' && (
-              <Link
-                href="/lookbook/bridal-edit-2026"
-                className="inline-flex items-center gap-2 px-6 py-3 bg-brand-gold text-stone-900 rounded-lg text-xs font-bold hover:bg-brand-lightGold transition-all shadow-md"
-              >
-                <span>Download 2026 Lookbook (PDF)</span>
-                <ArrowRightIcon className="w-3.5 h-3.5" />
-              </Link>
+              <>
+                <a
+                  href="/nava-bridal-edit-2026.pdf"
+                  download="nava-bridal-edit-2026.pdf"
+                  data-testid="collection-download-lookbook-pdf"
+                  className="inline-flex items-center gap-2 px-6 py-3 bg-brand-gold text-stone-900 rounded-lg text-xs font-bold hover:bg-brand-lightGold transition-all shadow-md min-h-[44px]"
+                >
+                  <span>Download 2026 Lookbook (PDF)</span>
+                  <ArrowRightIcon className="w-3.5 h-3.5" />
+                </a>
+                <Link
+                  href="/lookbook/bridal-edit-2026"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-brand-lightGold hover:text-white underline underline-offset-4 py-2 min-h-[44px]"
+                >
+                  <span>Online Trousseau Guide &rarr;</span>
+                </Link>
+              </>
             )}
 
             <a

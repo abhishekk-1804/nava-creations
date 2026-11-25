@@ -119,7 +119,7 @@ export function ProductCard({ product }: ProductCardProps) {
           height={480}
           decoding="async"
           className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
-          loading="lazy"
+          loading="eager"
           onError={() => {
             if (imgSrc !== DEFAULT_PLACEHOLDER) {
               setImgSrc(DEFAULT_PLACEHOLDER);

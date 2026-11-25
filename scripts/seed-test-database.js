@@ -98,7 +98,7 @@ const SAMPLE_PRODUCTS = [
     isAvailable: true,
     categoryId: 'cat-bridal',
     images: [
-      { id: 'img-1', url: 'https://images.unsplash.com/photo-1611591475850-53818e69234b?auto=format&fit=crop&w=1000&q=80', isPrimary: true, displayOrder: 1 },
+      { id: 'img-1', url: '/branding/sample-chuda-1.jpg', isPrimary: true, displayOrder: 1 },
       { id: 'img-2', url: 'https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&w=1000&q=80', isPrimary: false, displayOrder: 2 },
     ],
     variants: [
@@ -203,7 +203,7 @@ const SAMPLE_PRODUCTS = [
     isAvailable: true,
     categoryId: 'cat-bridal',
     images: [
-      { id: 'img-jrn-1', url: 'https://images.unsplash.com/photo-1611591475850-53818e69234b?auto=format&fit=crop&w=1000&q=80', isPrimary: true, displayOrder: 1 },
+      { id: 'img-jrn-1', url: '/branding/sample-chuda-1.jpg', isPrimary: true, displayOrder: 1 },
     ],
     variants: [
       { id: 'var-jrn-24', sku: 'NAV-BDL-JRN-006-24', title: 'Size 2.4 (57.2 mm)', size: '2.4', colour: 'Deep Maroon & Gold', pricePaise: 349900, mrpPaise: 449900, stock: 25 },

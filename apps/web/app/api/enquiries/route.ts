@@ -4,6 +4,10 @@ import { prisma } from '@nava/db';
 import { buildWhatsAppLink } from '@/lib/config';
 import { isDatabaseAvailable } from '@/lib/catalog-service';
 import { EmailService } from '@/lib/email-service';
+import { MemoryRateLimiter } from '@/lib/rate-limiter';
+import { resolveClientIp } from '@/lib/proxy-trust';
+
+const enquiryRateLimiter = new MemoryRateLimiter();
 
 interface EnquiryPayload {
   name: string;
@@ -58,6 +62,16 @@ function sanitizeText(input: string): string {
 export async function POST(request: NextRequest) {
   try {
     cleanDeduplicationCache();
+
+    const { clientIp } = resolveClientIp(request);
+    const rateCheck = enquiryRateLimiter.check(`enquiry:${clientIp}`, 20, 15 * 60 * 1000);
+    if (!rateCheck.allowed) {
+      return NextResponse.json(
+        { error: 'Too many enquiries submitted. Please wait a few minutes or message us on WhatsApp.' },
+        { status: 429, headers: { 'Retry-After': String(rateCheck.resetInSeconds) } }
+      );
+    }
+    enquiryRateLimiter.recordFailure(`enquiry:${clientIp}`, 15 * 60 * 1000);
 
     const rawBody = await request.text();
     if (rawBody.length > 10000) {

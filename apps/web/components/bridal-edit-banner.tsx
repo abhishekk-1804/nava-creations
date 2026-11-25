@@ -82,12 +82,21 @@ export function BridalEditBanner({
               <ArrowRightIcon className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </Link>
 
-            <Link
-              href="/lookbook/bridal-edit-2026"
-              className="inline-flex items-center gap-2 px-6 py-3.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-sm font-semibold border border-brand-gold/50 transition-all backdrop-blur-sm"
+            <a
+              href="/nava-bridal-edit-2026.pdf"
+              download="nava-bridal-edit-2026.pdf"
+              data-testid="banner-download-lookbook-pdf"
+              className="inline-flex items-center gap-2 px-6 py-3.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-sm font-semibold border border-brand-gold/50 transition-all backdrop-blur-sm min-h-[44px]"
             >
               <SparklesIcon className="w-4 h-4 text-brand-gold" />
               <span>Download 2026 Lookbook (PDF)</span>
+            </a>
+
+            <Link
+              href="/lookbook/bridal-edit-2026"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-lightGold hover:text-white underline underline-offset-4 py-2 min-h-[44px]"
+            >
+              <span>View Interactive Guide &rarr;</span>
             </Link>
           </div>
         </div>

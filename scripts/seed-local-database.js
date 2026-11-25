@@ -132,7 +132,7 @@ const SAMPLE_PRODUCTS = [
     isAvailable: true,
     categoryId: 'cat-bridal',
     images: [
-      { id: 'img-1', url: 'https://images.unsplash.com/photo-1611591475850-53818e69234b?auto=format&fit=crop&w=1000&q=80', isPrimary: true, displayOrder: 1 },
+      { id: 'img-1', url: '/branding/sample-chuda-1.jpg', isPrimary: true, displayOrder: 1 },
       { id: 'img-2', url: 'https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&w=1000&q=80', isPrimary: false, displayOrder: 2 },
     ],
     variants: [
@@ -197,7 +197,7 @@ const SAMPLE_PRODUCTS = [
     isAvailable: true,
     categoryId: 'cat-hair',
     images: [
-      { id: 'img-5', url: 'https://images.unsplash.com/photo-1611591475850-53818e69234b?auto=format&fit=crop&w=1000&q=80', isPrimary: true, displayOrder: 1 },
+      { id: 'img-5', url: '/branding/sample-hair-1.jpg', isPrimary: true, displayOrder: 1 },
     ],
     variants: [
       { id: 'var-4-free', sku: 'NAV-HAR-MTP-004-OS', title: 'One Size / Free Size', size: 'Free Size', colour: 'Ivory Pearl & Champagne Gold', pricePaise: 279900, mrpPaise: 349900, stock: 15 },

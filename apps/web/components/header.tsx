@@ -17,6 +17,7 @@ import {
 
 export function Header() {
   const pathname = usePathname();
+  const isContactPage = pathname === '/contact';
   const router = useRouter();
   const { totalItems, openDrawer } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -43,7 +44,11 @@ export function Header() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-brand-ivory/95 backdrop-blur-md border-b border-brand-sand/80 shadow-sm transition-all print:hidden">
+      <header
+        className={`${
+          isContactPage ? 'relative' : 'sticky top-0'
+        } z-40 bg-brand-ivory/95 backdrop-blur-md border-b border-brand-sand/80 shadow-sm transition-all print:hidden`}
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-20 gap-4 xl:gap-8">
             {/* Mobile menu trigger */}
@@ -97,16 +102,18 @@ export function Header() {
 
             {/* Right Action Icons */}
             <div className="flex items-center space-x-2 sm:space-x-3">
-              {/* Search Toggle */}
-              <button
-                type="button"
-                onClick={() => setSearchOpen(!searchOpen)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-stone-700 hover:text-brand-maroon hover:bg-brand-cream/80 transition-colors focus:outline-none"
-                aria-label="Search accessories"
-                title="Search accessories"
-              >
-                <SearchIcon className="w-5 h-5" />
-              </button>
+              {/* Search Toggle (hidden on /contact to avoid sticky/floating search distraction) */}
+              {!isContactPage && (
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(!searchOpen)}
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-stone-700 hover:text-brand-maroon hover:bg-brand-cream/80 transition-colors focus:outline-none"
+                  aria-label="Search accessories"
+                  title="Search accessories"
+                >
+                  <SearchIcon className="w-5 h-5" />
+                </button>
+              )}
 
               {/* Customer Account */}
               <Link
@@ -143,7 +150,7 @@ export function Header() {
           </div>
 
           {/* Quick Search Dropdown */}
-          {searchOpen && (
+          {searchOpen && !isContactPage && (
             <div className="py-4 border-t border-brand-sand animate-fadeIn">
               <form onSubmit={handleSearchSubmit} className="max-w-2xl mx-auto flex items-center gap-2">
                 <input
