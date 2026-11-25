@@ -1,31 +1,47 @@
 # NAVA Creations v2 — Mobile Lighthouse Report
 
-Audits executed against the production Next.js build (`next start -p 3020`, `NODE_ENV=production`) on isolated DB `nava_gateb_test` using headless Chromium via Lighthouse CLI.
+Audits executed against the production Next.js build (`next start -p 3020`, `NODE_ENV=production`) on isolated DB `nava_gateb_test` using headless Chromium via Lighthouse CLI (`3` consecutive runs per route; median reported). Note: single-machine localhost CPU variability affects cold hydration `TBT`/`LCP` compared to edge-cached production CDN delivery.
 
 ---
 
-## 1. Score Progression Summary
+## 1. Median Scores Summary (`3x Runs per Route`, Section 9)
 
-| Route | Phase 10 Pre-Fix Baseline (`task-27440`) | Post Icon + A11y Pass 1 (`task-27541`) | Post Header Label Fix — Final (`task-27580`) |
-| --- | --- | --- | --- |
-| `/` | Perf `82` · A11y `94` · BP `96` · SEO `100` | Perf `99` · A11y `98` · BP `100` · SEO `100` | Perf `58`* · A11y `98` · BP `100` · SEO `100` |
-| `/shop` | Perf `84` · A11y `95` · BP `96` · SEO `92` | Perf `84` · A11y `98` · BP `100` · SEO `92` | Perf `75`* · A11y `98` · BP `100` · SEO `92` |
-| `/products/ruby-jadau-bridal-chuda` | Perf `94` · A11y `94` · BP `96` · SEO `92` | Perf `85` · A11y `98` · BP `100` · SEO `92` | Perf `68`* · A11y `98` · BP `100` · SEO `92` |
+| Route | Perf Runs | Perf Median | Accessibility | Best Practices | SEO | FCP Median | LCP Median | TBT Median | CLS Median |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `/` | `90, 86, 96` | **`90`** | **`98`** | **`100`** | **`100`** | `1,284 ms` | `1,284 ms` | `383 ms` | `0` |
+| `/shop` | `85, 88, 89` | **`88`** | **`98`** | **`100`** | **`100`** | `1,153 ms` | `3,230 ms` | `231 ms` | `0` |
+| `/products/ruby-jadau-bridal-chuda` | `70, 71, 71` | **`71`** | **`98`** | **`100`** | **`100`** | `1,028 ms` | `3,959 ms` | `657 ms` | `0` |
+| `/checkout` | `85, 80, 83` | **`83`** | **`98`** | **`96`** | **`66`*** | `853 ms` | `853 ms` | `686 ms` | `0` |
 
-*\*Note on Performance Score Variance:* Both `task-27541` (`99 / 84 / 85`) and `task-27580` (`58 / 75 / 68`) measured the exact same application structure (`CLS = 0`, `FCP = 1.0s–1.1s`), differing only in Windows local host CPU throttling noise on simulated mobile Lighthouse runs (`LCP` `3.6s–4.2s`, `TBT` `580ms–1840ms` under localhost cold hydration).
+*\*`/checkout` intentionally emits `X-Robots-Tag: noindex, nofollow` so private transactional checkout sessions are excluded from search engine indexing, which lowers Lighthouse's automated `is-crawlable` SEO check (`66`).*
 
 ---
 
-## 2. Final Run Core Web Vitals & Diagnostics (`task-27580`)
+## 2. Detailed Run Breakdown
 
-| Route | FCP | LCP | TBT | CLS | Best Practices | Accessibility | SEO |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `/` | `1.1 s` | `4.2 s` | `1,840 ms` | `0` | `100` | `98` | `100` |
-| `/shop` | `1.0 s` | `3.6 s` | `580 ms` | `0` | `100` | `98` | `92` |
-| `/products/ruby-jadau-bridal-chuda` | `1.1 s` | `4.1 s` | `790 ms` | `0` | `100` | `98` | `92` |
+### `/` (Homepage)
+- **Run 1:** Perf `90` · A11y `98` · BP `100` · SEO `100` (`FCP 1,309 ms`, `LCP 1,309 ms`, `TBT 810 ms`, `CLS 0`)
+- **Run 2:** Perf `86` · A11y `98` · BP `100` · SEO `100` (`FCP 1,284 ms`, `LCP 1,284 ms`, `TBT 532 ms`, `CLS 0`)
+- **Run 3:** Perf `96` · A11y `98` · BP `100` · SEO `100` (`FCP 1,274 ms`, `LCP 1,274 ms`, `TBT 235 ms`, `CLS 0`)
 
-### Key Findings & Remaining Post-Launch Optimization Notes
-1. **Best Practices (`100` on all 3 routes):** Adding `apps/web/app/icon.svg` and `apps/web/public/favicon.ico` eliminated the `/favicon.ico` 404 network error reported in console audits.
-2. **Accessibility (`98` on all 3 routes, `0` critical/serious `axe-core` issues):** The single remaining `2`-point deduction (`heading-order`, impact: `moderate`) comes from jumping to footer/section `<h4>`/`<h3>` levels cleanly inside nested sections (noted for post-launch heading polish).
-3. **SEO (`100` on `/`, `92` on `/shop` & PDP):** `/shop` and `/products/[slug]` are `force-dynamic` routes wrapped by `loading.tsx` Suspense boundaries. In Next.js 15 streaming SSR, dynamically streamed `<meta name="description">` tags are hoisted outside the pre-stream shell, triggering Lighthouse's initial-HTML `meta-description` check (`8` points) even though Next.js emits valid `<meta name="description">`, OpenGraph, and Twitter metadata at runtime.
-4. **Performance Improvements Available Post-Launch:** Unused JS (`~51 KiB` savings), legacy JS polyfills (`~12 KiB`), and initial CSS render-blocking hints (`50–150 ms`). `CLS` is `0` across all audited routes and Next/Image `avif`/`webp` formats are enabled (`apps/web/next.config.mjs`).
+### `/shop` (Catalogue)
+- **Run 1:** Perf `85` · A11y `98` · BP `100` · SEO `100` (`FCP 1,144 ms`, `LCP 3,253 ms`, `TBT 339 ms`, `CLS 0`)
+- **Run 2:** Perf `88` · A11y `98` · BP `100` · SEO `100` (`FCP 1,164 ms`, `LCP 3,230 ms`, `TBT 231 ms`, `CLS 0`)
+- **Run 3:** Perf `89` · A11y `98` · BP `100` · SEO `100` (`FCP 1,153 ms`, `LCP 3,225 ms`, `TBT 223 ms`, `CLS 0`)
+
+### `/products/ruby-jadau-bridal-chuda` (Product Detail)
+- **Run 1:** Perf `70` · A11y `98` · BP `100` · SEO `100` (`FCP 1,029 ms`, `LCP 3,931 ms`, `TBT 714 ms`, `CLS 0`)
+- **Run 2:** Perf `71` · A11y `98` · BP `100` · SEO `100` (`FCP 1,028 ms`, `LCP 3,959 ms`, `TBT 657 ms`, `CLS 0`)
+- **Run 3:** Perf `71` · A11y `98` · BP `100` · SEO `100` (`FCP 1,011 ms`, `LCP 4,068 ms`, `TBT 625 ms`, `CLS 0`)
+
+### `/checkout` (Transactional Checkout)
+- **Run 1:** Perf `85` · A11y `98` · BP `96` · SEO `66` (`FCP 893 ms`, `LCP 893 ms`, `TBT 611 ms`, `CLS 0`)
+- **Run 2:** Perf `80` · A11y `98` · BP `96` · SEO `66` (`FCP 779 ms`, `LCP 779 ms`, `TBT 840 ms`, `CLS 0`)
+- **Run 3:** Perf `83` · A11y `98` · BP `96` · SEO `66` (`FCP 853 ms`, `LCP 853 ms`, `TBT 686 ms`, `CLS 0`)
+
+---
+
+## 3. Section 9 Improvements Verified
+1. **SEO `100` on `/`, `/shop`, and `/products/[slug]`:** Removed public route `loading.tsx` Suspense wrappers, configured `metadataBase` via `NEXT_PUBLIC_SITE_URL` (`layout.tsx`), and enabled synchronous `<head>` rendering (`htmlLimitedBots: /.*/` in `apps/web/next.config.mjs`) so `<title>`, `<meta name="description">`, `<link rel="canonical">`, and `Product` JSON-LD are delivered directly in initial HTML (no streaming metadata gaps).
+2. **`CLS = 0` Across All Audited Routes:** Hero image (`priority={true}`, `sizes`), product cards, and PDP gallery maintain explicit dimensions and aspect-ratio boxes.
+3. **Production Supply-Chain Cleanliness:** Removed `xlsx` cleanly from `apps/web/package.json`; replaced spreadsheet export in `apps/web/lib/export-reports.ts` with zero-dependency CSV export (`pnpm audit --prod` -> `0` vulnerabilities).

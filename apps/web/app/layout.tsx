@@ -3,8 +3,22 @@ import './globals.css';
 import { CartProvider } from '@/lib/cart-context';
 import { StorefrontShell } from '@/components/storefront-shell';
 
+function resolvePublicBaseUrl(): string {
+  const candidate = (
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    'https://navacreations.com'
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  if (!candidate || /localhost|127\.0\.0\.1/i.test(candidate)) {
+    return 'https://navacreations.com';
+  }
+  return candidate;
+}
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'),
+  metadataBase: new URL(resolvePublicBaseUrl()),
   title: 'NAVA CREATIONS Bengaluru | Bespoke Bridal Bangles & Kundan Jewellery',
   description:
     'Handcrafted bridal bangles, regal Kundan jewellery, bespoke bridal chudas, and festive wedding return gifts crafted in Bengaluru, Karnataka.',
@@ -48,7 +62,7 @@ export default function RootLayout({
     name: 'NAVA CREATIONS',
     description:
       'Bespoke handcrafted bangles, bridal jewellery, and Indian festive accessories atelier in Bengaluru.',
-    url: process.env.NEXT_PUBLIC_APP_URL || 'https://navacreations.com',
+    url: resolvePublicBaseUrl(),
     telephone: '+91 72046 28513',
     address: {
       '@type': 'PostalAddress',

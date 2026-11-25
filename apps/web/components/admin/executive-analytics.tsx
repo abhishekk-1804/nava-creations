@@ -179,11 +179,11 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
         <div className="flex items-center gap-2 flex-wrap" data-testid="export-buttons-group">
           <button
             onClick={() => handleExport('excel')}
-            data-testid="export-excel-btn"
+            data-testid="export-csv-btn"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-emerald-300 text-emerald-800 rounded-lg text-xs font-semibold hover:bg-emerald-50 transition-colors shadow-sm"
           >
             <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
-            <span>Export Excel (.xlsx)</span>
+            <span>Export CSV (.csv)</span>
           </button>
           <button
             onClick={() => handleExport('pdf')}

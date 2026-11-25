@@ -6,7 +6,6 @@ import { ShoppingBagIcon, AlertCircleIcon } from '@/components/admin-icons';
 import { CheckIcon } from '@/components/icons';
 import { OrderDto } from '@/lib/order-service';
 import {
-  exportOrdersToExcel,
   exportOrdersToPdf,
   exportOrdersToWord,
 } from '@/lib/export-reports';
@@ -464,17 +463,10 @@ export default function AdminOrdersPage() {
               type="button"
               onClick={handleExportCsv}
               data-testid="orders-export-csv-btn"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-stone-300 text-stone-800 rounded-lg text-xs font-semibold hover:bg-stone-50 transition-colors shadow-sm"
-            >
-              <span>Export CSV (.csv)</span>
-            </button>
-            <button
-              onClick={() => exportOrdersToExcel(orders)}
-              data-testid="orders-export-excel-btn"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-emerald-300 text-emerald-800 rounded-lg text-xs font-semibold hover:bg-emerald-50 transition-colors shadow-sm"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-              <span>Export Excel (.xlsx)</span>
+              <span>Export CSV (.csv)</span>
             </button>
             <button
               onClick={() => exportOrdersToPdf(orders)}

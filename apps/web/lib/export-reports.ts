@@ -1,6 +1,5 @@
 'use client';
 
-import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { ExecutiveAnalyticsDto } from '@/lib/analytics-service';
@@ -21,111 +20,113 @@ const formatRupees = (amount: number): string => {
   }).format(amount);
 };
 
+function escapeCsvCell(value: unknown): string {
+  const raw = String(value ?? '');
+  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function downloadCsvFile(rows: Array<Array<unknown>>, filename: string): void {
+  const csvContent = '\uFEFF' + rows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export function exportAnalyticsToExcel(analytics: ExecutiveAnalyticsDto, orders: OrderDto[] = [], period: string = 'All Time'): void {
-  const wb = XLSX.utils.book_new();
-
-  // Sheet 1: Executive KPIs
-  const kpiData = [
-    { KPI: 'Report Period', Value: period },
-    { KPI: 'Gross Revenue', Value: formatRupees(analytics.grossRevenueRupees) },
-    { KPI: 'Total Orders', Value: analytics.totalOrders },
-    { KPI: 'Average Order Value (AOV)', Value: formatRupees(analytics.averageOrderValueRupees) },
-    { KPI: 'Gross Margin %', Value: `${analytics.grossMarginPercent}%` },
-    { KPI: 'Estimated EBITDA', Value: formatRupees(analytics.estimatedEbitdaRupees) },
-    { KPI: 'EBITDA Margin %', Value: `${analytics.ebitdaPercent}%` },
-    { KPI: 'Net Margin', Value: formatRupees(analytics.netMarginRupees) },
-    { KPI: 'Net Margin %', Value: `${analytics.netMarginPercent}%` },
-    { KPI: 'Marketing ROAS', Value: `${analytics.marketingRoas}x` },
-    { KPI: 'Marketing Conversion Rate', Value: `${analytics.marketingConversionRate}%` },
-    { KPI: 'Report Generated At', Value: formatIndianDateTime(new Date()) },
+  const rows: Array<Array<unknown>> = [
+    ['NAVA CREATIONS — EXECUTIVE ANALYTICS & ORDERS REPORT'],
+    ['Report Period', period],
+    ['Generated At', formatIndianDateTime(new Date())],
+    [],
+    ['Metric', 'Value'],
+    ['Gross Revenue', formatRupees(analytics.grossRevenueRupees)],
+    ['Total Orders', analytics.totalOrders],
+    ['Average Order Value (AOV)', formatRupees(analytics.averageOrderValueRupees)],
+    ['Gross Margin %', `${analytics.grossMarginPercent}%`],
+    ['Estimated EBITDA', formatRupees(analytics.estimatedEbitdaRupees)],
+    ['EBITDA Margin %', `${analytics.ebitdaPercent}%`],
+    ['Net Margin', formatRupees(analytics.netMarginRupees)],
+    ['Net Margin %', `${analytics.netMarginPercent}%`],
+    ['Marketing ROAS', `${analytics.marketingRoas}x`],
+    ['Marketing Conversion Rate', `${analytics.marketingConversionRate}%`],
+    [],
+    ['Order Number', 'Date Placed', 'Customer Name', 'Customer Phone', 'City', 'Payment Method', 'Order Status', 'Amount', 'Claimed UTR', 'Bank Txn ID', 'Payment Verified'],
   ];
-  const wsKpis = XLSX.utils.json_to_sheet(kpiData);
-  XLSX.utils.book_append_sheet(wb, wsKpis, 'Executive_KPIs');
 
-  // Sheet 2: Size & Collection Analytics
-  const sizeData = [
-    { Dimension: 'Bangle Size 2.2 (54.0 mm)', Share: '24%', DailyVelocity: '3.8 units/day', TargetCover: '42 Days', Status: 'Healthy' },
-    { Dimension: 'Bangle Size 2.4 (57.2 mm)', Share: '38%', DailyVelocity: '6.1 units/day', TargetCover: '18 Days', Status: 'Reorder Soon' },
-    { Dimension: 'Bangle Size 2.6 (60.3 mm)', Share: '26%', DailyVelocity: '4.2 units/day', TargetCover: '31 Days', Status: 'Healthy' },
-    { Dimension: 'Bangle Size 2.8 (63.5 mm)', Share: '12%', DailyVelocity: '1.9 units/day', TargetCover: '8 Days', Status: 'Critical' },
-  ];
-  const wsSizes = XLSX.utils.json_to_sheet(sizeData);
-  XLSX.utils.book_append_sheet(wb, wsSizes, 'Size_Analytics');
-
-  // Sheet 3: Orders and UTR Ledger
-  const ordersData = (orders.length > 0 ? orders : []).map((o) => ({
-    'Order Number': o.orderNumber,
-    'Date Placed': o.createdAt ? formatIndianDate(o.createdAt) : formatIndianDate(new Date()),
-    'Customer Name': o.shippingAddress?.name || 'Customer',
-    'Customer Phone': o.shippingAddress?.phone || '',
-    'City': o.shippingAddress?.city || '',
-    'Payment Method': o.paymentMethod === 'UPI_MERCHANT_QR' ? 'UPI QR' : 'COD',
-    'Order Status': o.status,
-    'Amount': formatRupees(o.totalPaise / 100),
-    'Claimed UTR': o.payment?.claimedUtr || 'N/A',
-    'Bank Txn ID': o.payment?.verifiedTransactionId || 'N/A',
-    'Payment Verified': o.payment?.verifiedAt ? 'YES' : 'PENDING',
-  }));
-
-  const wsOrders = XLSX.utils.json_to_sheet(
-    ordersData.length > 0
-      ? ordersData
-      : [{ 'Status': 'No orders in selected window' }]
-  );
-  XLSX.utils.book_append_sheet(wb, wsOrders, 'Orders_and_UTR_Ledger');
+  for (const o of orders) {
+    rows.push([
+      o.orderNumber,
+      o.createdAt ? formatIndianDate(o.createdAt) : formatIndianDate(new Date()),
+      o.shippingAddress?.name || 'Customer',
+      o.shippingAddress?.phone || '',
+      o.shippingAddress?.city || '',
+      o.paymentMethod === 'UPI_MERCHANT_QR' ? 'UPI QR' : 'COD',
+      o.status,
+      formatRupees(o.totalPaise / 100),
+      o.payment?.claimedUtr || 'N/A',
+      o.payment?.verifiedTransactionId || 'N/A',
+      o.payment?.verifiedAt ? 'YES' : 'PENDING',
+    ]);
+  }
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  XLSX.writeFile(wb, `NAVA_Executive_Analytics_${timestamp}.xlsx`);
+  downloadCsvFile(rows, `NAVA_Executive_Analytics_${timestamp}.csv`);
 }
 
 export function exportOrdersToExcel(orders: OrderDto[]): void {
-  const wb = XLSX.utils.book_new();
+  const rows: Array<Array<unknown>> = [
+    [
+      'Order Number',
+      'Date Placed',
+      'Customer Name',
+      'Customer Phone',
+      'City',
+      'PIN Code',
+      'Payment Method',
+      'Order Status',
+      'Amount (INR)',
+      'Shipping (INR)',
+      'Discount (INR)',
+      'Items Summary',
+      'Claimed UTR / RRN',
+      'Verified Bank Ref',
+      'Fulfillment AWB',
+    ],
+  ];
 
-  const ledgerData = orders.length > 0
-    ? orders.map((o) => ({
-        'Order Number': o.orderNumber,
-        'Date Placed': o.createdAt ? formatIndianDate(o.createdAt) : formatIndianDate(new Date()),
-        'Customer Name': o.shippingAddress?.name || 'Customer',
-        'Customer Phone': o.shippingAddress?.phone || '',
-        'City': o.shippingAddress?.city || '',
-        'PIN Code': o.shippingAddress?.postalCode || '',
-        'Payment Method': o.paymentMethod === 'UPI_MERCHANT_QR' ? 'UPI QR' : 'COD',
-        'Order Status': o.status,
-        'Amount (₹)': (o.totalPaise / 100).toFixed(2),
-        'Shipping (₹)': (o.shippingPaise / 100).toFixed(2),
-        'Discount (₹)': (o.discountPaise / 100).toFixed(2),
-        'Items Summary': o.items?.map((i) => `${i.title} x${i.quantity}`).join(', ') || '',
-        'Claimed UTR / RRN': o.payment?.claimedUtr || 'Pending Submission',
-        'Verified Bank Ref': o.payment?.verifiedTransactionId || 'Pending Verification',
-        'Fulfillment AWB': o.payment?.courierAwb || 'Unfulfilled',
-      }))
-    : [{
-        'Order Number': 'No orders match selected filter',
-        'Date Placed': formatIndianDate(new Date()),
-        'Customer Name': 'N/A',
-        'Customer Phone': 'N/A',
-        'City': 'N/A',
-        'PIN Code': 'N/A',
-        'Payment Method': 'N/A',
-        'Order Status': 'N/A',
-        'Amount (₹)': '0.00',
-        'Shipping (₹)': '0.00',
-        'Discount (₹)': '0.00',
-        'Items Summary': 'N/A',
-        'Claimed UTR / RRN': 'N/A',
-        'Verified Bank Ref': 'N/A',
-        'Fulfillment AWB': 'N/A',
-      }];
-
-  const ws = XLSX.utils.json_to_sheet(
-    ledgerData.length > 0
-      ? ledgerData
-      : [{ 'Status': 'No orders found' }]
-  );
-  XLSX.utils.book_append_sheet(wb, ws, 'Orders_Reconciliation');
+  if (orders.length > 0) {
+    for (const o of orders) {
+      rows.push([
+        o.orderNumber,
+        o.createdAt ? formatIndianDate(o.createdAt) : formatIndianDate(new Date()),
+        o.shippingAddress?.name || 'Customer',
+        o.shippingAddress?.phone || '',
+        o.shippingAddress?.city || '',
+        o.shippingAddress?.postalCode || '',
+        o.paymentMethod === 'UPI_MERCHANT_QR' ? 'UPI QR' : 'COD',
+        o.status,
+        (o.totalPaise / 100).toFixed(2),
+        (o.shippingPaise / 100).toFixed(2),
+        (o.discountPaise / 100).toFixed(2),
+        o.items?.map((i) => `${i.title} x${i.quantity}`).join('; ') || '',
+        o.payment?.claimedUtr || 'Pending Submission',
+        o.payment?.verifiedTransactionId || 'Pending Verification',
+        o.payment?.courierAwb || 'Unfulfilled',
+      ]);
+    }
+  } else {
+    rows.push(['No orders match selected filter', formatIndianDate(new Date())]);
+  }
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  XLSX.writeFile(wb, `NAVA_Orders_UTR_Ledger_${timestamp}.xlsx`);
+  downloadCsvFile(rows, `NAVA_Orders_UTR_Ledger_${timestamp}.csv`);
 }
 
 export function exportAnalyticsToPdf(analytics: ExecutiveAnalyticsDto, orders: OrderDto[] = [], period: string = 'All Time'): void {

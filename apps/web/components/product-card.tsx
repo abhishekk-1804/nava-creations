@@ -110,6 +110,9 @@ export function ProductCard({ product }: ProductCardProps) {
         <img
           src={imgSrc}
           alt={primaryImage?.altText || product.name}
+          width={480}
+          height={480}
+          decoding="async"
           className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
           loading="lazy"
           onError={() => {

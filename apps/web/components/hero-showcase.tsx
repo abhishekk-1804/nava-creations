@@ -105,6 +105,7 @@ export function HeroShowcase() {
                       alt="Royal Heritage Bridal Kundan Chuda Set"
                       width={480}
                       height={480}
+                      sizes="(max-width: 640px) 280px, 320px"
                       priority={true}
                       className="w-full h-full object-contain rounded-xl group-hover:scale-105 transition-transform duration-700"
                     />

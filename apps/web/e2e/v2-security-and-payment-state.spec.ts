@@ -982,6 +982,21 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     expect(sitemapXml).toContain('/shop');
     expect(sitemapXml).toContain('/lookbook/bridal-edit-2026');
 
+    // Initial HTTP HTML responses for SEO routes MUST include title, meta description, canonical, and JSON-LD without JS streaming
+    const shopHtml = await (await request.get('/shop')).text();
+    const shopHead = shopHtml.split('</head>')[0] || shopHtml;
+    expect(shopHead).toContain('<title>');
+    expect(shopHead).toContain('name="description"');
+    expect(shopHead).toContain('rel="canonical"');
+    expect(shopHead).not.toContain('localhost:3000');
+
+    const pdpHtml = await (await request.get('/products/ruby-jadau-bridal-chuda')).text();
+    const pdpHead = pdpHtml.split('</head>')[0] || pdpHtml;
+    expect(pdpHead).toContain('<title>');
+    expect(pdpHead).toContain('name="description"');
+    expect(pdpHead).toContain('rel="canonical"');
+    expect(pdpHtml).toContain('"@type":"Product"');
+
     const robotsRes = await request.get('/robots.txt');
     expect(robotsRes.status()).toBe(200);
     const robotsTxt = await robotsRes.text();

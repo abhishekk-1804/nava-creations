@@ -1,6 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Force synchronous <head> metadata on all routes (including dynamic generateMetadata)
+  // so crawlers, curl/HTTP checks, and Lighthouse see <title>, description, and canonical in initial HTML.
+  htmlLimitedBots: /.*/,
   transpilePackages: ['@nava/domain', '@nava/shared', '@nava/db'],
   typescript: {
     ignoreBuildErrors: false,

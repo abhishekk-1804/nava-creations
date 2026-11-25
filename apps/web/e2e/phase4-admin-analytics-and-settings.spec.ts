@@ -179,7 +179,7 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
     await page.waitForLoadState('networkidle');
 
     // 2. Verify Export Buttons on /admin
-    await expect(page.locator('main [data-testid="export-excel-btn"]')).toBeVisible();
+    await expect(page.locator('main [data-testid="export-csv-btn"]')).toBeVisible();
     await expect(page.locator('main [data-testid="export-pdf-btn"]')).toBeVisible();
     await expect(page.locator('main [data-testid="export-word-btn"]')).toBeVisible();
 
@@ -188,7 +188,7 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
     await expect(page.locator('h1').first()).toContainText('Orders & Payment Reconciliation');
 
     // 4. Verify Export Toolbar on /admin/orders
-    await expect(page.locator('[data-testid="orders-export-excel-btn"]')).toBeVisible();
+    await expect(page.locator('[data-testid="orders-export-csv-btn"]')).toBeVisible();
     await expect(page.locator('[data-testid="orders-export-pdf-btn"]')).toBeVisible();
     await expect(page.locator('[data-testid="orders-export-word-btn"]')).toBeVisible();
   });

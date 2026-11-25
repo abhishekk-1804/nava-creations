@@ -241,6 +241,9 @@ export function ProductDetailView({
               <img
                 src={mainImgSrc}
                 alt={activeImage?.altText || product.name}
+                width={640}
+                height={640}
+                decoding="async"
                 className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                 onError={() => {
                   if (mainImgSrc !== DEFAULT_PLACEHOLDER) {
