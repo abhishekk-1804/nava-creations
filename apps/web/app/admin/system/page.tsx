@@ -1,10 +1,12 @@
 import React from 'react';
 import Link from 'next/link';
 import { ShieldCheckIcon, AlertCircleIcon, ExternalLinkIcon } from '@/components/admin-icons';
+import { requireAdminPageSession } from '@/lib/admin-page-guard';
 
 export const dynamic = 'force-dynamic';
 
-export default function AdminSystemPage() {
+export default async function AdminSystemPage() {
+  await requireAdminPageSession();
   const isDbConfigured = Boolean(process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('placeholder'));
 
   return (

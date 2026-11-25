@@ -482,7 +482,7 @@ async function seedDemoCatalog() {
       });
     }
 
-    // 5. Update Studio Settings for UPI Onboarding Approval & COD
+    // 5. Update Studio Settings for UPI Onboarding Approval, Shipping Thresholds & COD
     console.log('\n[5/5] Configuring Studio Settings (UPI Approval & COD)...');
     const existingSettings = await prisma.storeSetting.findUnique({ where: { key: 'studio_settings' } });
     let settingsObj = {};
@@ -495,12 +495,24 @@ async function seedDemoCatalog() {
       codEnabled: true,
       upiVpa: 'nava.creations@bharatpe',
       merchantName: 'NAVA CREATIONS',
+      freeShippingThresholdPaise: 199900,
+      standardShippingFeePaise: 15000,
       updatedAt: new Date().toISOString(),
     };
     await prisma.storeSetting.upsert({
       where: { key: 'studio_settings' },
       update: { value: JSON.stringify(updatedSettings) },
       create: { key: 'studio_settings', value: JSON.stringify(updatedSettings) },
+    });
+    await prisma.storeSettings.deleteMany({});
+    await prisma.storeSettings.create({
+      data: {
+        id: 'default-store-settings',
+        supportPhone: '+91 72046 28513',
+        upiVpa: 'nava.creations@bharatpe',
+        merchantName: 'NAVA CREATIONS',
+        codEnabled: true,
+      },
     });
     console.log('[PASS] Studio settings configured with approved Merchant UPI & active COD.');
 

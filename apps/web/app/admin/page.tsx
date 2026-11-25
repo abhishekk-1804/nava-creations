@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { CatalogService } from '@/lib/catalog-service';
 import { AnalyticsService } from '@/lib/analytics-service';
 import { ExecutiveAnalytics } from '@/components/admin/executive-analytics';
+import { requireAdminPageSession } from '@/lib/admin-page-guard';
 import {
   PackageIcon,
   LayersIcon,
@@ -16,6 +17,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 export default async function AdminDashboardPage() {
+  await requireAdminPageSession();
   const [analytics, productsResult, categories, collections] = await Promise.all([
     AnalyticsService.getExecutiveAnalytics(),
     CatalogService.getPublishedProducts({ limit: 50 }),

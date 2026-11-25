@@ -3,10 +3,12 @@ import Link from 'next/link';
 import { CatalogService } from '@/lib/catalog-service';
 import { PlusIcon } from '@/components/admin-icons';
 import { SafeImage } from '@/components/safe-image';
+import { requireAdminPageSession } from '@/lib/admin-page-guard';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminProductsPage() {
+  await requireAdminPageSession();
   const result = await CatalogService.getPublishedProducts({ limit: 100 });
   const products = result.items;
 

@@ -59,14 +59,15 @@ export function verifySignedOrderLinkToken(orderNumber: string, token: string | 
 export function attachScopedOrderViewCookies(
   response: NextResponse,
   orderNumber: string,
-  ttlSeconds = ORDER_VIEW_COOKIE_TTL_SEC
+  ttlSeconds = ORDER_VIEW_COOKIE_TTL_SEC,
+  legacyGuestToken?: string
 ): string {
   const signedToken = generateSignedOrderLinkToken(orderNumber, ttlSeconds);
   const secureFlag = process.env.NODE_ENV === 'production';
 
   response.cookies.set({
     name: `nava_order_${orderNumber}`,
-    value: signedToken,
+    value: legacyGuestToken || signedToken,
     httpOnly: true,
     secure: secureFlag,
     sameSite: 'lax',
@@ -141,24 +142,29 @@ export async function authorizeOrderApiRequest(
     }
   }
 
+  // If caller explicitly supplied a token via header or ?token=, validate THAT credential strictly
+  const headerToken =
+    request.headers.get('x-guest-order-token') ||
+    request.headers.get('x-order-access-token');
+  if (headerToken !== null) {
+    return verifyOrderCandidateToken(order, headerToken, true)
+      ? { authorized: true, actorType: 'cookie' }
+      : { authorized: false, actorType: 'none' };
+  }
+
+  const queryToken = request.nextUrl.searchParams.get('token');
+  if (queryToken !== null) {
+    return verifySignedOrderLinkToken(order.orderNumber, queryToken)
+      ? { authorized: true, actorType: 'signed_link' }
+      : { authorized: false, actorType: 'none' };
+  }
+
   const cookieToken =
     request.cookies.get(`nava_order_${order.orderNumber}`)?.value ||
     request.cookies.get(`nava_order_view_${order.orderNumber}`)?.value ||
     request.cookies.get(`nava_intent_${order.orderNumber}`)?.value;
   if (verifyOrderCandidateToken(order, cookieToken, true)) {
     return { authorized: true, actorType: 'cookie' };
-  }
-
-  const headerToken =
-    request.headers.get('x-guest-order-token') ||
-    request.headers.get('x-order-access-token');
-  if (verifyOrderCandidateToken(order, headerToken, true)) {
-    return { authorized: true, actorType: 'cookie' };
-  }
-
-  const queryToken = request.nextUrl.searchParams.get('token');
-  if (verifySignedOrderLinkToken(order.orderNumber, queryToken)) {
-    return { authorized: true, actorType: 'signed_link' };
   }
 
   return { authorized: false, actorType: 'none' };

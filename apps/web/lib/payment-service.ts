@@ -206,10 +206,10 @@ export class PaymentService {
   static submitUpiTransactionReference(input: SubmitUpiReferenceInput): SubmitUpiReferenceResult {
     const rawUtr = (input.claimedUtr || input.upiTransactionRef || '').trim().toUpperCase();
 
-    // Indian Bank UTR format: 12 to 22 alphanumeric digits
-    const utrRegex = /^[0-9A-Za-z]{12,22}$/;
+    // Indian Bank UTR format: exact 12 numeric digits
+    const utrRegex = /^\d{12}$/;
     if (!utrRegex.test(rawUtr)) {
-      throw new Error('Please enter a valid 12-digit Indian Bank UTR / UPI Transaction Reference');
+      throw new Error('Please enter a valid 12-digit numeric Indian Bank UTR / UPI Transaction Reference');
     }
 
     // Check for duplicate claimed UTRs across orders

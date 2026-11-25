@@ -403,6 +403,18 @@ export class InventoryReservationService {
               });
               continue;
             }
+
+            // Pause 15-minute checkout timer while under_review, capped at 24 hours
+            const hasClaimedUtr = res.order.payments.some((p: { claimedUtr: string | null }) => Boolean(p.claimedUtr));
+            const isUnderReview = res.order.paymentState === 'under_review' || (res.order.status === 'AWAITING_PAYMENT_VERIFICATION' && hasClaimedUtr);
+            if (isUnderReview && res.order.verificationDeadlineAt && res.order.verificationDeadlineAt > now) {
+              // Still within 24h manual review cap -> keep stock held and sync expiresAt cleanly
+              await tx.inventoryReservation.update({
+                where: { id: res.id },
+                data: { expiresAt: res.order.verificationDeadlineAt },
+              });
+              continue;
+            }
           }
 
           // Release inventory stock atomically
@@ -430,16 +442,21 @@ export class InventoryReservationService {
             data: { status: 'EXPIRED' },
           });
 
-          // If linked to an order, cancel the order and mark unverified payments rejected
+          // If linked to an order, move to expired (retaining late-payment review capability)
           if (res.order) {
-            const timeoutReason =
-              res.order.status === 'AWAITING_PAYMENT_VERIFICATION'
-                ? 'PAYMENT_VERIFICATION_TIMEOUT: Verification review window expired without confirmed bank credit'
-                : 'CHECKOUT_RESERVATION_TIMEOUT: Customer did not submit payment reference within window';
+            const wasUnderReviewOverdue =
+              res.order.paymentState === 'under_review' ||
+              res.order.status === 'AWAITING_PAYMENT_VERIFICATION';
+            const timeoutReason = wasUnderReviewOverdue
+              ? 'PAYMENT_VERIFICATION_TIMEOUT: 24-hour under_review hold exceeded without confirmed bank credit'
+              : 'CHECKOUT_RESERVATION_TIMEOUT: 15-minute unpaid checkout window expired';
 
             await tx.order.update({
               where: { id: res.order.id },
-              data: { status: 'CANCELLED' },
+              data: {
+                status: 'CANCELLED',
+                paymentState: 'expired',
+              },
             });
 
             await tx.payment.updateMany({
@@ -447,8 +464,25 @@ export class InventoryReservationService {
                 orderId: res.order.id,
                 status: { in: ['INITIATED', 'AWAITING_VERIFICATION'] },
               },
-              data: { status: 'REJECTED' },
+              data: { status: 'FAILED' },
             });
+
+            if (wasUnderReviewOverdue) {
+              await tx.auditLog.create({
+                data: {
+                  userId: null,
+                  action: 'ADMIN_ALERT_UNDER_REVIEW_OVERDUE',
+                  entity: 'Order',
+                  entityId: res.order.id,
+                  newValues: {
+                    orderNumber: res.order.orderNumber,
+                    alert: 'under_review hold exceeded 24h cap and reservation was released; manual review required.',
+                    verificationDeadlineAt: res.order.verificationDeadlineAt?.toISOString() || null,
+                    triggeredAt: now.toISOString(),
+                  },
+                },
+              });
+            }
 
             await tx.auditLog.create({
               data: {
@@ -459,6 +493,7 @@ export class InventoryReservationService {
                 newValues: {
                   orderNumber: res.order.orderNumber,
                   previousStatus: res.order.status,
+                  paymentState: 'expired',
                   reason: timeoutReason,
                   releasedItems: res.items.map((i: { variantId: string; quantity: number }) => ({
                     variantId: i.variantId,

@@ -48,9 +48,10 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
     const orderData = await orderRes.json();
     const orderNumber = orderData.order.orderNumber;
 
-    // 2. Submit UTR - sets status to AWAITING_PAYMENT_VERIFICATION with 24-hour verification window
+    // 2. Submit 12-digit UTR - sets status to AWAITING_PAYMENT_VERIFICATION (under_review) with 24-hour hold cap
+    const valid12DigitUtr = `4312${Date.now().toString().slice(-8)}`;
     const utrRes = await request.post(`/api/orders/${orderNumber}/submit-utr`, {
-      data: { claimedUtr: `UTR${Date.now()}`.slice(0, 16) },
+      data: { claimedUtr: valid12DigitUtr },
     });
     expect(utrRes.status()).toBe(200);
 
@@ -111,26 +112,32 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
   });
 
   test('ENG-02.3: Order creation dynamically updates shipping fee when store settings change', async () => {
-    // Adjust settings
-    await SettingsService.updateSettings({
-      freeShippingThresholdPaise: 250000, // ₹2,500
-      standardShippingFeePaise: 20000, // ₹200
-    });
+    try {
+      // Adjust settings
+      await SettingsService.updateSettings({
+        freeShippingThresholdPaise: 250000, // ₹2,500
+        standardShippingFeePaise: 20000, // ₹200
+      });
 
-    const settings = await SettingsService.getSettings();
-    expect(settings.freeShippingThresholdPaise).toBe(250000);
-    expect(settings.standardShippingFeePaise).toBe(20000);
+      const settings = await SettingsService.getSettings();
+      expect(settings.freeShippingThresholdPaise).toBe(250000);
+      expect(settings.standardShippingFeePaise).toBe(20000);
 
-    // ₹2,000 net subtotal: under ₹2,500 threshold, so standard fee ₹200 applies
-    const feeUnder = SettingsService.calculateShipping(200000, settings);
-    expect(feeUnder).toBe(20000);
+      // ₹2,000 net subtotal: under ₹2,500 threshold, so standard fee ₹200 applies
+      const feeUnder = SettingsService.calculateShipping(200000, settings);
+      expect(feeUnder).toBe(20000);
 
-    // ₹2,500 net subtotal: meets threshold, free shipping applies
-    const feeAt = SettingsService.calculateShipping(250000, settings);
-    expect(feeAt).toBe(0);
-
-    // Reset settings
-    SettingsService.resetForTesting();
+      // ₹2,500 net subtotal: meets threshold, free shipping applies
+      const feeAt = SettingsService.calculateShipping(250000, settings);
+      expect(feeAt).toBe(0);
+    } finally {
+      // Reset settings in DB and in-memory cleanly so parallel/subsequent tests aren't affected
+      await SettingsService.updateSettings({
+        freeShippingThresholdPaise: 199900,
+        standardShippingFeePaise: 15000,
+      });
+      SettingsService.resetForTesting();
+    }
   });
 
   // =========================================================================
@@ -221,7 +228,7 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
     expect(orderResA.status()).toBe(201);
     const orderDataA = await orderResA.json();
     const orderNumberA = orderDataA.order.orderNumber;
-    const testUtr = `REPLAY${Date.now()}`.slice(0, 16);
+    const testUtr = `4391${Date.now().toString().slice(-8)}`;
 
     // 2. Submit UTR on Order A
     const utrResA = await request.post(`/api/orders/${orderNumberA}/submit-utr`, {
@@ -297,7 +304,7 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
     const orderNum1 = await createOrder('Concurrent User 1', '+919886044441');
     const orderNum2 = await createOrder('Concurrent User 2', '+919886044442');
 
-    const concurrentUtr = `CONC${Date.now()}`.slice(0, 16);
+    const concurrentUtr = `4382${Date.now().toString().slice(-8)}`;
 
     // 2. Fire concurrent UTR submission requests simultaneously
     const [res1, res2] = await Promise.all([
@@ -348,9 +355,10 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
       return data.order;
     };
 
-    const sharedVerifiedTxId = `VRF${Date.now()}`.slice(0, 16);
+    const tsBase = Date.now().toString().slice(-8);
+    const sharedVerifiedTxId = `4371${tsBase}`;
     const ord1 = await createOrder('Verif User 1', '+919886055551', sharedVerifiedTxId);
-    const ord2 = await createOrder('Verif User 2', '+919886055552', `DIFF${Date.now()}`.slice(0, 16));
+    const ord2 = await createOrder('Verif User 2', '+919886055552', `4372${tsBase}`);
 
     // Concurrently verify both orders with the EXACT SAME verifiedTransactionId
     const [ver1, ver2] = await Promise.all([
@@ -400,14 +408,15 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
       return (await res.json()).order.orderNumber;
     };
 
-    // 1. Whitespace padding and lowercase normalization
+    // 1. Valid 12-digit numeric UTR normalization (trimmed whitespace)
     const ord1 = await createOrder('Norm User 1', '+919886066661');
+    const clean12 = `4366${Date.now().toString().slice(-8)}`;
     const resNorm = await request.post(`/api/orders/${ord1}/submit-utr`, {
-      data: { claimedUtr: '   upi4312abc9988   ' },
+      data: { claimedUtr: `   ${clean12}   ` },
     });
     expect(resNorm.status()).toBe(200);
     const bodyNorm = await resNorm.json();
-    expect(bodyNorm.order.payment.claimedUtr).toBe('UPI4312ABC9988');
+    expect(bodyNorm.order.payment.claimedUtr).toBe(clean12);
 
     // 2. Internal spaces rejection
     const ord2 = await createOrder('Norm User 2', '+919886066662');
@@ -416,10 +425,10 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
     });
     expect(resSpaces.status()).toBe(400);
 
-    // 3. Special characters rejection
+    // 3. Non-digit / special characters rejection (strict 12 numeric digits)
     const ord3 = await createOrder('Norm User 3', '+919886066663');
     const resSpecial = await request.post(`/api/orders/${ord3}/submit-utr`, {
-      data: { claimedUtr: '4312-9999-8888!' },
+      data: { claimedUtr: 'UPI4312ABC99' },
     });
     expect(resSpecial.status()).toBe(400);
 
@@ -430,21 +439,26 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
     });
     expect(resEmpty.status()).toBe(422);
 
-    // 5. Length boundaries: 22 chars valid, 23 chars rejected
+    // 5. Length boundaries: 12 digits valid, 11 digits & 13 digits rejected
     const ord5Valid = await createOrder('Norm User 5A', '+919886066665');
-    const utr22 = 'A'.repeat(22);
-    const res22 = await request.post(`/api/orders/${ord5Valid}/submit-utr`, {
-      data: { claimedUtr: utr22 },
+    const utr12 = `4355${Date.now().toString().slice(-8)}`;
+    const res12 = await request.post(`/api/orders/${ord5Valid}/submit-utr`, {
+      data: { claimedUtr: utr12 },
     });
-    expect(res22.status()).toBe(200);
-    expect((await res22.json()).order.payment.claimedUtr).toBe(utr22);
+    expect(res12.status()).toBe(200);
+    expect((await res12.json()).order.payment.claimedUtr).toBe(utr12);
 
-    const ord5Invalid = await createOrder('Norm User 5B', '+919886066666');
-    const utr23 = 'A'.repeat(23);
-    const res23 = await request.post(`/api/orders/${ord5Invalid}/submit-utr`, {
-      data: { claimedUtr: utr23 },
+    const ord5Short = await createOrder('Norm User 5B', '+919886066666');
+    const res11 = await request.post(`/api/orders/${ord5Short}/submit-utr`, {
+      data: { claimedUtr: '1'.repeat(11) },
     });
-    expect(res23.status()).toBe(400);
+    expect(res11.status()).toBe(400);
+
+    const ord5Long = await createOrder('Norm User 5C', '+919886066667');
+    const res13 = await request.post(`/api/orders/${ord5Long}/submit-utr`, {
+      data: { claimedUtr: '1'.repeat(13) },
+    });
+    expect(res13.status()).toBe(400);
   });
 
   // =========================================================================
@@ -486,17 +500,28 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
     });
     expect(cancelRes.status()).toBe(200);
 
-    // 3. Extract cookie value and visit customer order tracking page
-    const cookieMatch = setCookie.match(new RegExp(`nava_order_${orderNumber}=([^;]+)`));
-    if (cookieMatch && cookieMatch[1]) {
-      await page.context().addCookies([
-        {
-          name: `nava_order_${orderNumber}`,
-          value: cookieMatch[1],
-          domain: '127.0.0.1',
-          path: `/api/orders/${orderNumber}`,
-        },
-      ]);
+    // 3. Extract scoped order cookies and visit customer order tracking page
+    const apiCookieMatch = setCookie.match(new RegExp(`nava_order_${orderNumber}=([^;]+)`));
+    const viewCookieMatch = setCookie.match(new RegExp(`nava_order_view_${orderNumber}=([^;]+)`));
+    const cookiesToSet = [];
+    if (apiCookieMatch && apiCookieMatch[1]) {
+      cookiesToSet.push({
+        name: `nava_order_${orderNumber}`,
+        value: apiCookieMatch[1],
+        domain: '127.0.0.1',
+        path: `/api/orders/${orderNumber}`,
+      });
+    }
+    if (viewCookieMatch && viewCookieMatch[1]) {
+      cookiesToSet.push({
+        name: `nava_order_view_${orderNumber}`,
+        value: viewCookieMatch[1],
+        domain: '127.0.0.1',
+        path: `/orders/${orderNumber}`,
+      });
+    }
+    if (cookiesToSet.length > 0) {
+      await page.context().addCookies(cookiesToSet);
     }
 
     await page.goto(`/orders/${orderNumber}`);

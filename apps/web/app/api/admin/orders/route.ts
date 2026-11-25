@@ -12,6 +12,7 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const status = (searchParams.get('status') as OrderStatus) || undefined;
+    const paymentState = searchParams.get('paymentState') || undefined;
     const paymentMethod = searchParams.get('paymentMethod') || undefined;
     const search = searchParams.get('search') || undefined;
     const page = parseInt(searchParams.get('page') || '1', 10);
@@ -19,6 +20,7 @@ export async function GET(request: NextRequest) {
 
     const result = await OrderService.listOrders({
       status,
+      paymentState,
       paymentMethod,
       search,
       page,

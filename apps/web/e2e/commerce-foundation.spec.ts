@@ -132,7 +132,7 @@ test.describe('Sprint 2J: Commerce Data Foundation & India-First Payment Lifecyc
 
   // 6. UTR Duplicate Replay Attack Prevention
   test('CF.6: Prevents replay attacks by detecting duplicate UTR references across orders', () => {
-    const uniqueUtr = 'UTR202611119999';
+    const uniqueUtr = '431220269999';
 
     const firstSubmission = PaymentService.submitUpiTransactionReference({
       orderNumber: 'ORD-2026-101',

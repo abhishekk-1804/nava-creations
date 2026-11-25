@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
 
-    attachScopedOrderViewCookies(response, order.orderNumber, 3600);
+    attachScopedOrderViewCookies(response, order.orderNumber, 3600, order.guestAccessToken);
 
     return response;
   } catch (err: unknown) {

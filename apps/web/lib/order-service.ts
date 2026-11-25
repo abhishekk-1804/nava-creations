@@ -19,6 +19,12 @@ import {
   OrderStatus,
   PaymentStatus,
 } from '@nava/domain';
+import {
+  type PaymentLifecycleState,
+  assertPaymentLifecycleTransition,
+  derivePaymentLifecycleState,
+  mapOrderStatusToLifecycleState,
+} from './orders/state';
 import { ValidationError, NotFoundError, ConflictError } from '@nava/shared';
 import { isDatabaseAvailable, CatalogService } from './catalog-service';
 import { PaymentService, UpiPaymentInstructionsResult, CodOrderResult } from './payment-service';
@@ -94,6 +100,7 @@ export interface OrderDto {
   orderNumber: string;
   userId?: string | null;
   status: OrderStatus;
+  paymentState?: PaymentLifecycleState;
   paymentMethod: 'UPI_MERCHANT_QR' | 'COD' | 'NET_BANKING_DIRECT';
   totalPaise: number;
   subtotalPaise: number;
@@ -109,6 +116,8 @@ export interface OrderDto {
   courierAwb?: string | null;
   courierName?: string | null;
   trackingUrl?: string | null;
+  timerPausedAt?: Date | null;
+  verificationDeadlineAt?: Date | null;
   items: OrderItemDto[];
   payment?: OrderPaymentDto;
   paymentInstructions?: UpiPaymentInstructionsResult | CodOrderResult;
@@ -382,6 +391,16 @@ export class OrderService {
   static async createOrder(input: CreateOrderInput): Promise<OrderDto> {
     const cleanKey = input.idempotencyKey?.trim();
     if (cleanKey) {
+      if (isDatabaseAvailable()) {
+        const existingDbOrder = await prisma.order.findUnique({
+          where: { idempotencyKey: cleanKey },
+          select: { orderNumber: true },
+        });
+        if (existingDbOrder) {
+          const hydrated = await this.getOrder(existingDbOrder.orderNumber);
+          if (hydrated) return hydrated;
+        }
+      }
       const cached = idempotencyStore.get(cleanKey);
       if (cached && Date.now() - cached.timestamp < 24 * 60 * 60 * 1000) {
         return cached.order;
@@ -392,7 +411,19 @@ export class OrderService {
       }
     }
 
-    const orderPromise = this.executeCreateOrder(input);
+    const orderPromise = this.executeCreateOrder(input).catch(async (err: any) => {
+      if (cleanKey && err?.code === 'P2002' && isDatabaseAvailable()) {
+        const racedOrder = await prisma.order.findUnique({
+          where: { idempotencyKey: cleanKey },
+          select: { orderNumber: true },
+        });
+        if (racedOrder) {
+          const hydrated = await this.getOrder(racedOrder.orderNumber);
+          if (hydrated) return hydrated;
+        }
+      }
+      throw err;
+    });
     if (cleanKey) {
       inFlightIdempotency.set(cleanKey, orderPromise);
     }
@@ -564,10 +595,18 @@ export class OrderService {
       whatsappConciergeUrl = buildWhatsAppLink(msg, settings.whatsappNumber);
     }
 
+    const initialPaymentState: PaymentLifecycleState = isFullyPaidByWallet
+      ? 'paid'
+      : input.paymentMethod === 'COD'
+      ? 'confirmed'
+      : 'awaiting_payment';
+
     const orderDto: OrderDto = {
       id: `ord_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       orderNumber,
+      userId: input.userId || null,
       status: initialOrderStatus,
+      paymentState: initialPaymentState,
       paymentMethod: input.paymentMethod,
       subtotalPaise,
       shippingPaise,
@@ -624,8 +663,10 @@ export class OrderService {
         const createdOrder = await tx.order.create({
           data: {
             orderNumber: orderDto.orderNumber,
+            idempotencyKey: input.idempotencyKey?.trim() || null,
             userId: input.userId || null,
             status: orderDto.status,
+            paymentState: initialPaymentState,
             paymentMethod: orderDto.paymentMethod,
             subtotalPaise: orderDto.subtotalPaise,
             shippingPaise: orderDto.shippingPaise,
@@ -787,6 +828,12 @@ export class OrderService {
             orderNumber: order.orderNumber,
             userId: order.userId,
             status: order.status,
+            paymentState: derivePaymentLifecycleState({
+              orderStatus: order.status,
+              paymentStatus: payment?.status,
+              paymentMethod: order.paymentMethod,
+              explicitPaymentState: order.paymentState,
+            }),
             paymentMethod: order.paymentMethod,
             totalPaise: order.totalPaise,
             subtotalPaise: order.subtotalPaise,
@@ -796,6 +843,8 @@ export class OrderService {
             taxMode: order.taxMode,
             shippingAddress: order.shippingAddress as unknown as CustomerAddressInput,
             billingAddress: order.billingAddress as unknown as CustomerAddressInput,
+            timerPausedAt: order.timerPausedAt,
+            verificationDeadlineAt: order.verificationDeadlineAt,
             courierAwb: (payment?.courierAwb) || null,
             courierName: (payment?.courierAwb) ? 'BlueDart Express' : null,
             trackingUrl: (payment?.courierAwb) ? `https://www.bluedart.com/tracking?awb=${payment.courierAwb}` : null,
@@ -893,29 +942,38 @@ export class OrderService {
       throw new NotFoundError(`Order ${orderNumber} not found.`);
     }
 
-    // Guard: Prevent modifying UTR if order is cancelled
-    if (order.status === 'CANCELLED') {
+    const currentPaymentState =
+      order.paymentState ||
+      derivePaymentLifecycleState({
+        orderStatus: order.status,
+        paymentStatus: order.payment?.status,
+        paymentMethod: order.paymentMethod,
+      });
+
+    // Guard: Allow late UTR review on expired orders, but block orders manually cancelled/failed/fulfilled
+    if (order.status === 'CANCELLED' && currentPaymentState !== 'expired') {
       throw new ValidationError(`Cannot submit UPI reference: Order ${orderNumber} has been cancelled.`);
     }
 
-    // Guard: Prevent modifying UTR if order is already payment confirmed or fulfilled
     if (order.status === 'PAYMENT_CONFIRMED' || order.status === 'SHIPPED' || order.status === 'DELIVERED') {
       throw new ValidationError('Cannot submit UPI reference: Payment for this order is already confirmed.');
     }
 
-    // Guard: Prevent re-submission if already verified
     if (order.payment?.status === 'VERIFIED') {
       throw new ValidationError('Payment for this order has already been verified.');
     }
 
-    const normUtr = rawUtr.trim().toUpperCase();
+    const normUtr = rawUtr.trim();
     const verificationResult = PaymentService.submitUpiTransactionReference({
       orderNumber,
       claimedUtr: normUtr,
     });
 
-    const verificationWindowHours = CONFIG.payment.verificationWindowHours || 24;
-    const verificationExpiresAt = new Date(Date.now() + verificationWindowHours * 60 * 60 * 1000);
+    assertPaymentLifecycleTransition(currentPaymentState, 'under_review');
+
+    const verificationWindowHours = Math.min(24, CONFIG.payment.verificationWindowHours || 24);
+    const now = new Date();
+    const verificationExpiresAt = new Date(now.getTime() + verificationWindowHours * 60 * 60 * 1000);
 
     let isDuplicateClaim = verificationResult.isDuplicateClaim;
 
@@ -924,19 +982,13 @@ export class OrderService {
         // Database-level transaction advisory lock: serializes concurrent UTR claims across all instances
         await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', 'utr_claim_' + normUtr);
 
-        // Database-authoritative duplicate protection:
-        // Check if another active order has already claimed or verified this UTR
+        // Enforce UTR uniqueness across ALL orders (claimed or verified)
         const duplicatePayment = await tx.payment.findFirst({
           where: {
+            orderId: { not: order.id },
             OR: [
               { verifiedTransactionId: normUtr },
-              {
-                claimedUtr: normUtr,
-                orderId: { not: order.id },
-                order: {
-                  status: { notIn: ['CANCELLED'] },
-                },
-              },
+              { claimedUtr: normUtr },
             ],
           },
           include: { order: true },
@@ -944,12 +996,19 @@ export class OrderService {
 
         if (duplicatePayment) {
           isDuplicateClaim = true;
-          // Database partial unique index (payments_claimed_utr_active_unique) strictly forbids
-          // duplicate active claims across distinct orders in PostgreSQL.
           throw new ConflictError(
-            `The transaction reference "${normUtr}" has already been claimed by another active order (${duplicatePayment.order.orderNumber}). It cannot be reused.`
+            `The transaction reference "${normUtr}" has already been claimed by another active order (${duplicatePayment.order.orderNumber}). Duplicate UTRs are strictly rejected.`
           );
         }
+
+        const activeReservations = await tx.inventoryReservation.findMany({
+          where: { orderId: order.id },
+        });
+        const pendingRes = activeReservations.filter((r) => r.status === 'PENDING' && r.expiresAt > now);
+        const isLatePayment =
+          currentPaymentState === 'expired' ||
+          pendingRes.length === 0 ||
+          activeReservations.some((r) => r.status === 'EXPIRED' || (r.status === 'PENDING' && r.expiresAt <= now));
 
         await tx.payment.updateMany({
           where: { orderId: order.id },
@@ -957,31 +1016,50 @@ export class OrderService {
             claimedUtr: normUtr,
             isDuplicateClaim,
             status: 'AWAITING_VERIFICATION',
+            ...(isLatePayment
+              ? {
+                  verificationNotes:
+                    'LATE_UTR_REVIEW: Submitted after 15-minute checkout timeout; awaiting manual admin verification.',
+                }
+              : {}),
           },
         });
 
-        // Guard: Prevent resuscitating an already-expired reservation
-        const activeReservations = await tx.inventoryReservation.findMany({
-          where: { orderId: order.id, status: 'PENDING' },
-        });
-
-        const hasExpired = activeReservations.some((r) => r.expiresAt < new Date());
-        if (activeReservations.length === 0 || hasExpired) {
-          throw new ConflictError(
-            `Cannot submit transaction reference: The inventory reservation for order ${order.orderNumber} has expired. Please place a new order.`
-          );
+        if (pendingRes.length > 0) {
+          // Pause 15-minute timer & extend reservation hold capped at 24 hours
+          await tx.inventoryReservation.updateMany({
+            where: { orderId: order.id, status: 'PENDING' },
+            data: { expiresAt: verificationExpiresAt },
+          });
         }
-
-        // Extend reservation TTL for the authoritative verification review window (24 hours)
-        await tx.inventoryReservation.updateMany({
-          where: { orderId: order.id, status: 'PENDING' },
-          data: { expiresAt: verificationExpiresAt },
-        });
 
         await tx.order.update({
           where: { id: order.id },
-          data: { status: 'AWAITING_PAYMENT_VERIFICATION' },
+          data: {
+            status: 'AWAITING_PAYMENT_VERIFICATION',
+            paymentState: 'under_review',
+            timerPausedAt: now,
+            verificationDeadlineAt: verificationExpiresAt,
+          },
         });
+
+        if (isLatePayment) {
+          await tx.auditLog.create({
+            data: {
+              userId: order.userId || null,
+              action: 'LATE_PAYMENT_UNDER_REVIEW',
+              entity: 'Order',
+              entityId: order.id,
+              newValues: {
+                orderNumber: order.orderNumber,
+                claimedUtr: normUtr,
+                previousPaymentState: currentPaymentState,
+                newPaymentState: 'under_review',
+                note: 'Late UTR submission preserved for manual studio review.',
+              },
+            },
+          });
+        }
       });
     } else if (process.env.NODE_ENV === 'production') {
       throw new Error('Database service is unavailable.');
@@ -993,7 +1071,10 @@ export class OrderService {
       order.payment.status = 'AWAITING_VERIFICATION';
     }
     order.status = 'AWAITING_PAYMENT_VERIFICATION';
-    order.updatedAt = new Date();
+    order.paymentState = 'under_review';
+    order.timerPausedAt = now;
+    order.verificationDeadlineAt = verificationExpiresAt;
+    order.updatedAt = now;
 
     memoryOrders.set(order.orderNumber, order);
     return order;
@@ -1024,10 +1105,20 @@ export class OrderService {
       throw new Error('DATABASE_UNAVAILABLE: Financial payment verification requires an active database connection.');
     }
 
-    // Guard: Prevent verifying cancelled orders
-    if (order.status === 'CANCELLED') {
+    const currentPaymentState =
+      order.paymentState ||
+      derivePaymentLifecycleState({
+        orderStatus: order.status,
+        paymentStatus: order.payment?.status,
+        paymentMethod: order.paymentMethod,
+      });
+
+    // Guard: Prevent verifying manually cancelled/rejected orders (unless late-payment expired)
+    if (order.status === 'CANCELLED' && currentPaymentState !== 'expired') {
       throw new ValidationError(`Cannot verify payment: Order ${orderNumber} is cancelled.`);
     }
+
+    assertPaymentLifecycleTransition(currentPaymentState, 'paid');
 
     // Guard: Amount verification integrity
     if (input.amountPaise !== order.totalPaise) {
@@ -1046,14 +1137,20 @@ export class OrderService {
     });
 
     // Enforce transition to PAYMENT_CONFIRMED
-    const orderTransition = OrderStateMachine.transition(order.status, 'PAYMENT_CONFIRMED', {
-      performedByUserId: input.verifiedByUserId,
-      reason: input.notes || 'Manual bank ledger verification',
-    });
+    let nextStatus: OrderStatus = 'PAYMENT_CONFIRMED';
+    if (order.status !== 'CANCELLED') {
+      const orderTransition = OrderStateMachine.transition(order.status, 'PAYMENT_CONFIRMED', {
+        performedByUserId: input.verifiedByUserId,
+        reason: input.notes || 'Manual bank ledger verification',
+      });
 
-    if (orderTransition.isFailure) {
-      throw new ValidationError(orderTransition.error.message);
+      if (orderTransition.isFailure) {
+        throw new ValidationError(orderTransition.error.message);
+      }
+      nextStatus = orderTransition.value.to;
     }
+
+    const decisionTimestamp = new Date();
 
     // Atomic interactive database transaction
     try {
@@ -1061,11 +1158,11 @@ export class OrderService {
         // Database-level transaction advisory lock: serializes concurrent UTR verification across all instances
         await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', 'utr_claim_' + normVerifiedId);
 
-        // Find the specific pending payment record eligible for verification
+        // Find the specific pending/under_review payment record eligible for verification
         const existingPayment = await tx.payment.findFirst({
           where: {
             orderId: order.id,
-            status: { in: ['INITIATED', 'AWAITING_VERIFICATION'] },
+            status: { in: ['INITIATED', 'AWAITING_VERIFICATION', 'FAILED'] },
           },
         });
 
@@ -1075,13 +1172,15 @@ export class OrderService {
           );
         }
 
-        // Record authoritative bank transaction reference on payment record
-        // (Customer-claimed UTR and authoritative bank settlement ref are both preserved for audit)
-
-        // Update Order Status
+        // Update Order Status & Explicit Payment State
         await tx.order.update({
           where: { orderNumber },
-          data: { status: 'PAYMENT_CONFIRMED' },
+          data: {
+            status: nextStatus,
+            paymentState: 'paid',
+            timerPausedAt: null,
+            verificationDeadlineAt: null,
+          },
         });
 
         // Update the exact payment record by unique ID
@@ -1096,46 +1195,61 @@ export class OrderService {
           },
         });
 
-        // Step E: Enforce HELD_STOCK_UNAVAILABLE guard on linked inventory reservations
+        // Enforce HELD_STOCK_UNAVAILABLE or re-allocate stock cleanly on late-payment approval
         const linkedReservations = await tx.inventoryReservation.findMany({
           where: { orderId: order.id },
         });
 
-        const isStockExpiredOrMissing =
-          linkedReservations.length === 0 ||
-          linkedReservations.some(
+        const hasActivePending =
+          linkedReservations.length > 0 &&
+          linkedReservations.every(
             (r) =>
-              r.status === 'EXPIRED' ||
-              r.status === 'RELEASED' ||
-              (r.status === 'PENDING' && r.expiresAt < new Date())
+              r.status === 'CONFIRMED' ||
+              (r.status === 'PENDING' && (r.expiresAt >= decisionTimestamp || Boolean(order.timerPausedAt)))
           );
 
-        if (isStockExpiredOrMissing) {
-          // Guard: transition pending reservation to HELD_STOCK_UNAVAILABLE
+        if (hasActivePending) {
           await tx.inventoryReservation.updateMany({
             where: { orderId: order.id, status: 'PENDING' },
-            data: { status: 'HELD_STOCK_UNAVAILABLE' as any },
+            data: { status: 'CONFIRMED' },
           });
 
-          throw new ConflictError(
-            `Cannot verify payment for order ${order.orderNumber}: The stock reservation has expired and held stock is no longer secured (HELD_STOCK_UNAVAILABLE). Manual inventory restock or allocation required.`
-          );
-        }
-
-        // Transition linked inventory reservation from PENDING to CONFIRMED
-        await tx.inventoryReservation.updateMany({
-          where: { orderId: order.id, status: 'PENDING' },
-          data: { status: 'CONFIRMED' },
-        });
-
-        // Transition inventory items: reserved_qty -> allocated_sold_qty
-        for (const item of order.items) {
-          await tx.inventoryItem.updateMany({
-            where: { variantId: item.variantId },
-            data: {
-              reservedQty: { decrement: item.quantity },
-              allocatedSoldQty: { increment: item.quantity },
-            },
+          for (const item of order.items) {
+            await tx.inventoryItem.updateMany({
+              where: { variantId: item.variantId },
+              data: {
+                reservedQty: { decrement: item.quantity },
+                allocatedSoldQty: { increment: item.quantity },
+              },
+            });
+          }
+        } else {
+          // Late payment approval after 15-min expiry: attempt safe direct allocation from available stock
+          const sortedOrderItems = [...order.items].sort((a, b) => a.variantId.localeCompare(b.variantId));
+          for (const item of sortedOrderItems) {
+            const inv = await tx.inventoryItem.findUnique({ where: { variantId: item.variantId } });
+            if (!inv || inv.availableQty < item.quantity) {
+              await tx.inventoryReservation.updateMany({
+                where: { orderId: order.id, status: 'PENDING' },
+                data: { status: 'HELD_STOCK_UNAVAILABLE' as any },
+              });
+              throw new ConflictError(
+                `Cannot verify late payment for order ${order.orderNumber}: Stock reservation expired and current stock (${inv?.availableQty ?? 0}) is insufficient for ${item.title}.`
+              );
+            }
+          }
+          for (const item of sortedOrderItems) {
+            await tx.inventoryItem.update({
+              where: { variantId: item.variantId },
+              data: {
+                availableQty: { decrement: item.quantity },
+                allocatedSoldQty: { increment: item.quantity },
+              },
+            });
+          }
+          await tx.inventoryReservation.updateMany({
+            where: { orderId: order.id, status: { in: ['PENDING', 'EXPIRED'] } },
+            data: { status: 'CONFIRMED' },
           });
         }
 
@@ -1158,11 +1272,15 @@ export class OrderService {
             action: 'PAYMENT_VERIFIED',
             entity: 'Payment',
             entityId: existingPayment.id,
-            oldValues: { status: existingPayment.status },
+            oldValues: { status: existingPayment.status, paymentState: currentPaymentState },
             newValues: {
+              decision: 'APPROVE',
               status: 'VERIFIED',
+              paymentState: 'paid',
+              enteredUtr: existingPayment.claimedUtr || null,
               verifiedTransactionId: normVerifiedId,
               verifiedBy: input.verifiedByUserId,
+              decidedAt: decisionTimestamp.toISOString(),
               orderNumber,
             },
           },
@@ -1197,7 +1315,10 @@ export class OrderService {
     }
 
     // In-memory state updated ONLY AFTER database transaction commits
-    order.status = orderTransition.value.to;
+    order.status = nextStatus;
+    order.paymentState = 'paid';
+    order.timerPausedAt = null;
+    order.verificationDeadlineAt = null;
     if (order.payment) {
       order.payment.status = 'VERIFIED';
       order.payment.verifiedTransactionId = normVerifiedId;
@@ -1288,13 +1409,18 @@ export class OrderService {
     }
 
     await prisma.$transaction(async (tx) => {
-      // 1. Update Order Status to CANCELLED
+      // 1. Update Order Status to CANCELLED & paymentState to failed
       await tx.order.update({
         where: { orderNumber },
-        data: { status: 'CANCELLED' },
+        data: {
+          status: 'CANCELLED',
+          paymentState: 'failed',
+          timerPausedAt: null,
+          verificationDeadlineAt: null,
+        },
       });
 
-      // 2. Update Payment Status to REJECTED (unlocks claimed_utr from partial unique index)
+      // 2. Update Payment Status to REJECTED
       await tx.payment.updateMany({
         where: { orderId: order.id },
         data: {
@@ -1348,9 +1474,13 @@ export class OrderService {
           entity: 'Order',
           entityId: order.id,
           newValues: {
+            decision: 'REJECT',
             status: 'CANCELLED',
+            paymentState: 'failed',
             paymentStatus: 'REJECTED',
+            enteredUtr: order.payment?.claimedUtr || null,
             rejectedBy: input.rejectedByUserId,
+            decidedAt: new Date().toISOString(),
             reason: input.reason,
             orderNumber,
           },
@@ -1363,6 +1493,9 @@ export class OrderService {
     }
 
     order.status = 'CANCELLED';
+    order.paymentState = 'failed';
+    order.timerPausedAt = null;
+    order.verificationDeadlineAt = null;
     if (order.payment) {
       order.payment.status = 'REJECTED';
     }
@@ -1430,12 +1563,16 @@ export class OrderService {
       } catch (_e) {}
     }
 
+    const nextLifecycleState = mapOrderStatusToLifecycleState(order.status, order.paymentState);
+    order.paymentState = nextLifecycleState;
+
     if (isDatabaseAvailable()) {
       try {
         await prisma.order.update({
           where: { orderNumber },
           data: {
             status: newStatus,
+            paymentState: nextLifecycleState,
             rtoAwb: metadata?.rtoAwb || undefined,
           },
         });
@@ -1521,6 +1658,7 @@ export class OrderService {
    */
   static async listOrders(filters?: {
     status?: OrderStatus;
+    paymentState?: string;
     paymentMethod?: string;
     search?: string;
     limit?: number;
@@ -1535,6 +1673,9 @@ export class OrderService {
         if (filters?.status) {
           where.status = filters.status;
         }
+        if (filters?.paymentState) {
+          where.paymentState = filters.paymentState;
+        }
         if (filters?.paymentMethod) {
           where.paymentMethod = filters.paymentMethod;
         }
@@ -1542,6 +1683,7 @@ export class OrderService {
           const q = filters.search.trim();
           where.OR = [
             { orderNumber: { contains: q, mode: 'insensitive' } },
+            { legacyOrderNumber: { contains: q, mode: 'insensitive' } },
             { payments: { some: { claimedUtr: { contains: q, mode: 'insensitive' } } } },
             { payments: { some: { verifiedTransactionId: { contains: q, mode: 'insensitive' } } } },
           ];
@@ -1568,6 +1710,12 @@ export class OrderService {
             orderNumber: order.orderNumber,
             userId: order.userId,
             status: order.status,
+            paymentState: derivePaymentLifecycleState({
+              orderStatus: order.status,
+              paymentStatus: payment?.status,
+              paymentMethod: order.paymentMethod,
+              explicitPaymentState: order.paymentState,
+            }),
             paymentMethod: order.paymentMethod as 'UPI_MERCHANT_QR' | 'COD' | 'NET_BANKING_DIRECT',
             totalPaise: order.totalPaise,
             subtotalPaise: order.subtotalPaise,
@@ -1578,6 +1726,8 @@ export class OrderService {
             taxMode: order.taxMode,
             shippingAddress: order.shippingAddress as unknown as CustomerAddressInput,
             billingAddress: order.billingAddress as unknown as CustomerAddressInput,
+            timerPausedAt: order.timerPausedAt,
+            verificationDeadlineAt: order.verificationDeadlineAt,
             courierAwb: payment?.courierAwb || null,
             rtoAwb: order.rtoAwb || null,
             items: order.items.map((i) => ({

@@ -4,6 +4,19 @@ import { InsufficientStockError, ConflictError } from '@nava/shared';
 
 test.describe('Sprint 2J.1: Workstream 6 — Inventory Concurrency & Reservation Integrity', () => {
   const TEST_VARIANT = 'var_bangle_chuda_kundan_01';
+  const originalDatabaseUrl = process.env.DATABASE_URL;
+
+  test.beforeAll(() => {
+    process.env.DATABASE_URL = 'postgresql://placeholder:placeholder@placeholder/placeholder';
+  });
+
+  test.afterAll(() => {
+    if (originalDatabaseUrl) {
+      process.env.DATABASE_URL = originalDatabaseUrl;
+    } else {
+      delete process.env.DATABASE_URL;
+    }
+  });
 
   test.beforeEach(() => {
     // Reset stock to known state for test variant: 1 piece available

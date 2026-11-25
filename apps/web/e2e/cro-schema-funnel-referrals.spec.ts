@@ -192,7 +192,7 @@ test.describe('CRO, JSON-LD SCHEMA, CONVERSION FUNNEL & REFERRALS CERTIFICATION'
       ? `http://localhost:3000/orders/${orderNumber}?token=${guestToken}`
       : `http://localhost:3000/orders/${orderNumber}`;
     await page.goto(orderUrl);
-    const orderReferralCard = page.locator('[data-testid="referral-share-card"]');
+    const orderReferralCard = page.locator('main [data-testid="referral-share-card"]');
     await expect(orderReferralCard).toBeVisible();
     await expect(orderReferralCard).toContainText('Gift ₹200, Get ₹200');
   });
