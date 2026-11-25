@@ -304,28 +304,28 @@ export default function BridalLookbookPage() {
             <h2 className="font-serif text-3xl sm:text-4xl font-normal leading-tight text-white">
               Bridal Trousseau &amp; Bulk Return Gift Booking Desk
             </h2>
-            <p className="text-sm text-stone-300 leading-relaxed">
-              Every bride&apos;s wrists and wedding ensemble color palette are unique. Connect directly with our Bengaluru studio artisans for custom colour matching, wrist sizing verification, and scheduled delivery dates.
+            <p className="text-sm text-stone-200 leading-relaxed">
+              Every bride&apos;s wrists and wedding ensemble colour palette are unique. Connect with our Bengaluru studio artisans for custom colour matching, wrist sizing help, and dispatch planning.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
             {/* Primary WhatsApp Line */}
             <div className="bg-white/10 rounded-2xl p-5 border border-brand-gold/30 space-y-2">
-              <span className="text-[10px] uppercase tracking-wider text-brand-lightGold font-bold block">
+              <span className="text-xs uppercase tracking-wider text-brand-lightGold font-bold block">
                 Primary WhatsApp Concierge
               </span>
               <div className="font-serif text-xl font-bold text-white">
                 {CONFIG.whatsapp.displayNumber}
               </div>
-              <p className="text-xs text-stone-300">
-                Direct artisan inquiries, custom size confirmations, and order tracking.
+              <p className="text-xs text-stone-200">
+                Direct artisan enquiries, custom size checks, and order updates.
               </p>
               <a
                 href={primaryWhatsAppUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs text-brand-gold hover:text-white font-semibold pt-1 underline"
+                className="inline-flex items-center gap-1.5 text-xs text-brand-lightGold hover:text-white font-semibold pt-1 underline min-h-[44px]"
               >
                 <span>Message on WhatsApp &rarr;</span>
               </a>
@@ -333,18 +333,18 @@ export default function BridalLookbookPage() {
 
             {/* Studio / Bridal Consultation Line */}
             <div className="bg-white/10 rounded-2xl p-5 border border-brand-gold/30 space-y-2">
-              <span className="text-[10px] uppercase tracking-wider text-brand-lightGold font-bold block">
+              <span className="text-xs uppercase tracking-wider text-brand-lightGold font-bold block">
                 Studio Consultation Desk
               </span>
               <div className="font-serif text-xl font-bold text-white">
                 {CONFIG.studioDesk.displayNumber}
               </div>
-              <p className="text-xs text-stone-300">
+              <p className="text-xs text-stone-200">
                 Bridal appointments, bulk gift orders, and atelier consultations.
               </p>
               <a
                 href={buildPhoneCallLink()}
-                className="inline-flex items-center gap-1.5 text-xs text-brand-gold hover:text-white font-semibold pt-1 underline"
+                className="inline-flex items-center gap-1.5 text-xs text-brand-lightGold hover:text-white font-semibold pt-1 underline min-h-[44px]"
               >
                 <span>Call Studio Line &rarr;</span>
               </a>
@@ -352,38 +352,38 @@ export default function BridalLookbookPage() {
 
             {/* Instagram Atelier */}
             <div className="bg-white/10 rounded-2xl p-5 border border-brand-gold/30 space-y-2">
-              <span className="text-[10px] uppercase tracking-wider text-brand-lightGold font-bold block">
+              <span className="text-xs uppercase tracking-wider text-brand-lightGold font-bold block">
                 Instagram Workshop
               </span>
               <div className="font-serif text-xl font-bold text-white">
                 @{CONFIG.social.instagramHandle}
               </div>
-              <p className="text-xs text-stone-300">
-                Real bride client photos, behind-the-scenes crafting, and new festive drops.
+              <p className="text-xs text-stone-200">
+                Studio work-in-progress reels, bridal colour previews, and festive drops.
               </p>
               <a
                 href={CONFIG.social.instagramUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs text-brand-gold hover:text-white font-semibold pt-1 underline"
+                className="inline-flex items-center gap-1.5 text-xs text-brand-lightGold hover:text-white font-semibold pt-1 underline min-h-[44px]"
               >
                 <span>Follow on Instagram &rarr;</span>
               </a>
             </div>
           </div>
 
-          <div className="pt-4 border-t border-brand-gold/30 flex flex-wrap items-center justify-between gap-4 text-xs text-stone-300">
+          <div className="pt-4 border-t border-brand-gold/30 flex flex-wrap items-center justify-between gap-4 text-xs text-stone-200">
             <div className="flex items-center gap-2">
-              <CheckIcon className="w-4 h-4 text-brand-gold" />
+              <CheckIcon className="w-4 h-4 text-brand-lightGold" />
               <span>Custom bridal handcrafting timeline: 7&ndash;14 business days</span>
             </div>
             <div className="flex items-center gap-2">
-              <CheckIcon className="w-4 h-4 text-brand-gold" />
+              <CheckIcon className="w-4 h-4 text-brand-lightGold" />
               <span>Complimentary insured shipping across India</span>
             </div>
             <div className="flex items-center gap-2">
-              <CheckIcon className="w-4 h-4 text-brand-gold" />
-              <span>Sovereign India-first payments: Zero-MDR BharatPe UPI &amp; COD</span>
+              <CheckIcon className="w-4 h-4 text-brand-lightGold" />
+              <span>Direct UPI payments &amp; Cash on Delivery across India</span>
             </div>
           </div>
         </section>

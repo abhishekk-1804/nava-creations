@@ -628,7 +628,7 @@ export default function CustomerAccountPage() {
                         <span className="font-mono text-sm font-bold text-brand-maroon">
                           {order.orderNumber}
                         </span>
-                        <p className="text-[11px] text-stone-400 mt-0.5">
+                        <p className="text-xs text-stone-600 mt-0.5">
                           Placed on {formatIndianDate(order.createdAt, {
                             day: 'numeric',
                             month: 'short',
@@ -680,13 +680,13 @@ export default function CustomerAccountPage() {
                             <div>
                               <p className="text-sm font-medium text-stone-800">{item.title}</p>
                               {item.variantTitle && (
-                                <p className="text-xs text-stone-400">Variant: {item.variantTitle}</p>
+                                <p className="text-xs text-stone-600">Variant: {item.variantTitle}</p>
                               )}
-                              <p className="text-xs text-stone-500">Qty: {item.quantity}</p>
+                              <p className="text-xs text-stone-600">Qty: {item.quantity}</p>
                               <Link
                                 href={`/products/${item.productSlug || 'regal-kundan-bridal-chuda-kada-set'}?verified=1&orderNumber=${order.orderNumber}#reviews`}
                                 data-testid="rate-purchased-item-link"
-                                className="text-[11px] font-semibold text-amber-800 hover:text-amber-950 inline-flex items-center gap-1 mt-1"
+                                className="text-xs font-semibold text-amber-800 hover:text-amber-950 inline-flex items-center gap-1 mt-1 py-1"
                               >
                                 <span>★</span>
                                 <span>Rate &amp; Review</span>
@@ -1247,7 +1247,7 @@ export default function CustomerAccountPage() {
 
             <div className="space-y-4">
               <div>
-                <span className="text-xs text-stone-400 uppercase tracking-wider block">
+                <span className="text-xs text-stone-600 uppercase tracking-wider block">
                   Account Name
                 </span>
                 <span className="text-sm font-medium text-stone-800">
@@ -1256,7 +1256,7 @@ export default function CustomerAccountPage() {
               </div>
 
               <div>
-                <span className="text-xs text-stone-400 uppercase tracking-wider block">
+                <span className="text-xs text-stone-600 uppercase tracking-wider block">
                   Email Address
                 </span>
                 <span className="text-sm font-medium text-stone-800">
@@ -1265,7 +1265,7 @@ export default function CustomerAccountPage() {
               </div>
 
               <div>
-                <span className="text-xs text-stone-400 uppercase tracking-wider block">
+                <span className="text-xs text-stone-600 uppercase tracking-wider block">
                   Phone Number
                 </span>
                 <span className="text-sm font-medium text-stone-800">
@@ -1274,7 +1274,7 @@ export default function CustomerAccountPage() {
               </div>
 
               <div>
-                <span className="text-xs text-stone-400 uppercase tracking-wider block">
+                <span className="text-xs text-stone-600 uppercase tracking-wider block">
                   Account Role
                 </span>
                 <span className="text-xs font-semibold px-2 py-0.5 rounded bg-brand-cream text-brand-maroon inline-block mt-0.5">
@@ -1283,7 +1283,7 @@ export default function CustomerAccountPage() {
               </div>
 
               <div>
-                <span className="text-xs text-stone-400 uppercase tracking-wider block">
+                <span className="text-xs text-stone-600 uppercase tracking-wider block">
                   Member Since
                 </span>
                 <span className="text-sm text-stone-600">

@@ -937,4 +937,40 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     await page.goto('/admin/products');
     await expect(page.locator('th:has-text("Photos")')).toBeVisible();
   });
+
+  test('15. Phase 6: Design tokens, WCAG body/hint typography, >= 44px mobile tap targets & zero customer jargon', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+
+    await expect(page.locator('main a[href="/shop"]:visible').first()).toBeVisible({ timeout: 10000 });
+    const ctaBox = await page.locator('main a[href="/shop"]:visible').first().boundingBox();
+    const metrics = await page.evaluate(() => {
+      const rootStyle = getComputedStyle(document.documentElement);
+      const bodyStyle = getComputedStyle(document.body);
+      return {
+        ivoryToken: rootStyle.getPropertyValue('--nava-bg-ivory').trim(),
+        focusToken: rootStyle.getPropertyValue('--nava-focus-ring').trim(),
+        bodyFontPx: parseFloat(bodyStyle.fontSize),
+        bodyLineHeightPx: parseFloat(bodyStyle.lineHeight),
+      };
+    });
+
+    expect(metrics.ivoryToken.toUpperCase()).toBe('#FDFBF7');
+    expect(metrics.focusToken.toUpperCase()).toBe('#7A5813');
+    expect(metrics.bodyFontPx).toBeGreaterThanOrEqual(14);
+    expect(metrics.bodyLineHeightPx / metrics.bodyFontPx).toBeGreaterThanOrEqual(1.4);
+    expect(ctaBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+    // Zero customer-facing jargon on /, /track, and /lookbook/bridal-edit-2026
+    for (const route of ['/', '/track', '/lookbook/bridal-edit-2026']) {
+      await page.goto(route);
+      const bodyText = await page.locator('body').innerText();
+      expect(bodyText).not.toContain('Sovereign');
+      expect(bodyText).not.toContain('Fast2SMS');
+      expect(bodyText).not.toContain('Meta Cloud API');
+      expect(bodyText).not.toContain('Resend');
+      expect(bodyText).not.toContain('BharatPe');
+      expect(bodyText).not.toContain('NPCI');
+    }
+  });
 });

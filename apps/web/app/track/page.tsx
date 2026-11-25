@@ -259,7 +259,7 @@ export default function TrackOrderPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
               <div className="space-y-1">
-                <span className="text-[10px] text-stone-400 font-semibold uppercase tracking-wider block">
+                <span className="text-xs text-stone-600 font-semibold uppercase tracking-wider block">
                   Customer Name
                 </span>
                 <span className="font-semibold text-stone-900 block text-sm">
@@ -267,7 +267,7 @@ export default function TrackOrderPage() {
                 </span>
               </div>
               <div className="space-y-1">
-                <span className="text-[10px] text-stone-400 font-semibold uppercase tracking-wider block">
+                <span className="text-xs text-stone-600 font-semibold uppercase tracking-wider block">
                   Verified Contact Phone
                 </span>
                 <span className="font-mono text-stone-700 block text-sm">
@@ -275,7 +275,7 @@ export default function TrackOrderPage() {
                 </span>
               </div>
               <div className="space-y-1">
-                <span className="text-[10px] text-stone-400 font-semibold uppercase tracking-wider block">
+                <span className="text-xs text-stone-600 font-semibold uppercase tracking-wider block">
                   Registered Email Receipt
                 </span>
                 <span className="font-mono text-stone-700 block text-sm">
@@ -335,7 +335,7 @@ export default function TrackOrderPage() {
                       <span className="text-xs font-semibold text-stone-900 block">
                         {s.label}
                       </span>
-                      <p className="text-[10px] text-stone-500 mt-0.5 leading-snug">
+                      <p className="text-xs text-stone-600 mt-0.5 leading-snug">
                         {s.desc}
                       </p>
                     </div>
@@ -395,9 +395,9 @@ export default function TrackOrderPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {[
-                { channel: 'SMS', icon: '📱', desc: 'Fast2SMS Delivery Gateway' },
-                { channel: 'WHATSAPP', icon: '💬', desc: 'Meta Cloud API + wa.me' },
-                { channel: 'EMAIL', icon: '✉️', desc: 'Resend / SMTP Delivery' },
+                { channel: 'SMS', icon: '📱', desc: 'Order SMS alerts' },
+                { channel: 'WHATSAPP', icon: '💬', desc: 'WhatsApp order & sizing updates' },
+                { channel: 'EMAIL', icon: '✉️', desc: 'Email confirmation & receipt' },
               ].map((c) => {
                 const log = (trackedOrder.notifications || []).find((n) => n.channel === c.channel);
                 const isSent = Boolean(log);
@@ -413,14 +413,14 @@ export default function TrackOrderPage() {
                         <span className="text-xs font-semibold text-stone-800 block">
                           {c.channel} Notification
                         </span>
-                        <span className="text-[10px] text-stone-500">{c.desc}</span>
+                        <span className="text-xs text-stone-600">{c.desc}</span>
                       </div>
                     </div>
                     <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                      className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
                         isSent
                           ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-stone-200 text-stone-600'
+                          : 'bg-stone-200 text-stone-700'
                       }`}
                     >
                       {isSent ? 'Sent' : 'Queued'}

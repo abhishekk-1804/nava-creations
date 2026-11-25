@@ -93,41 +93,41 @@ export default async function AdminDashboardPage() {
         {/* Operational Metrics Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white p-5 rounded-xl border border-stone-200 shadow-sm">
-            <div className="flex items-center justify-between text-stone-500 text-xs font-medium mb-3">
+            <div className="flex items-center justify-between text-stone-600 text-xs font-medium mb-3">
               <span>Catalogue Pieces</span>
               <PackageIcon className="w-4 h-4 text-brand-maroon" />
             </div>
             <div className="text-2xl font-bold text-stone-900">{products.length}</div>
-            <span className="text-[11px] text-stone-400 mt-1 block">Active Published Pieces</span>
+            <span className="text-xs text-stone-600 mt-1 block">Active Published Pieces</span>
           </div>
 
           <div className="bg-white p-5 rounded-xl border border-stone-200 shadow-sm">
-            <div className="flex items-center justify-between text-stone-500 text-xs font-medium mb-3">
+            <div className="flex items-center justify-between text-stone-600 text-xs font-medium mb-3">
               <span>Categories</span>
               <LayersIcon className="w-4 h-4 text-brand-darkGold" />
             </div>
             <div className="text-2xl font-bold text-stone-900">{categories.length}</div>
-            <span className="text-[11px] text-stone-400 mt-1 block">Taxonomy Segments</span>
+            <span className="text-xs text-stone-600 mt-1 block">Taxonomy Segments</span>
           </div>
 
           <div className="bg-white p-5 rounded-xl border border-stone-200 shadow-sm">
-            <div className="flex items-center justify-between text-stone-500 text-xs font-medium mb-3">
+            <div className="flex items-center justify-between text-stone-600 text-xs font-medium mb-3">
               <span>Merchandising</span>
-              <TagIcon className="w-4 h-4 text-emerald-600" />
+              <TagIcon className="w-4 h-4 text-emerald-700" />
             </div>
             <div className="text-2xl font-bold text-stone-900">{collections.length}</div>
-            <span className="text-[11px] text-stone-400 mt-1 block">Curated Edits Published</span>
+            <span className="text-xs text-stone-600 mt-1 block">Curated Edits Published</span>
           </div>
 
           <div className="bg-white p-5 rounded-xl border border-stone-200 shadow-sm">
-            <div className="flex items-center justify-between text-stone-500 text-xs font-medium mb-3">
+            <div className="flex items-center justify-between text-stone-600 text-xs font-medium mb-3">
               <span>Stock Alerts</span>
-              <AlertCircleIcon className="w-4 h-4 text-amber-600" />
+              <AlertCircleIcon className="w-4 h-4 text-amber-700" />
             </div>
             <div className="text-2xl font-bold text-stone-900">
               {lowStockItems.length + outOfStockItems.length}
             </div>
-            <span className="text-[11px] text-amber-700 mt-1 block font-medium">
+            <span className="text-xs text-amber-800 mt-1 block font-medium">
               {lowStockItems.length} Low &bull; {outOfStockItems.length} Sold Out
             </span>
           </div>

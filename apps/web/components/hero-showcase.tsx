@@ -45,7 +45,7 @@ export function HeroShowcase() {
                 <Link
                   href="/shop"
                   prefetch={true}
-                  className="px-7 py-3 bg-brand-maroon text-white rounded-lg text-sm font-semibold hover:bg-brand-deepMaroon transition-all shadow-sm hover:shadow-md flex items-center gap-2 group"
+                  className="px-7 py-3 bg-brand-maroon text-white rounded-lg text-sm font-semibold hover:bg-brand-deepMaroon transition-all shadow-sm hover:shadow-md inline-flex items-center gap-2 group min-h-[44px]"
                 >
                   <span>Explore Atelier Pieces</span>
                   <ArrowRightIcon className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
@@ -54,7 +54,7 @@ export function HeroShowcase() {
                 <Link
                   href="/collections/bridal-edit-2026"
                   prefetch={true}
-                  className="px-6 py-3 bg-white border border-brand-gold/60 text-stone-800 rounded-lg text-sm font-semibold hover:border-brand-maroon hover:text-brand-maroon transition-all shadow-xs"
+                  className="px-6 py-3 bg-white border border-brand-darkGold/60 text-stone-900 rounded-lg text-sm font-semibold hover:border-brand-maroon hover:text-brand-maroon transition-all shadow-xs inline-flex items-center min-h-[44px]"
                 >
                   Bridal Edit 2026
                 </Link>
@@ -90,7 +90,7 @@ export function HeroShowcase() {
                     <SparklesIcon className="w-5 h-5 text-brand-gold" />
                   </div>
 
-                  <span className="text-[10px] uppercase tracking-[0.25em] text-brand-lightGold font-semibold">
+                  <span className="text-xs uppercase tracking-[0.22em] text-brand-lightGold font-semibold">
                     Atelier Showcase &bull; Bengaluru
                   </span>
 
@@ -108,7 +108,7 @@ export function HeroShowcase() {
                       priority={true}
                       className="w-full h-full object-contain rounded-xl group-hover:scale-105 transition-transform duration-700"
                     />
-                    <div className="absolute bottom-2 left-2 right-2 bg-stone-900/90 backdrop-blur-sm py-1 px-2.5 rounded-lg text-[9px] sm:text-[10px] text-brand-lightGold text-center border border-brand-gold/30 font-medium">
+                    <div className="absolute bottom-2 left-2 right-2 bg-stone-900/95 backdrop-blur-sm py-1 px-2.5 rounded-lg text-xs text-brand-lightGold text-center border border-brand-gold/30 font-medium">
                       Jadau Kundan &bull; Ruby Cabochons &bull; 1-Micron 22K Gold
                     </div>
                   </div>
@@ -116,7 +116,7 @@ export function HeroShowcase() {
                   {/* Interactive Wrist Sizing Pill */}
                   <div className="w-full bg-[#2A0B16] rounded-xl p-2.5 border border-brand-gold/40 mb-3">
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-[10px] uppercase tracking-wider text-brand-lightGold font-semibold">
+                      <span className="text-xs uppercase tracking-wider text-brand-lightGold font-semibold">
                         Wrist Sizing Guide
                       </span>
                       <button

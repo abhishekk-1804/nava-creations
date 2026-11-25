@@ -246,21 +246,21 @@ export function LiveUpiModal({
                     <span className="font-serif font-bold text-stone-900">Direct Studio Settlement Details</span>
                     <span className="text-[10px] bg-blue-100 text-blue-800 font-semibold px-2 py-0.5 rounded">IMPS / NEFT / Cards</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
-                      <span className="text-stone-400 block uppercase tracking-wider text-[9px] font-semibold">Beneficiary Name</span>
+                      <span className="text-stone-600 block uppercase tracking-wider text-xs font-semibold">Beneficiary Name</span>
                       <span className="font-bold text-stone-900">{merchantName}</span>
                     </div>
                     <div>
-                      <span className="text-stone-400 block uppercase tracking-wider text-[9px] font-semibold">Account / UPI VPA</span>
+                      <span className="text-stone-600 block uppercase tracking-wider text-xs font-semibold">Account / UPI VPA</span>
                       <span className="font-mono font-bold text-brand-maroon select-all">{upiVpa}</span>
                     </div>
                     <div>
-                      <span className="text-stone-400 block uppercase tracking-wider text-[9px] font-semibold">Bank / Partner</span>
-                      <span className="font-medium text-stone-800">HDFC Bank / BharatPe</span>
+                      <span className="text-stone-600 block uppercase tracking-wider text-xs font-semibold">Merchant Bank</span>
+                      <span className="font-medium text-stone-800">Verified Atelier Merchant</span>
                     </div>
                     <div>
-                      <span className="text-stone-400 block uppercase tracking-wider text-[9px] font-semibold">Transfer Reference</span>
+                      <span className="text-stone-600 block uppercase tracking-wider text-xs font-semibold">Transfer Reference</span>
                       <span className="font-mono font-bold text-stone-900 select-all">NAVA-{orderNumber}</span>
                     </div>
                   </div>
@@ -293,12 +293,12 @@ export function LiveUpiModal({
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
                       src={qrDataUrl}
-                      alt="Scannable Dynamic NPCI UPI QR"
+                      alt="Scannable UPI Payment QR"
                       data-testid="upi-qr-image"
                       className="w-48 h-48 mx-auto rounded-lg"
                     />
                   ) : (
-                    <div className="w-48 h-48 bg-stone-100 flex items-center justify-center text-xs text-stone-400">
+                    <div className="w-48 h-48 bg-stone-100 flex items-center justify-center text-xs text-stone-600">
                       Generating QR...
                     </div>
                   )}
@@ -306,22 +306,22 @@ export function LiveUpiModal({
 
                 {/* Beneficiary VPA Info */}
                 <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 text-xs">
-                  <span className="text-stone-500">Merchant:</span>
+                  <span className="text-stone-600">Merchant:</span>
                   <span className="font-semibold text-stone-900">{merchantName}</span>
-                  <span className="text-stone-300">|</span>
-                  <span className="text-stone-500">VPA:</span>
+                  <span className="text-stone-400">|</span>
+                  <span className="text-stone-600">VPA:</span>
                   <span className="font-mono font-bold text-stone-900 break-all">{upiVpa}</span>
                   <button
                     type="button"
                     onClick={handleCopyVpa}
-                    className="text-[11px] text-brand-maroon font-semibold underline hover:text-brand-deepMaroon"
+                    className="text-xs text-brand-maroon font-semibold underline hover:text-brand-deepMaroon py-1 px-1.5"
                   >
                     {isCopied ? 'Copied!' : 'Copy'}
                   </button>
                 </div>
 
-                <div className="text-[10px] text-stone-500">
-                  Accepted on Google Pay, PhonePe, Paytm, BHIM, Cred, Navi &amp; All NPCI UPI Apps
+                <div className="text-xs text-stone-600">
+                  Accepted on Google Pay, PhonePe, Paytm, BHIM &amp; all UPI apps
                 </div>
               </div>
 

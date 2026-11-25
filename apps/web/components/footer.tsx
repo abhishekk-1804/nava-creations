@@ -5,7 +5,7 @@ import { CONFIG, buildWhatsAppLink, buildPhoneCallLink } from '@/lib/config';
 
 export function Footer() {
   return (
-    <footer className="bg-brand-burgundy text-stone-300 pt-16 pb-8 border-t border-brand-maroon/30 print:hidden">
+    <footer className="bg-brand-burgundy text-stone-200 pt-16 pb-8 border-t border-brand-maroon/30 print:hidden">
       {/* Trust & Craftsmanship Pillars */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 border-b border-white/10">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -15,7 +15,7 @@ export function Footer() {
             </div>
             <div>
               <h4 className="text-sm font-medium text-white">Artisanal Craftsmanship</h4>
-              <p className="text-xs text-stone-400 mt-1">
+              <p className="text-xs text-stone-200 mt-1 leading-relaxed">
                 Hand-finished in our Bengaluru workshop with traditional Kundan settings and 1-micron 22K gold plating.
               </p>
             </div>
@@ -27,7 +27,7 @@ export function Footer() {
             </div>
             <div>
               <h4 className="text-sm font-medium text-white">Pan-India Insured Dispatch</h4>
-              <p className="text-xs text-stone-400 mt-1">
+              <p className="text-xs text-stone-200 mt-1 leading-relaxed">
                 Carefully packaged in protective keepsake trousseau boxes and dispatched via domestic couriers nationwide.
               </p>
             </div>
@@ -39,7 +39,7 @@ export function Footer() {
             </div>
             <div>
               <h4 className="text-sm font-medium text-white">Bespoke Bridal Sizing</h4>
-              <p className="text-xs text-stone-400 mt-1">
+              <p className="text-xs text-stone-200 mt-1 leading-relaxed">
                 Standard bangle sizes (2.2, 2.4, 2.6, 2.8, 2.10) and custom bridal sets crafted to your exact wrist fitment.
               </p>
             </div>
@@ -60,30 +60,30 @@ export function Footer() {
               <span className="font-serif text-2xl tracking-[0.18em] font-medium text-white block group-hover:text-brand-lightGold transition-colors">
                 NAVA CREATIONS
               </span>
-              <span className="text-[10px] tracking-[0.3em] uppercase text-brand-lightGold block -mt-1 font-medium">
+              <span className="text-xs tracking-[0.26em] uppercase text-brand-lightGold block mt-0.5 font-medium">
                 Bengaluru &bull; Atelier
               </span>
             </Link>
-            <p className="text-xs text-stone-400 mt-4 max-w-sm leading-relaxed">
+            <p className="text-xs text-stone-200 mt-4 max-w-sm leading-relaxed">
               Curated handmade bangles, royal Kundan jewellery, and bespoke wedding accessories crafted with devotion in Bengaluru, Karnataka.
             </p>
 
             {/* Direct Studio Contact Lines */}
-            <div className="mt-4 space-y-1.5 text-xs text-stone-300">
+            <div className="mt-4 space-y-1.5 text-xs text-stone-200">
               <div className="flex items-center gap-2">
-                <span className="text-brand-gold font-semibold">WhatsApp Concierge:</span>
+                <span className="text-brand-lightGold font-semibold">WhatsApp Concierge:</span>
                 <a
                   href={buildWhatsAppLink('Hello NAVA Creations Bengaluru, I would like to inquire about bespoke bridal bangles.')}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="hover:text-white underline"
+                  className="hover:text-white underline py-1 inline-block"
                 >
                   {CONFIG.whatsapp.displayNumber}
                 </a>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-brand-gold font-semibold">Studio Consultation:</span>
-                <a href={buildPhoneCallLink()} className="hover:text-white underline">
+                <span className="text-brand-lightGold font-semibold">Studio Consultation:</span>
+                <a href={buildPhoneCallLink()} className="hover:text-white underline py-1 inline-block">
                   {CONFIG.studioDesk.displayNumber}
                 </a>
               </div>
@@ -94,7 +94,7 @@ export function Footer() {
                 href={CONFIG.social.instagramUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-9 h-9 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-brand-lightGold hover:text-white transition-colors"
+                className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-brand-lightGold hover:text-white transition-colors"
                 aria-label="Follow us on Instagram"
                 title={`Follow @${CONFIG.social.instagramHandle} on Instagram`}
               >
@@ -104,7 +104,7 @@ export function Footer() {
                 href={buildWhatsAppLink('Hello NAVA Creations! I would like to enquire about your jewellery collections.')}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-9 h-9 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-emerald-400 hover:text-white transition-colors"
+                className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-emerald-300 hover:text-white transition-colors"
                 aria-label="Chat on WhatsApp"
                 title={`Chat with Atelier on WhatsApp (${CONFIG.whatsapp.displayNumber})`}
               >
@@ -159,7 +159,7 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/lookbook/bridal-edit-2026" prefetch={true} className="text-brand-gold hover:text-white font-semibold transition-colors">
+                <Link href="/lookbook/bridal-edit-2026" prefetch={true} className="text-brand-lightGold hover:text-white font-semibold transition-colors">
                   ✦ 2026 Bridal Lookbook
                 </Link>
               </li>
@@ -223,15 +223,15 @@ export function Footer() {
       </div>
 
       {/* Copyright & Governance Disclaimer */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 border-t border-white/5 text-[11px] text-stone-400 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 border-t border-white/10 text-xs text-stone-200 flex flex-col sm:flex-row items-center justify-between gap-4">
         <div>
           &copy; {new Date().getFullYear()} NAVA CREATIONS. Artisanal jewellery workshop in Bengaluru, Karnataka, India.
         </div>
-        <div className="flex flex-wrap gap-4 text-stone-400">
-          <Link href="/policies/terms" className="hover:text-white transition-colors">Terms</Link>
-          <Link href="/policies/privacy" className="hover:text-white transition-colors">Privacy</Link>
-          <Link href="/policies/shipping" className="hover:text-white transition-colors">Shipping</Link>
-          <Link href="/policies/returns" className="hover:text-white transition-colors">Returns</Link>
+        <div className="flex flex-wrap gap-4 text-stone-200">
+          <Link href="/policies/terms" className="hover:text-white transition-colors py-1">Terms</Link>
+          <Link href="/policies/privacy" className="hover:text-white transition-colors py-1">Privacy</Link>
+          <Link href="/policies/shipping" className="hover:text-white transition-colors py-1">Shipping</Link>
+          <Link href="/policies/returns" className="hover:text-white transition-colors py-1">Returns</Link>
         </div>
       </div>
     </footer>

@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'),
   title: 'NAVA CREATIONS Bengaluru | Bespoke Bridal Bangles & Kundan Jewellery',
   description:
-    'Sovereign Indian accessories, handcrafted bangles, regal Kundan work, bespoke bridal chudas, and return gifts based in Bengaluru, Karnataka.',
+    'Handcrafted bridal bangles, regal Kundan jewellery, bespoke bridal chudas, and festive wedding return gifts crafted in Bengaluru, Karnataka.',
   keywords: [
     'Handmade Bangles Bengaluru',
     'Bridal Bangles',

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { SearchIcon, CloseIcon } from './icons';
 
 interface ShopFiltersClientProps {
@@ -308,13 +307,18 @@ export function ShopFiltersClient({
           ))}
 
           {activeChips.length > 0 && (
-            <Link
-              href="/shop"
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.location.assign('/shop');
+                }
+              }}
               data-testid="clear-all-filters-btn"
-              className="text-stone-600 hover:text-brand-maroon underline ml-1 font-medium"
+              className="text-stone-600 hover:text-brand-maroon underline ml-1 font-medium py-1"
             >
               Clear all
-            </Link>
+            </button>
           )}
         </div>
       </div>

@@ -28,44 +28,44 @@ export function BridalEditBanner({
               {collectionName}: Heirloom Elegance for the Modern Bride
             </h2>
 
-            <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-xl">
-              Every bridal ensemble is bespoke handcrafted in our Bengaluru atelier to your exact wrist measurement. Finished with 1-micron 22K gold plating and set with luminous Jadau Kundan stones designed to remain pristine for generations.
+            <p className="text-sm sm:text-base text-stone-200 leading-relaxed max-w-xl">
+              Every bridal ensemble is bespoke handcrafted in our Bengaluru atelier to your exact wrist measurement. Finished with 1-micron 22K gold plating and luminous Jadau Kundan stones made to last across occasions.
             </p>
 
             {/* Key Collection Pillars */}
             <div className="pt-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="bg-white/5 border border-brand-gold/30 rounded-xl p-3 backdrop-blur-sm">
-                <span className="text-[10px] uppercase tracking-wider text-brand-lightGold font-bold block">
+              <div className="bg-white/10 border border-brand-gold/30 rounded-xl p-3 backdrop-blur-sm">
+                <span className="text-xs uppercase tracking-wider text-brand-lightGold font-bold block">
                   Pillar I
                 </span>
                 <span className="font-serif text-sm font-semibold text-white block mt-0.5">
                   Bridal Chuda Sets
                 </span>
-                <span className="text-[11px] text-stone-400 block mt-0.5">
+                <span className="text-xs text-stone-200 block mt-0.5">
                   Crimson &amp; gold stacked kadas
                 </span>
               </div>
 
-              <div className="bg-white/5 border border-brand-gold/30 rounded-xl p-3 backdrop-blur-sm">
-                <span className="text-[10px] uppercase tracking-wider text-brand-lightGold font-bold block">
+              <div className="bg-white/10 border border-brand-gold/30 rounded-xl p-3 backdrop-blur-sm">
+                <span className="text-xs uppercase tracking-wider text-brand-lightGold font-bold block">
                   Pillar II
                 </span>
                 <span className="font-serif text-sm font-semibold text-white block mt-0.5">
                   Temple Kundan Kadas
                 </span>
-                <span className="text-[11px] text-stone-400 block mt-0.5">
+                <span className="text-xs text-stone-200 block mt-0.5">
                   Ruby &amp; emerald Jadau motifs
                 </span>
               </div>
 
-              <div className="bg-white/5 border border-brand-gold/30 rounded-xl p-3 backdrop-blur-sm">
-                <span className="text-[10px] uppercase tracking-wider text-brand-lightGold font-bold block">
+              <div className="bg-white/10 border border-brand-gold/30 rounded-xl p-3 backdrop-blur-sm">
+                <span className="text-xs uppercase tracking-wider text-brand-lightGold font-bold block">
                   Pillar III
                 </span>
                 <span className="font-serif text-sm font-semibold text-white block mt-0.5">
                   Sangeet Favours
                 </span>
-                <span className="text-[11px] text-stone-400 block mt-0.5">
+                <span className="text-xs text-stone-200 block mt-0.5">
                   Silk gift boxes &amp; bulk favours
                 </span>
               </div>

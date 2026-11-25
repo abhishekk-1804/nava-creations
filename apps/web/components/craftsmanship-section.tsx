@@ -40,7 +40,7 @@ export function CraftsmanshipSection() {
               <p className="text-xs text-stone-600 leading-relaxed mb-4">
                 Standard bangle sizes (2.2, 2.4, 2.6, 2.8, 2.10) crafted to ensure a comfortable, snug fit for every wrist.
               </p>
-              <span className="inline-flex items-center gap-1 text-xs font-bold text-brand-maroon group-hover:text-brand-gold transition-colors">
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-brand-maroon group-hover:text-brand-darkGold transition-colors">
                 <span>Find Your Bangle Size (2.2&ndash;2.10)</span>
                 <span>&rarr;</span>
               </span>

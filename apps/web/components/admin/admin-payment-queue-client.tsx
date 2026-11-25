@@ -211,16 +211,16 @@ export function AdminPaymentQueueClient({
         </div>
 
         {!hydrated || loading ? (
-          <div className="p-10 text-center text-xs text-stone-400">Loading under_review queue...</div>
+          <div className="p-10 text-center text-xs text-stone-600">Loading under_review queue...</div>
         ) : orders.length === 0 ? (
-          <div className="p-10 text-center text-xs text-stone-500">
+          <div className="p-10 text-center text-xs text-stone-600">
             No orders are currently in <span className="font-mono">under_review</span> state.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse" data-testid="under-review-queue-table">
               <thead>
-                <tr className="bg-stone-50 text-stone-500 font-semibold border-b border-stone-200">
+                <tr className="bg-stone-50 text-stone-700 font-semibold border-b border-stone-200">
                   <th className="p-3.5">Order</th>
                   <th className="p-3.5">Amount</th>
                   <th className="p-3.5">Entered UTR</th>
@@ -243,7 +243,7 @@ export function AdminPaymentQueueClient({
                         <span className="font-mono font-bold text-brand-maroon block">
                           {ord.orderNumber}
                         </span>
-                        <span className="text-[11px] text-stone-500 block">
+                        <span className="text-xs text-stone-600 block">
                           {ord.shippingAddress.name} &bull; {ord.shippingAddress.phone}
                         </span>
                       </td>
@@ -255,7 +255,7 @@ export function AdminPaymentQueueClient({
                           {enteredUtr}
                         </span>
                         {ord.payment?.verificationNotes?.includes('LATE_UTR_REVIEW') && (
-                          <span className="block text-[10px] text-rose-700 font-sans font-semibold mt-1">
+                          <span className="block text-xs text-rose-700 font-sans font-semibold mt-1">
                             Late Payment (&gt;15m)
                           </span>
                         )}
@@ -263,7 +263,7 @@ export function AdminPaymentQueueClient({
                       <td className="p-3.5 text-stone-600 whitespace-nowrap">
                         <span className="block">{formatIstDateTime(submittedAt)}</span>
                         {ord.verificationDeadlineAt && (
-                          <span className="block text-[10px] text-stone-400">
+                          <span className="block text-xs text-stone-600">
                             Cap: {formatIstDateTime(ord.verificationDeadlineAt)}
                           </span>
                         )}
