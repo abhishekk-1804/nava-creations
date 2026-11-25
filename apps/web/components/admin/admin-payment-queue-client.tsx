@@ -44,6 +44,8 @@ export function AdminPaymentQueueClient({
   const [modalError, setModalError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [queueFilter, setQueueFilter] = useState<'ALL' | 'LATE' | 'OVERDUE_24H' | 'AMOUNT_MISMATCH'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const formatPrice = (paise: number) =>
     new Intl.NumberFormat('en-IN', {
@@ -201,22 +203,76 @@ export function AdminPaymentQueueClient({
       )}
 
       <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-stone-200 bg-stone-50 flex items-center justify-between">
-          <span className="text-xs font-semibold text-stone-800">
-            Pending Manual Decisions ({orders.length})
-          </span>
-          <span className="text-[11px] text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full font-medium">
-            24h Hold Cap Enforced
-          </span>
+        <div className="px-5 py-3.5 border-b border-stone-200 bg-stone-50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-stone-800 mr-2">
+              Pending Manual Decisions ({orders.length})
+            </span>
+            {([
+              { id: 'ALL', label: 'All' },
+              { id: 'LATE', label: 'Late (>15m)' },
+              { id: 'OVERDUE_24H', label: '>24h Overdue' },
+              { id: 'AMOUNT_MISMATCH', label: 'Amount Mismatch' },
+            ] as const).map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                data-testid={`payment-queue-filter-${pill.id.toLowerCase()}`}
+                onClick={() => setQueueFilter(pill.id)}
+                className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors ${
+                  queueFilter === pill.id
+                    ? 'bg-brand-maroon text-white'
+                    : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-100'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          <input
+            type="text"
+            data-testid="payment-queue-search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search UTR, order ID, customer..."
+            className="text-xs border border-stone-300 rounded-lg px-3 py-1.5 bg-white text-stone-900 min-w-[220px]"
+          />
         </div>
 
-        {!hydrated || loading ? (
-          <div className="p-10 text-center text-xs text-stone-600">Loading under_review queue...</div>
-        ) : orders.length === 0 ? (
-          <div className="p-10 text-center text-xs text-stone-600">
-            No orders are currently in <span className="font-mono">under_review</span> state.
-          </div>
-        ) : (
+        {(() => {
+          const nowMs = Date.now();
+          const filteredOrders = orders.filter((ord) => {
+            if (queueFilter === 'LATE' && !ord.payment?.verificationNotes?.includes('LATE_UTR_REVIEW')) {
+              return false;
+            }
+            if (queueFilter === 'OVERDUE_24H') {
+              const capMs = ord.verificationDeadlineAt ? new Date(ord.verificationDeadlineAt).getTime() : Infinity;
+              if (capMs >= nowMs) return false;
+            }
+            if (queueFilter === 'AMOUNT_MISMATCH' && ord.paymentState !== 'amount_mismatch' && !ord.payment?.verificationNotes?.includes('MISMATCH')) {
+              return false;
+            }
+            if (searchQuery.trim()) {
+              const q = searchQuery.trim().toLowerCase();
+              const hay = `${ord.orderNumber} ${ord.payment?.claimedUtr || ''} ${ord.shippingAddress?.name || ''} ${ord.shippingAddress?.phone || ''}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          });
+
+          if (!hydrated || loading) {
+            return <div className="p-10 text-center text-xs text-stone-600">Loading under_review queue...</div>;
+          }
+          if (filteredOrders.length === 0) {
+            return (
+              <div className="p-10 text-center text-xs text-stone-600">
+                No orders are currently in <span className="font-mono">under_review</span> state matching your filter.
+              </div>
+            );
+          }
+
+          return (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse" data-testid="under-review-queue-table">
               <thead>
@@ -229,7 +285,7 @@ export function AdminPaymentQueueClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 text-stone-700">
-                {orders.map((ord) => {
+                {filteredOrders.map((ord) => {
                   const enteredUtr = ord.payment?.claimedUtr || '—';
                   const submittedAt = ord.timerPausedAt || ord.updatedAt || ord.createdAt;
                   const isBusy = busyOrder === ord.orderNumber;
@@ -312,7 +368,8 @@ export function AdminPaymentQueueClient({
               </tbody>
             </table>
           </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Explicit Single-Order Manual Confirmation Dialog (No Bulk Approve) */}

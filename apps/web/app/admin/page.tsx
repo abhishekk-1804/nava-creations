@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { CatalogService } from '@/lib/catalog-service';
 import { AnalyticsService } from '@/lib/analytics-service';
 import { ExecutiveAnalytics } from '@/components/admin/executive-analytics';
+import { AdminCronHealthBanner } from '@/components/admin/admin-cron-health-banner';
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
 import {
   PackageIcon,
@@ -75,6 +76,9 @@ export default async function AdminDashboardPage() {
           </Link>
         </div>
       </div>
+
+      {/* Cron Health & Operational Shortcuts */}
+      <AdminCronHealthBanner />
 
       {/* Luxury Financial Analytics Engine (Recharts Charts & Metric Cards) */}
       <ExecutiveAnalytics analytics={analytics} />

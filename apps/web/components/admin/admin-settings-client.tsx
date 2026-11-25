@@ -36,6 +36,13 @@ export default function AdminSettingsPage() {
   const [codCourierChargeRupees, setCodCourierChargeRupees] = useState('');
   const [freeShippingThresholdRupees, setFreeShippingThresholdRupees] = useState('');
   const [standardShippingFeeRupees, setStandardShippingFeeRupees] = useState('');
+  const [codOtpThresholdRupees, setCodOtpThresholdRupees] = useState('2500');
+  const [standardLeadTimeDays, setStandardLeadTimeDays] = useState('4');
+  const [returnWindowDays, setReturnWindowDays] = useState('7');
+  const [underReviewEtaText, setUnderReviewEtaText] = useState('2 to 4 business hours');
+  const [gstStatus, setGstStatus] = useState<'none' | 'composition' | 'regular'>('none');
+  const [paymentApproverRoles, setPaymentApproverRoles] = useState<string[]>(['SUPER_ADMIN', 'STORE_MANAGER']);
+  const [analyticsConsentRequired, setAnalyticsConsentRequired] = useState(false);
 
   const fetchSettings = async () => {
     setLoading(true);
@@ -62,6 +69,17 @@ export default function AdminSettingsPage() {
         setCodCourierChargeRupees((s.codCourierChargePaise / 100).toString());
         setFreeShippingThresholdRupees((s.freeShippingThresholdPaise / 100).toString());
         setStandardShippingFeeRupees(((s.standardShippingFeePaise ?? 15000) / 100).toString());
+        setCodOtpThresholdRupees(((s.codOtpThresholdPaise ?? 250000) / 100).toString());
+        setStandardLeadTimeDays((s.standardLeadTimeDays ?? 4).toString());
+        setReturnWindowDays((s.returnWindowDays ?? 7).toString());
+        setUnderReviewEtaText(s.underReviewEtaText || '2 to 4 business hours');
+        setGstStatus(s.gstStatus || 'none');
+        setPaymentApproverRoles(
+          Array.isArray(s.paymentApproverRoles) && s.paymentApproverRoles.length > 0
+            ? s.paymentApproverRoles
+            : ['SUPER_ADMIN', 'STORE_MANAGER']
+        );
+        setAnalyticsConsentRequired(Boolean(s.analyticsConsentRequired));
       } else {
         setErrorMessage('Failed to load studio settings.');
       }
@@ -101,6 +119,13 @@ export default function AdminSettingsPage() {
         codCourierChargePaise: Math.round((parseFloat(codCourierChargeRupees) || 0) * 100),
         freeShippingThresholdPaise: Math.round((parseFloat(freeShippingThresholdRupees) || 0) * 100),
         standardShippingFeePaise: Math.round((parseFloat(standardShippingFeeRupees) || 0) * 100),
+        codOtpThresholdPaise: Math.round((parseFloat(codOtpThresholdRupees) || 0) * 100),
+        standardLeadTimeDays: parseInt(standardLeadTimeDays, 10) || 4,
+        returnWindowDays: parseInt(returnWindowDays, 10) || 7,
+        underReviewEtaText: underReviewEtaText.trim() || '2 to 4 business hours',
+        gstStatus,
+        paymentApproverRoles,
+        analyticsConsentRequired,
       };
 
       const res = await fetch('/api/admin/settings', {
@@ -519,6 +544,148 @@ export default function AdminSettingsPage() {
                 />
                 <div className="w-11 h-6 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
               </label>
+            </div>
+          </div>
+        </div>
+
+        {/* Section 5: Operations, Tax, Verification Roles & Analytics Privacy */}
+        <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+          <div className="px-6 py-4 bg-stone-50 border-b border-stone-200">
+            <h2 className="font-serif text-base font-semibold text-stone-900">
+              Operations SLA, GST Tax Status, Roles &amp; Privacy
+            </h2>
+            <p className="text-xs text-stone-600 mt-0.5">
+              Configure customer lead times, COD OTP safeguard threshold, review ETA, GST status, approver roles, and analytics consent banner.
+            </p>
+          </div>
+
+          <div className="p-6 space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  Standard Dispatch Lead Time (Days)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="30"
+                  data-testid="settings-lead-time-input"
+                  value={standardLeadTimeDays}
+                  onChange={(e) => setStandardLeadTimeDays(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  COD OTP Safeguard Threshold (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="100"
+                  data-testid="settings-cod-otp-threshold-input"
+                  value={codOtpThresholdRupees}
+                  onChange={(e) => setCodOtpThresholdRupees(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  Size Exchange / Return Window (Days)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="30"
+                  data-testid="settings-return-window-input"
+                  value={returnWindowDays}
+                  onChange={(e) => setReturnWindowDays(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  Under-Review Verification ETA Copy
+                </label>
+                <input
+                  type="text"
+                  data-testid="settings-under-review-eta-input"
+                  value={underReviewEtaText}
+                  onChange={(e) => setUnderReviewEtaText(e.target.value)}
+                  placeholder="2 to 4 business hours"
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  GST Registration Status
+                </label>
+                <select
+                  data-testid="settings-gst-status-select"
+                  value={gstStatus}
+                  onChange={(e) => setGstStatus(e.target.value as 'none' | 'composition' | 'regular')}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                >
+                  <option value="none">Unregistered / Non-GST (Order Receipt Only)</option>
+                  <option value="composition">Composition Scheme (Bill of Supply)</option>
+                  <option value="regular">Regular GST Registered</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 space-y-2">
+                <span className="text-xs font-semibold text-stone-900 block">
+                  Payment Approval Roles
+                </span>
+                <div className="flex flex-wrap gap-3 text-xs">
+                  {(['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR'] as const).map((role) => {
+                    const checked = paymentApproverRoles.includes(role);
+                    return (
+                      <label key={role} className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          data-testid={`settings-role-${role}`}
+                          checked={checked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setPaymentApproverRoles((prev) => Array.from(new Set([...prev, role])));
+                            } else if (paymentApproverRoles.length > 1) {
+                              setPaymentApproverRoles((prev) => prev.filter((r) => r !== role));
+                            }
+                          }}
+                          className="rounded border-stone-300 text-brand-maroon"
+                        />
+                        <span>{role}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-semibold text-stone-900 block">
+                    Require Cookie Consent Before Analytics
+                  </span>
+                  <span className="text-xs text-stone-600 block mt-0.5">
+                    Shows consent banner before loading GA4, Meta Pixel, or funnel tracking.
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  data-testid="settings-consent-toggle"
+                  checked={analyticsConsentRequired}
+                  onChange={(e) => setAnalyticsConsentRequired(e.target.checked)}
+                  className="h-4 w-4 rounded border-stone-300 text-brand-maroon"
+                />
+              </div>
             </div>
           </div>
         </div>

@@ -20,6 +20,10 @@ export default function AdminOrdersPage() {
   }, []);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [paymentStateFilter, setPaymentStateFilter] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -90,8 +94,14 @@ export default function AdminOrdersPage() {
   const fetchOrders = async (status?: string) => {
     setLoading(true);
     try {
-      const url = status && status !== 'ALL' ? `/api/admin/orders?status=${status}` : '/api/admin/orders';
-      const res = await fetch(url);
+      const params = new URLSearchParams();
+      if (status && status !== 'ALL') params.set('status', status);
+      if (paymentStateFilter !== 'ALL') params.set('paymentState', paymentStateFilter);
+      if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      if (dateFrom) params.set('dateFrom', dateFrom);
+      if (dateTo) params.set('dateTo', dateTo);
+      const qs = params.toString();
+      const res = await fetch(qs ? `/api/admin/orders?${qs}` : '/api/admin/orders');
       if (res.ok) {
         const data = await res.json();
         setOrders(data.orders || []);
@@ -105,7 +115,41 @@ export default function AdminOrdersPage() {
   useEffect(() => {
     fetchOrders(statusFilter);
     fetchReturns();
-  }, [statusFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter, paymentStateFilter, dateFrom, dateTo]);
+
+  const handleExportCsv = () => {
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = ['Order Number', 'Created At', 'Customer', 'Phone', 'Payment Method', 'Payment State', 'Order Status', 'Total INR', 'Claimed UTR', 'Bank Ref'];
+    const lines = [
+      headers.map(esc).join(','),
+      ...orders.map((o) =>
+        [
+          o.orderNumber,
+          o.createdAt,
+          o.shippingAddress?.name,
+          o.shippingAddress?.phone,
+          o.paymentMethod,
+          o.paymentState || o.payment?.status,
+          o.status,
+          (o.totalPaise / 100).toFixed(2),
+          o.payment?.claimedUtr || '',
+          o.payment?.verifiedTransactionId || '',
+        ]
+          .map(esc)
+          .join(',')
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `nava-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   const handleOpenVerifyModal = (order: OrderDto) => {
     setVerifyingOrder(order);
@@ -417,6 +461,14 @@ export default function AdminOrdersPage() {
           {/* Orders and UTR Ledger Multi-Format Export Suite */}
           <div className="flex items-center gap-2 flex-wrap" data-testid="orders-export-toolbar">
             <button
+              type="button"
+              onClick={handleExportCsv}
+              data-testid="orders-export-csv-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-stone-300 text-stone-800 rounded-lg text-xs font-semibold hover:bg-stone-50 transition-colors shadow-sm"
+            >
+              <span>Export CSV (.csv)</span>
+            </button>
+            <button
               onClick={() => exportOrdersToExcel(orders)}
               data-testid="orders-export-excel-btn"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-emerald-300 text-emerald-800 rounded-lg text-xs font-semibold hover:bg-emerald-50 transition-colors shadow-sm"
@@ -441,6 +493,70 @@ export default function AdminOrdersPage() {
               <span>Export Word (.doc)</span>
             </button>
           </div>
+        </div>
+
+        {/* Search, Payment State & Date Filters */}
+        <div className="p-4 bg-stone-50/70 border-b border-stone-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              fetchOrders(statusFilter);
+            }}
+            className="sm:col-span-2 flex gap-2"
+          >
+            <input
+              type="text"
+              data-testid="orders-search-input"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search order ID, UTR, phone..."
+              className="flex-1 text-xs border border-stone-300 rounded-lg px-3 py-2 bg-white text-stone-900"
+            />
+            <button
+              type="submit"
+              data-testid="orders-search-submit"
+              className="px-3.5 py-2 bg-brand-maroon text-white rounded-lg text-xs font-semibold hover:bg-brand-deepMaroon"
+            >
+              Search
+            </button>
+          </form>
+
+          <select
+            aria-label="Filter by payment state"
+            data-testid="orders-payment-state-filter"
+            value={paymentStateFilter}
+            onChange={(e) => setPaymentStateFilter(e.target.value)}
+            className="text-xs border border-stone-300 rounded-lg px-2.5 py-2 bg-white text-stone-800"
+          >
+            <option value="ALL">All Payment States</option>
+            <option value="awaiting_payment">Awaiting Payment</option>
+            <option value="under_review">Under Review</option>
+            <option value="paid">Paid</option>
+            <option value="paid_late">Paid Late</option>
+            <option value="amount_mismatch">Amount Mismatch</option>
+            <option value="failed">Failed</option>
+            <option value="expired">Expired</option>
+            <option value="refund_pending">Refund Pending</option>
+            <option value="refunded">Refunded</option>
+          </select>
+
+          <input
+            type="date"
+            aria-label="Orders from date"
+            data-testid="orders-date-from"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            className="text-xs border border-stone-300 rounded-lg px-2.5 py-2 bg-white text-stone-800"
+          />
+
+          <input
+            type="date"
+            aria-label="Orders to date"
+            data-testid="orders-date-to"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            className="text-xs border border-stone-300 rounded-lg px-2.5 py-2 bg-white text-stone-800"
+          />
         </div>
 
         {loading ? (

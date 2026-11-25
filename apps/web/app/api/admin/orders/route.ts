@@ -15,6 +15,8 @@ export async function GET(request: NextRequest) {
     const paymentState = searchParams.get('paymentState') || undefined;
     const paymentMethod = searchParams.get('paymentMethod') || undefined;
     const search = searchParams.get('search') || undefined;
+    const dateFrom = searchParams.get('dateFrom') || undefined;
+    const dateTo = searchParams.get('dateTo') || undefined;
     const page = parseInt(searchParams.get('page') || '1', 10);
     const limit = parseInt(searchParams.get('limit') || '20', 10);
 
@@ -23,6 +25,8 @@ export async function GET(request: NextRequest) {
       paymentState,
       paymentMethod,
       search,
+      dateFrom,
+      dateTo,
       page,
       limit,
     });

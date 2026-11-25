@@ -14,6 +14,12 @@ export async function POST(
       { status: 401 }
     );
   }
+  if (session.role === 'ORDER_OPERATOR') {
+    return NextResponse.json(
+      { error: 'Forbidden: Read-only operator role cannot adjust inventory' },
+      { status: 403 }
+    );
+  }
 
   try {
     const { variantId } = await params;

@@ -1112,4 +1112,91 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
       }
     }
   });
+
+  test('18. Phase 9: Admin tools — /admin cron banner, /admin/orders search+CSV, /admin/payments filters, DB inventory+RBAC, full /admin/settings & /admin/audit', async ({ page, request }) => {
+    const adminCookie = await getAdminCookie(request);
+    await page.context().addCookies([
+      { name: 'nava_admin_session', value: adminCookie, domain: '127.0.0.1', path: '/' },
+    ]);
+
+    // 18a. /admin Cron Health Banner
+    await page.goto('/admin');
+    await expect(page.locator('[data-testid="admin-cron-health-banner"]')).toBeVisible({ timeout: 10000 });
+
+    // 18b. /admin/orders search, paymentState filter, date filters & CSV export button
+    await page.goto('/admin/orders');
+    await expect(page.locator('[data-testid="orders-export-csv-btn"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="orders-payment-state-filter"]')).toBeVisible();
+    await page.fill('[data-testid="orders-search-input"]', 'NAV-8821K9M4P7X2');
+    await page.click('[data-testid="orders-search-submit"]');
+    await expect(page.locator('td:has-text("NAV-8821K9M4P7X2")').first()).toBeVisible({ timeout: 10000 });
+
+    // 18c. /admin/payments filter pills & search
+    await page.goto('/admin/payments');
+    await expect(page.locator('[data-testid="payment-queue-filter-late"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="payment-queue-filter-overdue_24h"]')).toBeVisible();
+    await expect(page.locator('[data-testid="payment-queue-filter-amount_mismatch"]')).toBeVisible();
+    await page.click('[data-testid="payment-queue-filter-amount_mismatch"]');
+
+    // 18d. /admin/inventory live DB rows + filter + ORDER_OPERATOR RBAC 403 check
+    await page.goto('/admin/inventory');
+    await expect(page.locator('[data-testid="admin-inventory-table"]')).toBeVisible({ timeout: 10000 });
+    const rowCount = await page.locator('[data-testid="admin-inventory-table"] tbody tr').count();
+    expect(rowCount).toBeGreaterThan(5);
+    await page.click('[data-testid="inventory-filter-low"]');
+    await page.click('[data-testid="inventory-filter-all"]');
+
+    const opEmail = `op.inv.${Date.now()}@nava-creations.internal`;
+    const opPassword = 'OperatorPass123!';
+    const opSaltBuf = crypto.randomBytes(16);
+    const opHashBuf = crypto.scryptSync(opPassword, opSaltBuf, 64, { N: 16384, r: 8, p: 1 });
+    const opUser = await prisma.user.create({
+      data: {
+        email: opEmail,
+        phone: `+9198863${Date.now().toString().slice(-5)}`,
+        name: 'Order Operator Inventory RBAC',
+        role: 'ORDER_OPERATOR',
+        passwordHash: `scrypt:${opSaltBuf.toString('hex')}:${opHashBuf.toString('hex')}`,
+        isActive: true,
+      },
+    });
+    try {
+      const opAuth = await request.post('/api/admin/auth', {
+        data: { account: opEmail, password: opPassword },
+      });
+      expect(opAuth.status()).toBe(200);
+      const opCookie = (opAuth.headers()['set-cookie'] || '').match(/nava_admin_session=([^;]+)/)?.[1];
+      expect(opCookie).toBeTruthy();
+      const rbacRes = await request.post('/api/admin/inventory/var-1-24', {
+        headers: { Cookie: `nava_admin_session=${opCookie}` },
+        data: { availableQty: 99 },
+      });
+      expect(rbacRes.status()).toBe(403);
+    } finally {
+      await prisma.user.delete({ where: { id: opUser.id } }).catch(() => {});
+    }
+
+    // 18e. /admin/settings full settings controls
+    await page.goto('/admin/settings');
+    await expect(page.locator('[data-testid="settings-lead-time-input"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="settings-cod-otp-threshold-input"]')).toBeVisible();
+    await expect(page.locator('[data-testid="settings-return-window-input"]')).toBeVisible();
+    await expect(page.locator('[data-testid="settings-under-review-eta-input"]')).toBeVisible();
+    await expect(page.locator('[data-testid="settings-gst-status-select"]')).toBeVisible();
+    await expect(page.locator('[data-testid="settings-consent-toggle"]')).toBeVisible();
+    await page.fill('[data-testid="settings-lead-time-input"]', '5');
+    await page.click('button:has-text("Save Configuration")');
+    await expect(page.locator('text=Studio configuration updated successfully.')).toBeVisible({ timeout: 10000 });
+    await page.reload();
+    await expect(page.locator('[data-testid="settings-lead-time-input"]')).toHaveValue('5', { timeout: 10000 });
+    // Restore lead time to 4
+    await page.fill('[data-testid="settings-lead-time-input"]', '4');
+    await page.click('button:has-text("Save Configuration")');
+    await expect(page.locator('text=Studio configuration updated successfully.')).toBeVisible({ timeout: 10000 });
+
+    // 18f. /admin/audit viewer renders and filters
+    await page.goto('/admin/audit');
+    await expect(page.locator('[data-testid="admin-audit-table"]')).toBeVisible({ timeout: 10000 });
+    await page.selectOption('[data-testid="audit-entity-filter"]', 'ORDER_PAYMENT');
+  });
 });

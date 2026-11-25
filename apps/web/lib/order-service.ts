@@ -1609,6 +1609,8 @@ export class OrderService {
     paymentState?: string;
     paymentMethod?: string;
     search?: string;
+    dateFrom?: string;
+    dateTo?: string;
     limit?: number;
     page?: number;
   }): Promise<{ items: OrderDto[]; total: number }> {
@@ -1626,6 +1628,20 @@ export class OrderService {
         }
         if (filters?.paymentMethod) {
           where.paymentMethod = filters.paymentMethod;
+        }
+        if (filters?.dateFrom || filters?.dateTo) {
+          const createdRange: Record<string, Date> = {};
+          if (filters.dateFrom) {
+            const dFrom = new Date(`${filters.dateFrom}T00:00:00.000+05:30`);
+            if (!isNaN(dFrom.getTime())) createdRange.gte = dFrom;
+          }
+          if (filters.dateTo) {
+            const dTo = new Date(`${filters.dateTo}T23:59:59.999+05:30`);
+            if (!isNaN(dTo.getTime())) createdRange.lte = dTo;
+          }
+          if (Object.keys(createdRange).length > 0) {
+            where.createdAt = createdRange;
+          }
         }
         if (filters?.search && filters.search.trim() !== '') {
           const q = filters.search.trim();

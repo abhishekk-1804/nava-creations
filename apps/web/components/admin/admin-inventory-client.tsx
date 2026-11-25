@@ -1,42 +1,35 @@
 'use client';
 
 import React, { useState } from 'react';
-import { SAMPLE_PRODUCTS } from '@/lib/sample-data';
+import Link from 'next/link';
 import { RefreshCwIcon, CheckIcon, AlertCircleIcon } from '@/components/admin-icons';
 
-export default function AdminInventoryPage() {
-  const [items, setItems] = useState(() => {
-    const list: {
-      id: string;
-      productName: string;
-      size: string | null;
-      sku: string;
-      availableQty: number;
-      reservedQty: number;
-      safetyStock: number;
-    }[] = [];
+export interface AdminInventoryItem {
+  id: string;
+  productName: string;
+  productSlug?: string;
+  size: string | null;
+  sku: string;
+  availableQty: number;
+  reservedQty: number;
+  safetyStock: number;
+}
 
-    SAMPLE_PRODUCTS.forEach((p) => {
-      p.variants?.forEach((v) => {
-        list.push({
-          id: v.id,
-          productName: p.name,
-          size: v.size,
-          sku: v.sku,
-          availableQty: v.availableStock ?? 10,
-          reservedQty: 0,
-          safetyStock: 2,
-        });
-      });
-    });
-
-    return list;
-  });
-
+export default function AdminInventoryPage({
+  initialItems = [],
+  adminRole = 'STORE_MANAGER',
+}: {
+  initialItems?: AdminInventoryItem[];
+  adminRole?: string;
+}) {
+  const [items, setItems] = useState<AdminInventoryItem[]>(initialItems);
+  const [stockFilter, setStockFilter] = useState<'ALL' | 'LOW' | 'OUT'>('ALL');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [newStock, setNewStock] = useState<number>(0);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const canEdit = adminRole !== 'ORDER_OPERATOR';
 
   const handleUpdate = async (id: string) => {
     setErrorMessage(null);
@@ -82,6 +75,22 @@ export default function AdminInventoryPage() {
     }
   };
 
+  const lowCount = items.filter((item) => {
+    const sellable = Math.max(0, item.availableQty - item.reservedQty - item.safetyStock);
+    return sellable > 0 && sellable <= 3;
+  }).length;
+  const outCount = items.filter((item) => {
+    const sellable = Math.max(0, item.availableQty - item.reservedQty - item.safetyStock);
+    return sellable === 0;
+  }).length;
+
+  const filteredItems = items.filter((item) => {
+    const sellable = Math.max(0, item.availableQty - item.reservedQty - item.safetyStock);
+    if (stockFilter === 'LOW') return sellable > 0 && sellable <= 3;
+    if (stockFilter === 'OUT') return sellable === 0;
+    return true;
+  });
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -89,14 +98,48 @@ export default function AdminInventoryPage() {
           <h1 className="font-serif text-2xl sm:text-3xl font-medium text-stone-900">
             Workshop Inventory &amp; Stock
           </h1>
-          <p className="text-xs text-stone-500 mt-1">
-            Real-time sellable inventory tracking across Bangalore atelier variants and bangle sizes.
+          <p className="text-xs text-stone-600 mt-1">
+            Live database stock across Bengaluru atelier variants and bangle sizes. Zero-stock sizes are disabled automatically on product pages.
           </p>
         </div>
 
-        <div className="p-3 bg-brand-cream/80 border border-brand-sand rounded-lg text-xs text-stone-700">
-          <span className="font-semibold text-brand-maroon block">Server-Authoritative Stock</span>
-          <span>Reservations &amp; safety buffers are automatically enforced to prevent overselling.</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="inventory-filter-all"
+            onClick={() => setStockFilter('ALL')}
+            className={`px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] ${
+              stockFilter === 'ALL'
+                ? 'bg-brand-maroon text-white'
+                : 'bg-white border border-stone-200 text-stone-700'
+            }`}
+          >
+            All ({items.length})
+          </button>
+          <button
+            type="button"
+            data-testid="inventory-filter-low"
+            onClick={() => setStockFilter('LOW')}
+            className={`px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] ${
+              stockFilter === 'LOW'
+                ? 'bg-amber-600 text-white'
+                : 'bg-amber-50 border border-amber-200 text-amber-900'
+            }`}
+          >
+            Low Stock ({lowCount})
+          </button>
+          <button
+            type="button"
+            data-testid="inventory-filter-out"
+            onClick={() => setStockFilter('OUT')}
+            className={`px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] ${
+              stockFilter === 'OUT'
+                ? 'bg-red-700 text-white'
+                : 'bg-red-50 border border-red-200 text-red-900'
+            }`}
+          >
+            Sold Out ({outCount})
+          </button>
         </div>
       </div>
 
@@ -117,9 +160,9 @@ export default function AdminInventoryPage() {
       {/* Inventory Table */}
       <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+          <table className="w-full text-left text-xs border-collapse" data-testid="admin-inventory-table">
             <thead>
-              <tr className="bg-stone-50 text-stone-500 font-semibold border-b border-stone-200">
+              <tr className="bg-stone-50 text-stone-700 font-semibold border-b border-stone-200">
                 <th className="p-3.5">Piece Name</th>
                 <th className="p-3.5">Bangle Size</th>
                 <th className="p-3.5">Variant SKU</th>
@@ -131,19 +174,27 @@ export default function AdminInventoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 text-stone-700">
-              {items.map((item) => {
+              {filteredItems.map((item) => {
                 const sellable = Math.max(0, item.availableQty - item.reservedQty - item.safetyStock);
                 const isEditing = editingId === item.id;
 
                 return (
                   <tr key={item.id} className="hover:bg-stone-50/70 transition-colors">
-                    <td className="p-3.5 font-medium text-stone-900">{item.productName}</td>
+                    <td className="p-3.5 font-medium text-stone-900">
+                      {item.productSlug ? (
+                        <Link href={`/products/${item.productSlug}`} className="hover:underline text-stone-900">
+                          {item.productName}
+                        </Link>
+                      ) : (
+                        item.productName
+                      )}
+                    </td>
                     <td className="p-3.5">
                       <span className="px-2 py-0.5 rounded bg-brand-cream text-stone-800 font-semibold">
                         {item.size ? `Size ${item.size}` : 'Standard'}
                       </span>
                     </td>
-                    <td className="p-3.5 font-mono text-stone-500">{item.sku}</td>
+                    <td className="p-3.5 font-mono text-stone-600">{item.sku}</td>
 
                     <td className="p-3.5 font-semibold text-stone-900">
                       {isEditing ? (
@@ -160,12 +211,12 @@ export default function AdminInventoryPage() {
                       )}
                     </td>
 
-                    <td className="p-3.5 text-stone-500">{item.reservedQty}</td>
-                    <td className="p-3.5 text-stone-500">{item.safetyStock}</td>
+                    <td className="p-3.5 text-stone-600">{item.reservedQty}</td>
+                    <td className="p-3.5 text-stone-600">{item.safetyStock}</td>
 
                     <td className="p-3.5">
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                        className={`px-2 py-0.5 rounded text-xs font-semibold ${
                           sellable === 0
                             ? 'bg-red-100 text-red-800'
                             : sellable <= 3
@@ -183,14 +234,14 @@ export default function AdminInventoryPage() {
                           <button
                             type="button"
                             onClick={() => handleUpdate(item.id)}
-                            className="px-2.5 py-1 bg-brand-maroon text-white rounded text-[11px] font-semibold hover:bg-brand-deepMaroon"
+                            className="px-2.5 py-1 bg-brand-maroon text-white rounded text-xs font-semibold hover:bg-brand-deepMaroon"
                           >
                             Save
                           </button>
                           <button
                             type="button"
                             onClick={() => setEditingId(null)}
-                            className="px-2 py-1 border border-stone-300 rounded text-[11px] hover:bg-stone-50"
+                            className="px-2 py-1 border border-stone-300 rounded text-xs hover:bg-stone-50"
                           >
                             Cancel
                           </button>
@@ -198,11 +249,12 @@ export default function AdminInventoryPage() {
                       ) : (
                         <button
                           type="button"
+                          disabled={!canEdit}
                           onClick={() => {
                             setEditingId(item.id);
                             setNewStock(item.availableQty);
                           }}
-                          className="text-brand-maroon hover:underline font-semibold flex items-center gap-1 ml-auto"
+                          className="text-brand-maroon hover:underline font-semibold inline-flex items-center gap-1 ml-auto disabled:opacity-40"
                         >
                           <RefreshCwIcon className="w-3.5 h-3.5" />
                           <span>Adjust</span>
