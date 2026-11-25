@@ -18,12 +18,15 @@ import QRCode from 'qrcode';
 import { buildWhatsAppLink, CONFIG } from '@/lib/config';
 import { formatIndianDate, formatIndianDateTime } from '@/lib/format-utils';
 import { OrderDto } from '@/lib/order-service';
+import { isPaymentVerified as checkOrderPaymentVerified } from '@/lib/orders/state';
 import { trackFunnelEvent } from '@/lib/analytics';
 
 interface StudioSettingsSummary {
   standardLeadTimeDays: number;
   underReviewEtaText: string;
   gstStatus: 'none' | 'composition' | 'regular';
+  paymentWindowMinutes?: number;
+  alreadyPaidDelaySeconds?: number;
 }
 
 interface OrderDetailClientProps {
@@ -48,6 +51,8 @@ export function OrderDetailClient({
     standardLeadTimeDays: 4,
     underReviewEtaText: '2 to 4 business hours',
     gstStatus: 'none',
+    paymentWindowMinutes: 10,
+    alreadyPaidDelaySeconds: 120,
   },
 }: OrderDetailClientProps) {
   const [hydrated, setHydrated] = useState(false);
@@ -66,6 +71,7 @@ export function OrderDetailClient({
 
   const [copiedOrder, setCopiedOrder] = useState(false);
   const [copiedReferral, setCopiedReferral] = useState(false);
+  const [copiedUpiId, setCopiedUpiId] = useState(false);
   const [clientQrDataUrl, setClientQrDataUrl] = useState<string>('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [polledExpiryIso, setPolledExpiryIso] = useState<string | null>(null);
@@ -180,16 +186,10 @@ export function OrderDetailClient({
     return () => clearInterval(t);
   }, []);
 
-  // Live Status Polling & Notifications fetch
+  // Live Status Polling & Notifications fetch + visibility/focus resume check after returning from UPI app
   useEffect(() => {
     if (!order) return;
-    const isOrderConfirmed =
-      order.payment?.status === 'VERIFIED' ||
-      order.status === 'PAYMENT_CONFIRMED' ||
-      order.status === 'PROCESSING' ||
-      order.status === 'SHIPPED' ||
-      order.status === 'DELIVERED' ||
-      order.paymentMethod === 'COD';
+    const isOrderConfirmed = checkOrderPaymentVerified(order);
 
     const fetchStatusAndNotifications = async () => {
       try {
@@ -235,8 +235,27 @@ export function OrderDetailClient({
         })
         .catch(() => {});
 
+      const handleVisibilityOrFocus = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        fetchStatusAndNotifications();
+      };
+
       const interval = setInterval(fetchStatusAndNotifications, 2000);
-      return () => clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+      }
+      if (typeof window !== 'undefined') {
+        window.addEventListener('focus', handleVisibilityOrFocus);
+      }
+      return () => {
+        clearInterval(interval);
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+        }
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('focus', handleVisibilityOrFocus);
+        }
+      };
     }
 
     return undefined;
@@ -273,6 +292,9 @@ export function OrderDetailClient({
       .catch(() => {});
   }, [order, upiIntent]);
 
+  const paymentWindowMinutes = studioSettings.paymentWindowMinutes ?? 10;
+  const alreadyPaidDelaySeconds = studioSettings.alreadyPaidDelaySeconds ?? 120;
+
   const expiryMs = useMemo(() => {
     if (polledExpiryIso) {
       const parsed = new Date(polledExpiryIso).getTime();
@@ -283,10 +305,10 @@ export function OrderDetailClient({
       if (!Number.isNaN(parsed)) return parsed;
     }
     if (order?.createdAt) {
-      return new Date(order.createdAt).getTime() + 15 * 60 * 1000;
+      return new Date(order.createdAt).getTime() + paymentWindowMinutes * 60 * 1000;
     }
     return 0;
-  }, [polledExpiryIso, order]);
+  }, [polledExpiryIso, order, paymentWindowMinutes]);
 
   useEffect(() => {
     if (!order) return;
@@ -313,6 +335,13 @@ export function OrderDetailClient({
     navigator.clipboard.writeText(orderNumber);
     setCopiedOrder(true);
     setTimeout(() => setCopiedOrder(false), 2000);
+  };
+
+  const activeUpiVpa = upiIntent?.upiVpa || CONFIG.payment.upiVpa || 'nava.creations@bharatpe';
+  const handleCopyUpiId = () => {
+    navigator.clipboard.writeText(activeUpiVpa);
+    setCopiedUpiId(true);
+    setTimeout(() => setCopiedUpiId(false), 2000);
   };
 
   const handleSubmitUtr = async (e: React.FormEvent) => {
@@ -459,33 +488,22 @@ export function OrderDetailClient({
   }
 
   const isCod = order.paymentMethod === 'COD';
-  const isPaymentVerified =
-    order.payment?.status === 'VERIFIED' ||
-    (order.payment?.status as string) === 'PAID' ||
-    (order as any).paymentStatus === 'PAID' ||
-    order.paymentState === 'paid' ||
-    order.status === 'PAYMENT_CONFIRMED' ||
-    order.status === 'PROCESSING' ||
-    order.status === 'SHIPPED' ||
-    order.status === 'OUT_FOR_DELIVERY' ||
-    order.status === 'DELIVERED' ||
-    order.status === 'RETURN_REQUESTED' ||
-    order.status === 'RETURNED' ||
-    order.status === 'CLOSED';
-  const isPaid = isPaymentVerified || isCod;
+  const isPaymentVerified = checkOrderPaymentVerified(order);
+  const isPaid = isPaymentVerified;
+  const isNonCodPaid = !isCod && isPaymentVerified;
   const isCodDispatchedOrCollected =
     isCod &&
     (['SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'CLOSED'].includes(order.status) ||
       order.payment?.status === 'COLLECTED');
-  const canShowOrderReceipt = isPaymentVerified || isCodDispatchedOrCollected;
+  const canShowOrderReceipt = isNonCodPaid || isCodDispatchedOrCollected;
   const hasSubmittedUtr = Boolean(order.payment?.claimedUtr);
   const isUnderReview =
-    !isPaymentVerified &&
+    !isNonCodPaid &&
     !isCod &&
     (order.paymentState === 'under_review' || hasSubmittedUtr);
   const isAmountMismatch =
     order.paymentState === 'amount_mismatch' ||
-    Boolean(order.payment?.amountPaise && order.payment.amountPaise !== order.totalPaise && isPaymentVerified === false && hasSubmittedUtr);
+    Boolean(order.payment?.amountPaise && order.payment.amountPaise !== order.totalPaise && !isNonCodPaid && hasSubmittedUtr);
   const isPaidLate = order.paymentState === 'paid_late';
   const isFailed =
     order.paymentState === 'failed' ||
@@ -502,7 +520,15 @@ export function OrderDetailClient({
     !isAmountMismatch &&
     (order.paymentState === 'expired' || remainingMs === 0);
 
-  const showTwoMinuteNudge = !isPaid && !isUnderReview && !isFailed && !isExpired && elapsedMs >= 120_000;
+  const showAlreadyPaidPrompt =
+    !isPaid &&
+    !isUnderReview &&
+    !isFailed &&
+    !isPaidLate &&
+    !isAmountMismatch &&
+    (isExpired || elapsedMs >= alreadyPaidDelaySeconds * 1000);
+  const showTwoMinuteNudge = showAlreadyPaidPrompt && !isExpired;
+  const isCountdownUrgent = remainingMs > 0 && remainingMs < 120_000;
   const remainingMinutes = Math.floor(remainingMs / 60000);
   const remainingSeconds = Math.floor((remainingMs % 60000) / 1000);
   const countdownText = `${String(remainingMinutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`;
@@ -631,7 +657,7 @@ export function OrderDetailClient({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-semibold transition-colors min-h-[40px]"
           >
             <WhatsAppIcon className="w-4 h-4 text-emerald-600" />
-            <span>Need Help with This Order?</span>
+            <span>{isPaymentVerified ? 'Need Help with This Order?' : 'Need Help?'}</span>
           </a>
 
           {canShowOrderReceipt && (
@@ -886,7 +912,8 @@ export function OrderDetailClient({
         </div>
       )}
 
-      {/* 5-Stage Visual Order & Shipment Timeline */}
+      {/* 5-Stage Visual Order & Shipment Timeline (shown only after payment is verified or COD) */}
+      {isPaymentVerified && (
       <div className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm space-y-4">
         <div className="flex items-center justify-between border-b border-stone-100 pb-3">
           <h2 className="font-serif text-base sm:text-lg font-medium text-stone-900 flex items-center gap-2">
@@ -986,8 +1013,10 @@ export function OrderDetailClient({
           </div>
         )}
       </div>
+      )}
 
-      {/* Single Clean WhatsApp Status Line (no vendor grid) */}
+      {/* Single Clean WhatsApp Status Line (shown only after payment is verified or COD) */}
+      {isPaymentVerified && (
       <div
         data-testid="order-whatsapp-status"
         className="bg-white rounded-xl border border-stone-200 px-5 py-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
@@ -1015,6 +1044,7 @@ export function OrderDetailClient({
           <span>Save Receipt on WhatsApp</span>
         </a>
       </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left: Payment Verification & State Cards */}
@@ -1095,11 +1125,8 @@ export function OrderDetailClient({
             <div className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm space-y-6">
               <div className="flex items-center justify-between border-b border-stone-100 pb-4">
                 <h2 className="font-serif text-lg font-medium text-stone-900">
-                  UPI Payment &amp; Confirmation
+                  {isNonCodPaid ? 'UPI Payment & Confirmation' : `Complete UPI Payment (${formatPrice(order.totalPaise)})`}
                 </h2>
-                <span className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded font-medium">
-                  0% UPI fee
-                </span>
               </div>
 
               {(order.paymentState === 'refund_pending' ||
@@ -1130,7 +1157,7 @@ export function OrderDetailClient({
                 </div>
               )}
 
-              {isPaymentVerified ? (
+              {isNonCodPaid ? (
                 <div className="p-5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 space-y-3">
                   <div className="flex items-center justify-between border-b border-emerald-200/60 pb-2">
                     <div className="flex items-center gap-2 font-semibold text-emerald-950 text-sm">
@@ -1229,7 +1256,7 @@ export function OrderDetailClient({
                     <span>Late Payment Received — Studio Checking Stock</span>
                   </div>
                   <p className="leading-relaxed">
-                    Your UPI payment arrived after the 15-minute stock hold expired. Our Bengaluru studio is verifying piece availability right now to confirm dispatch or send an instant refund.
+                    Your UPI payment arrived after the {paymentWindowMinutes}-minute stock hold expired. Our Bengaluru studio is verifying piece availability right now to confirm dispatch or send an instant refund.
                   </p>
                   <a
                     href={waHelpUrl}
@@ -1301,7 +1328,7 @@ export function OrderDetailClient({
                 </div>
               ) : (
                 <div className="space-y-5">
-                  {/* Server-anchored 15m Payment Hold Banner OR Expired Card */}
+                  {/* Server-anchored Payment Hold Banner OR Expired Card */}
                   {isExpired ? (
                     <div
                       data-testid="payment-expired-card"
@@ -1309,7 +1336,7 @@ export function OrderDetailClient({
                     >
                       <div className="flex items-center gap-2 font-semibold text-sm text-stone-900">
                         <AlertCircleIcon className="w-5 h-5 text-amber-700" />
-                        <span>15-Minute Stock Hold Expired</span>
+                        <span>{paymentWindowMinutes}-Minute Stock Hold Expired</span>
                       </div>
                       <p className="leading-relaxed">
                         The temporary stock reservation for this order ended. If you already completed the UPI payment, share your 12-digit UTR below so our team can verify it.
@@ -1324,13 +1351,21 @@ export function OrderDetailClient({
                   ) : (
                     <div
                       data-testid="payment-hold-countdown"
-                      className="p-3.5 bg-amber-50/90 border border-amber-200 rounded-xl flex items-center justify-between gap-3 text-xs"
+                      className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs transition-colors ${
+                        isCountdownUrgent
+                          ? 'bg-amber-50/90 border-amber-200 text-amber-950'
+                          : 'bg-brand-cream/70 border-brand-sand text-stone-800'
+                      }`}
                     >
-                      <span className="text-amber-950 font-medium">
-                        Complete UPI payment within{' '}
-                        <strong className="font-mono text-sm text-brand-maroon">{countdownText}</strong> to keep your bangle stock reserved.
+                      <span className="font-medium">
+                        Pieces held for{' '}
+                        <strong className="font-mono text-sm text-stone-900">{countdownText}</strong> while you complete UPI payment.
                       </span>
-                      <span className="font-mono font-bold text-amber-900 bg-white px-2.5 py-1 rounded border border-amber-200 flex-shrink-0">
+                      <span
+                        className={`font-mono font-bold bg-white px-2.5 py-1 rounded border flex-shrink-0 ${
+                          isCountdownUrgent ? 'text-amber-900 border-amber-200' : 'text-stone-900 border-brand-sand'
+                        }`}
+                      >
                         {countdownText}
                       </span>
                     </div>
@@ -1402,6 +1437,21 @@ export function OrderDetailClient({
                       </div>
                     </div>
 
+                    {/* Quick Copy UPI ID Bar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-brand-sand/70 text-xs">
+                      <span className="text-stone-700">
+                        UPI ID: <span className="font-mono font-semibold text-stone-900 select-all">{activeUpiVpa}</span>
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="copy-upi-id-btn"
+                        onClick={handleCopyUpiId}
+                        className="min-h-[40px] px-3.5 py-1.5 bg-white hover:bg-stone-50 border border-stone-300 rounded-lg text-xs font-semibold text-stone-800 transition-colors"
+                      >
+                        {copiedUpiId ? 'UPI ID Copied!' : 'Copy UPI ID'}
+                      </button>
+                    </div>
+
                     {/* Collapsed Payment Details Accordion */}
                     <details
                       data-testid="payment-details-toggle"
@@ -1457,56 +1507,57 @@ export function OrderDetailClient({
                     </div>
                   )}
 
-                  {/* Collapsed Manual UTR Accordion */}
-                  <details
-                    data-testid="toggle-manual-utr"
-                    className="border-t border-stone-100 pt-4 group"
-                  >
-                    <summary className="text-xs font-semibold text-stone-800 hover:text-brand-maroon cursor-pointer flex items-center justify-between list-none py-1.5 min-h-[44px]">
-                      <span>Already paid? Enter 12-digit UPI reference (UTR)</span>
-                      <span className="text-stone-400 group-open:rotate-180 transition-transform">▼</span>
-                    </summary>
+                  {showAlreadyPaidPrompt && (
+                    <details
+                      data-testid="toggle-manual-utr"
+                      className="border-t border-stone-100 pt-4 group"
+                    >
+                      <summary className="text-xs font-semibold text-stone-800 hover:text-brand-maroon cursor-pointer flex items-center justify-between list-none py-1.5 min-h-[44px]">
+                        <span>Already paid? Enter 12-digit UPI reference (UTR)</span>
+                        <span className="text-stone-400 group-open:rotate-180 transition-transform">▼</span>
+                      </summary>
 
-                    <div className="pt-3 space-y-4">
-                      {utrSuccessMsg && (
-                        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded text-xs">
-                          {utrSuccessMsg}
-                        </div>
-                      )}
+                      <div className="pt-3 space-y-4">
+                        {utrSuccessMsg && (
+                          <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded text-xs">
+                            {utrSuccessMsg}
+                          </div>
+                        )}
 
-                      {utrErrorMsg && (
-                        <div className="p-3 bg-red-50 border border-red-200 text-red-900 rounded text-xs">
-                          {utrErrorMsg}
-                        </div>
-                      )}
+                        {utrErrorMsg && (
+                          <div className="p-3 bg-red-50 border border-red-200 text-red-900 rounded text-xs">
+                            {utrErrorMsg}
+                          </div>
+                        )}
 
-                      <form onSubmit={handleSubmitUtr} className="space-y-3">
-                        <p className="text-xs text-stone-600">
-                          Find the 12-digit UPI Transaction ID / UTR in your payment app receipt and paste it below:
-                        </p>
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <input
-                            type="text"
-                            required
-                            maxLength={22}
-                            value={utrInput}
-                            onChange={(e) => setUtrInput(e.target.value)}
-                            placeholder="e.g. 431289110099 (12 digits)"
-                            data-testid="modal-utr-input"
-                            className="flex-1 text-xs font-mono border border-stone-300 rounded px-3 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon min-h-[44px]"
-                          />
-                          <button
-                            type="submit"
-                            disabled={isSubmittingUtr}
-                            data-testid="modal-utr-submit-btn"
-                            className="px-5 py-2.5 bg-brand-maroon text-white text-xs font-semibold rounded hover:bg-brand-deepMaroon transition-colors disabled:opacity-60 min-h-[44px]"
-                          >
-                            {isSubmittingUtr ? 'Submitting...' : 'Submit UTR Reference'}
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-                  </details>
+                        <form onSubmit={handleSubmitUtr} className="space-y-3">
+                          <p className="text-xs text-stone-600">
+                            Find the 12-digit UPI Transaction ID / UTR in your payment app receipt and paste it below:
+                          </p>
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="text"
+                              required
+                              maxLength={22}
+                              value={utrInput}
+                              onChange={(e) => setUtrInput(e.target.value)}
+                              placeholder="e.g. 431289110099 (12 digits)"
+                              data-testid="modal-utr-input"
+                              className="flex-1 text-xs font-mono border border-stone-300 rounded px-3 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon min-h-[44px]"
+                            />
+                            <button
+                              type="submit"
+                              disabled={isSubmittingUtr}
+                              data-testid="modal-utr-submit-btn"
+                              className="px-5 py-2.5 bg-brand-maroon text-white text-xs font-semibold rounded hover:bg-brand-deepMaroon transition-colors disabled:opacity-60 min-h-[44px]"
+                            >
+                              {isSubmittingUtr ? 'Submitting...' : 'Submit UTR Reference'}
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+                    </details>
+                  )}
                 </div>
               )}
             </div>
@@ -1595,6 +1646,7 @@ export function OrderDetailClient({
             )}
           </div>
 
+          {isPaymentVerified && (
           <div className="bg-brand-cream/60 rounded-xl border border-brand-sand/60 p-4 space-y-3 text-xs text-stone-700">
             <div className="flex items-center gap-2">
               <ShieldCheckIcon className="w-4 h-4 text-brand-maroon flex-shrink-0" />
@@ -1605,10 +1657,12 @@ export function OrderDetailClient({
               <span>Packed flat in cushioned keepsake boxes for safe delivery.</span>
             </div>
           </div>
+          )}
         </div>
       </div>
 
-      {/* Share the Glow Referral Card */}
+      {/* Share the Glow Referral Card (shown only after payment is verified or COD) */}
+      {isPaymentVerified && (
       <div
         data-testid="referral-share-card"
         className="bg-gradient-to-r from-amber-50/90 via-brand-cream/80 to-amber-50/90 border border-brand-sand rounded-2xl p-6 sm:p-8 text-left shadow-xs space-y-4"
@@ -1657,6 +1711,7 @@ export function OrderDetailClient({
           </button>
         </div>
       </div>
+      )}
 
       {/* Printable Order Receipt (Gated: PAID or COD post-dispatch) */}
       {canShowOrderReceipt && (

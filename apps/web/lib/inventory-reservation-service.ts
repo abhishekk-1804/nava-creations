@@ -6,7 +6,7 @@
  * 
  * Strict E-Commerce Invariants:
  * 1. Atomic check-and-decrement: Prevents race conditions when multiple users contest the final stock item.
- * 2. 15-Minute Expiry TTL: Uncompleted checkouts automatically release held stock.
+ * 2. Configurable Payment Hold TTL (default 10m): Uncompleted checkouts automatically release held stock.
  * 3. Duplicate Release Prevention: Idempotent or strictly guarded transition to avoid phantom restocks.
  * 4. Pre-dispatch Cancellation Only: Post-dispatch cancellations require formal RTO/Return workflows.
  */
@@ -14,6 +14,7 @@
 import { prisma, Prisma } from '@nava/db';
 import { ReservationStateMachine, OrderStateMachine } from '@nava/domain';
 import { InsufficientStockError, ConflictError, NotFoundError, ValidationError } from '@nava/shared';
+import { CONFIG } from './config';
 import { isDatabaseAvailable } from './catalog-service';
 import { SAMPLE_PRODUCTS } from './sample-data';
 
@@ -132,7 +133,7 @@ export class InventoryReservationService {
       throw new ValidationError('Reservation quantity must be a positive integer');
     }
 
-    const ttlMinutes = input.ttlMinutes ?? 15;
+    const ttlMinutes = input.ttlMinutes ?? CONFIG.payment.checkoutReservationTtlMinutes;
     const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000);
     const reservationId = `res_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 

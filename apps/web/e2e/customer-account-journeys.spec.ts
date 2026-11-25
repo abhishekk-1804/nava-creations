@@ -132,22 +132,44 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
     await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
     await expect(page.locator('h1:has-text("Order NAV-")')).toBeVisible({ timeout: 10000 });
 
-    // Check for UTR submission input
-    const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
-    const utrInput = page.locator('input[placeholder*="12 digits"]');
-    if ((await toggleUtr.isVisible()) && !(await utrInput.isVisible())) {
-      await toggleUtr.click();
+    // Temporarily set alreadyPaidDelaySeconds=0 for immediate manual UTR UI submission without mutating order.createdAt
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+    const prevSetting = await prisma.storeSetting.findUnique({ where: { key: 'studio_settings' } });
+    const prevParsed = prevSetting?.value ? JSON.parse(prevSetting.value) : {};
+    try {
+      await prisma.storeSetting.upsert({
+        where: { key: 'studio_settings' },
+        create: { key: 'studio_settings', value: JSON.stringify({ ...prevParsed, alreadyPaidDelaySeconds: 0 }) },
+        update: { value: JSON.stringify({ ...prevParsed, alreadyPaidDelaySeconds: 0 }) },
+      });
+      await page.reload();
+
+      // Check for UTR submission input
+      const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
+      await expect(toggleUtr).toBeVisible({ timeout: 10000 });
+      const utrInput = page.locator('input[placeholder*="12 digits"]');
+      if (!(await utrInput.isVisible())) {
+        await toggleUtr.locator('summary').click();
+      }
+      await expect(utrInput).toBeVisible({ timeout: 10000 });
+
+      // Submit valid 12-digit UTR
+      const utrValue = `4312${Date.now().toString().slice(-8)}`;
+      await utrInput.fill(utrValue);
+      await page.click('button:has-text("Submit UTR Reference")');
+
+      // Confirm UTR claimed (moves to Under Verification with masked ref)
+      await expect(page.locator('[data-testid="payment-under-review-card"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="masked-claimed-utr"]')).toHaveText(`••••${utrValue.slice(-4)}`);
+    } finally {
+      await prisma.storeSetting.upsert({
+        where: { key: 'studio_settings' },
+        create: { key: 'studio_settings', value: JSON.stringify({ ...prevParsed, alreadyPaidDelaySeconds: 120 }) },
+        update: { value: JSON.stringify({ ...prevParsed, alreadyPaidDelaySeconds: 120 }) },
+      });
+      await prisma.$disconnect();
     }
-    await expect(utrInput).toBeVisible({ timeout: 10000 });
-
-    // Submit valid 12-digit UTR
-    const utrValue = `4312${Date.now().toString().slice(-8)}`;
-    await utrInput.fill(utrValue);
-    await page.click('button:has-text("Submit UTR Reference")');
-
-    // Confirm UTR claimed (moves to Under Verification with masked ref)
-    await expect(page.locator('[data-testid="payment-under-review-card"]')).toBeVisible({ timeout: 10000 });
-    await expect(page.locator('[data-testid="masked-claimed-utr"]')).toHaveText(`••••${utrValue.slice(-4)}`);
   });
 
   test('CJ-6: Customer Account reflects newly placed order', async ({ page }) => {

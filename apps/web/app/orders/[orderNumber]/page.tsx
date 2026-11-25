@@ -48,6 +48,8 @@ export default async function OrderTrackingPage({ params, searchParams }: OrderP
         standardLeadTimeDays: settings.standardLeadTimeDays,
         underReviewEtaText: settings.underReviewEtaText,
         gstStatus: settings.gstStatus,
+        paymentWindowMinutes: settings.paymentWindowMinutes,
+        alreadyPaidDelaySeconds: settings.alreadyPaidDelaySeconds,
       }}
     />
   );

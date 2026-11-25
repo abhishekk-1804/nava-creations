@@ -756,8 +756,8 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     const timerText2 = await page.locator('[data-testid="payment-hold-countdown"]').innerText();
     expect(timerText2).toMatch(/(09|10|11):[0-5]\d/);
 
-    // Stage 1 timeline stays amber Pending Payment
-    await expect(page.locator('[data-testid="timeline-stage-1"]')).toContainText('Pending Payment');
+    // Pending UPI screen stays calm and decluttered: delivery timeline & referral card hidden until payment verified
+    await expect(page.locator('[data-testid="timeline-stage-1"]')).toHaveCount(0);
 
     // Submit UTR -> enters under_review with masked ref (••••XXXX) & configurable ETA
     const testUtr = `4318${Date.now().toString().slice(-8)}`;
@@ -784,6 +784,7 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     expect(approveRes.status()).toBe(200);
 
     await page.goto(`/orders/${orderNum}`);
+    await expect(page.locator('[data-testid="timeline-stage-1"]')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('[data-testid="masked-payment-ref"]')).toHaveText(`••••${testUtr.slice(-4)}`);
     await expect(page.locator('[data-testid="printable-order-receipt"]')).toContainText('ORDER RECEIPT');
     await expect(page.locator('[data-testid="printable-order-receipt"]')).toContainText('Handcrafted Atelier Order Receipt');
@@ -1969,6 +1970,13 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     const paidOrd = (await paidOrderRes.json()).order;
     const adminCookie = await getAdminCookie(request);
 
+    // Verify payment first (V3 Section 2 hides referral-share-card until payment is verified)
+    const verifyPaidRes = await request.post(`/api/admin/orders/${paidOrd.orderNumber}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { verifiedTransactionId: `4788${suffix.slice(-8)}` },
+    });
+    expect(verifyPaidRes.status()).toBe(200);
+
     // Check /orders/[orderNumber] UI referral URL shows NEXT_PUBLIC_SITE_URL (no localhost)
     const sigPaid = crypto.createHmac('sha256', SIGNING_SECRET).update(`v2:${paidOrd.orderNumber}:${exp}`).digest('hex');
     await context.clearCookies();
@@ -1976,11 +1984,6 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     const orderDetailRefText = await page.locator('[data-testid="referral-share-card"]').textContent();
     expect(orderDetailRefText).toContain('https://navacreations.com/shop?ref=');
     expect(orderDetailRefText).not.toContain('localhost');
-
-    await request.post(`/api/admin/orders/${paidOrd.orderNumber}/verify-payment`, {
-      headers: { Cookie: `nava_admin_session=${adminCookie}` },
-      data: { verifiedTransactionId: `4788${suffix.slice(-8)}` },
-    });
 
     // Mark DELIVERED right now (within return window!) -> cron must NOT credit cashback yet
     await prisma.order.update({

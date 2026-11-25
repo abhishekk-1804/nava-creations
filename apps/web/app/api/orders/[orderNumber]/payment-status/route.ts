@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { OrderService } from '@/lib/order-service';
 import { NotificationService } from '@/lib/notification-service';
+import { SettingsService } from '@/lib/settings-service';
 import { authorizeOrderApiRequest } from '@/lib/order-access';
 
 export async function GET(
@@ -56,7 +57,10 @@ export async function GET(
     }));
 
     // Strictly non-PII response for secure public / guest polling
-    const fallbackExpiry = new Date(new Date(order.createdAt).getTime() + 15 * 60 * 1000);
+    const settings = await SettingsService.getSettings();
+    const fallbackExpiry = new Date(
+      new Date(order.createdAt).getTime() + settings.paymentWindowMinutes * 60 * 1000
+    );
     const reservationExpiresAt = order.reservationExpiresAt
       ? new Date(order.reservationExpiresAt)
       : fallbackExpiry;

@@ -75,7 +75,7 @@ export const CONFIG = {
       return process.env.COD_COURIER_CHARGE_PAISE ? parseInt(process.env.COD_COURIER_CHARGE_PAISE, 10) : 0;
     },
     get checkoutReservationTtlMinutes(): number {
-      return process.env.CHECKOUT_RESERVATION_TTL_MINUTES ? parseInt(process.env.CHECKOUT_RESERVATION_TTL_MINUTES, 10) : 15;
+      return process.env.CHECKOUT_RESERVATION_TTL_MINUTES ? parseInt(process.env.CHECKOUT_RESERVATION_TTL_MINUTES, 10) : 10;
     },
     get verificationWindowHours(): number {
       return process.env.PAYMENT_VERIFICATION_WINDOW_HOURS ? parseInt(process.env.PAYMENT_VERIFICATION_WINDOW_HOURS, 10) : 24;

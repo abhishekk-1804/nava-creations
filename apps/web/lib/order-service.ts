@@ -704,7 +704,11 @@ export class OrderService {
 
         for (const item of sortedItems) {
           const res = await InventoryReservationService.reserveStock(
-            { variantId: item.variantId, quantity: item.quantity },
+            {
+              variantId: item.variantId,
+              quantity: item.quantity,
+              ttlMinutes: settings.paymentWindowMinutes,
+            },
             tx
           );
           reservationIds.push(res.id);
@@ -882,7 +886,8 @@ export class OrderService {
           const payment = order.payments[0];
           const latestReservation = (order as any).reservations?.[0];
           const latestRefund = (order as any).refunds?.[0];
-          const defaultExpiry = new Date(order.createdAt.getTime() + 15 * 60 * 1000);
+          const settings = await SettingsService.getSettings();
+          const defaultExpiry = new Date(order.createdAt.getTime() + settings.paymentWindowMinutes * 60 * 1000);
           return {
             id: order.id,
             orderNumber: order.orderNumber,
@@ -1041,6 +1046,7 @@ export class OrderService {
     const verificationExpiresAt = new Date(now.getTime() + verificationWindowHours * 60 * 60 * 1000);
 
     let isDuplicateClaim = verificationResult.isDuplicateClaim;
+    const settings = await SettingsService.getSettings();
 
     if (isDatabaseAvailable()) {
       await prisma.$transaction(async (tx) => {
@@ -1084,14 +1090,14 @@ export class OrderService {
             ...(isLatePayment
               ? {
                   verificationNotes:
-                    'LATE_UTR_REVIEW: Submitted after 15-minute checkout timeout; awaiting manual admin verification.',
+                    `LATE_UTR_REVIEW: Submitted after ${settings.paymentWindowMinutes}-minute checkout timeout; awaiting manual admin verification.`,
                 }
               : {}),
           },
         });
 
         if (pendingRes.length > 0) {
-          // Pause 15-minute timer & extend reservation hold capped at 24 hours
+          // Pause checkout hold timer & extend reservation hold capped at 24 hours
           await tx.inventoryReservation.updateMany({
             where: { orderId: order.id, status: 'PENDING' },
             data: { expiresAt: verificationExpiresAt },

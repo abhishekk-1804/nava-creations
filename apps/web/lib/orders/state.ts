@@ -201,3 +201,63 @@ export function getCustomerPaymentDisplayLabel(state: PaymentLifecycleState): st
       return 'Awaiting Payment';
   }
 }
+
+export const VERIFIED_PAYMENT_STATES: readonly PaymentLifecycleState[] = [
+  'paid',
+  'confirmed',
+  'packed',
+  'shipped',
+  'delivered',
+] as const;
+
+/**
+ * Authoritative helper gating post-payment order features (timeline, referral share card,
+ * WhatsApp dispatch box, care/packaging tips). Returns true strictly for verified paid
+ * states (`paid | confirmed | packed | shipped | delivered`) and COD orders; false for all others.
+ */
+export function isPaymentVerified(order: {
+  status?: OrderStatus | string | null;
+  paymentState?: PaymentLifecycleState | string | null;
+  paymentMethod?: PaymentMethod | string | null;
+  payment?: { status?: PaymentStatus | string | null } | null;
+  paymentStatus?: string | null;
+} | null | undefined): boolean {
+  if (!order) return false;
+  if (order.paymentMethod === 'COD') {
+    return order.status !== 'CANCELLED';
+  }
+  const explicitState = String(order.paymentState || '').toLowerCase();
+  if (explicitState === 'refund_pending' || explicitState === 'refunded' || explicitState === 'failed') {
+    return false;
+  }
+  if (VERIFIED_PAYMENT_STATES.includes(explicitState as PaymentLifecycleState)) {
+    return true;
+  }
+  const pStatus = String(order.payment?.status || order.paymentStatus || '').toUpperCase();
+  if (pStatus === 'VERIFIED' || pStatus === 'PAID') return true;
+  if (
+    [
+      'PAYMENT_CONFIRMED',
+      'PROCESSING',
+      'SHIPPED',
+      'OUT_FOR_DELIVERY',
+      'DELIVERED',
+      'RETURN_REQUESTED',
+      'RETURNED',
+      'CLOSED',
+    ].includes(String(order.status || ''))
+  ) {
+    return true;
+  }
+  if (
+    explicitState === 'under_review' ||
+    explicitState === 'awaiting_payment' ||
+    explicitState === 'created' ||
+    explicitState === 'expired' ||
+    explicitState === 'amount_mismatch' ||
+    explicitState === 'paid_late'
+  ) {
+    return false;
+  }
+  return false;
+}

@@ -123,21 +123,40 @@ test.describe('STAGE 2 — PRE-LAUNCH CERTIFICATION: End-to-End UPI Checkout & O
     const orderNumber = orderTitle.replace('Order ', '').trim();
     expect(orderNumber).toMatch(/^NAV-/);
 
-    // Submit valid 12-digit UTR reference
-    const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
-    const utrInput = page.locator('input[placeholder*="12 digits"]');
-    if ((await toggleUtr.isVisible()) && !(await utrInput.isVisible())) {
-      await toggleUtr.click();
+    // Temporarily set alreadyPaidDelaySeconds=0 for immediate manual UTR UI submission without pushing order off /admin/orders page 1
+    const prevSetting = await prisma.storeSetting.findUnique({ where: { key: 'studio_settings' } });
+    const prevParsed = prevSetting?.value ? JSON.parse(prevSetting.value) : {};
+    try {
+      await prisma.storeSetting.upsert({
+        where: { key: 'studio_settings' },
+        create: { key: 'studio_settings', value: JSON.stringify({ ...prevParsed, alreadyPaidDelaySeconds: 0 }) },
+        update: { value: JSON.stringify({ ...prevParsed, alreadyPaidDelaySeconds: 0 }) },
+      });
+      await page.reload();
+
+      // Submit valid 12-digit UTR reference
+      const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
+      await expect(toggleUtr).toBeVisible({ timeout: 10000 });
+      const utrInput = page.locator('input[placeholder*="12 digits"]');
+      if (!(await utrInput.isVisible())) {
+        await toggleUtr.locator('summary').click();
+      }
+      await expect(utrInput).toBeVisible({ timeout: 10000 });
+
+      const validUtr = `4987${Date.now().toString().slice(-8)}`;
+      await utrInput.fill(validUtr);
+      await page.click('button:has-text("Submit UTR Reference")');
+
+      // Verify confirmation of UTR submission (Under Verification + masked ref)
+      await expect(page.locator('[data-testid="payment-under-review-card"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="masked-claimed-utr"]')).toHaveText(`••••${validUtr.slice(-4)}`);
+    } finally {
+      await prisma.storeSetting.upsert({
+        where: { key: 'studio_settings' },
+        create: { key: 'studio_settings', value: JSON.stringify({ ...prevParsed, alreadyPaidDelaySeconds: 120 }) },
+        update: { value: JSON.stringify({ ...prevParsed, alreadyPaidDelaySeconds: 120 }) },
+      });
     }
-    await expect(utrInput).toBeVisible({ timeout: 10000 });
-
-    const validUtr = `4987${Date.now().toString().slice(-8)}`;
-    await utrInput.fill(validUtr);
-    await page.click('button:has-text("Submit UTR Reference")');
-
-    // Verify confirmation of UTR submission (Under Verification + masked ref)
-    await expect(page.locator('[data-testid="payment-under-review-card"]')).toBeVisible({ timeout: 10000 });
-    await expect(page.locator('[data-testid="masked-claimed-utr"]')).toHaveText(`••••${validUtr.slice(-4)}`);
 
     // Verify honest Under Review state on /checkout/success before admin approval
     await page.goto(`http://localhost:3000/checkout/success?orderNumber=${orderNumber}`);

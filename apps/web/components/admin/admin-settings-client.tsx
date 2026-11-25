@@ -40,6 +40,8 @@ export default function AdminSettingsPage() {
   const [standardLeadTimeDays, setStandardLeadTimeDays] = useState('4');
   const [returnWindowDays, setReturnWindowDays] = useState('7');
   const [minReviewsForBadge, setMinReviewsForBadge] = useState('3');
+  const [paymentWindowMinutes, setPaymentWindowMinutes] = useState('10');
+  const [alreadyPaidDelaySeconds, setAlreadyPaidDelaySeconds] = useState('120');
   const [underReviewEtaText, setUnderReviewEtaText] = useState('2 to 4 business hours');
   const [gstStatus, setGstStatus] = useState<'none' | 'composition' | 'regular'>('none');
   const [paymentApproverRoles, setPaymentApproverRoles] = useState<string[]>(['SUPER_ADMIN', 'STORE_MANAGER']);
@@ -74,6 +76,8 @@ export default function AdminSettingsPage() {
         setStandardLeadTimeDays((s.standardLeadTimeDays ?? 4).toString());
         setReturnWindowDays((s.returnWindowDays ?? 7).toString());
         setMinReviewsForBadge((s.minReviewsForBadge ?? 3).toString());
+        setPaymentWindowMinutes((s.paymentWindowMinutes ?? 10).toString());
+        setAlreadyPaidDelaySeconds((s.alreadyPaidDelaySeconds ?? 120).toString());
         setUnderReviewEtaText(s.underReviewEtaText || '2 to 4 business hours');
         setGstStatus(s.gstStatus || 'none');
         setPaymentApproverRoles(
@@ -125,6 +129,10 @@ export default function AdminSettingsPage() {
         standardLeadTimeDays: parseInt(standardLeadTimeDays, 10) || 4,
         returnWindowDays: parseInt(returnWindowDays, 10) || 7,
         minReviewsForBadge: parseInt(minReviewsForBadge, 10) || 3,
+        paymentWindowMinutes: parseInt(paymentWindowMinutes, 10) || 10,
+        alreadyPaidDelaySeconds: Number.isFinite(parseInt(alreadyPaidDelaySeconds, 10))
+          ? parseInt(alreadyPaidDelaySeconds, 10)
+          : 120,
         underReviewEtaText: underReviewEtaText.trim() || '2 to 4 business hours',
         gstStatus,
         paymentApproverRoles,
@@ -620,6 +628,36 @@ export default function AdminSettingsPage() {
                   data-testid="settings-min-reviews-input"
                   value={minReviewsForBadge}
                   onChange={(e) => setMinReviewsForBadge(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  UPI Payment Hold Window (Minutes)
+                </label>
+                <input
+                  type="number"
+                  min="5"
+                  max="30"
+                  data-testid="settings-payment-window-input"
+                  value={paymentWindowMinutes}
+                  onChange={(e) => setPaymentWindowMinutes(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  Already-Paid UTR Prompt Delay (Seconds)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="600"
+                  data-testid="settings-already-paid-delay-input"
+                  value={alreadyPaidDelaySeconds}
+                  onChange={(e) => setAlreadyPaidDelaySeconds(e.target.value)}
                   className="w-full text-xs border border-stone-300 rounded px-3 py-2"
                 />
               </div>

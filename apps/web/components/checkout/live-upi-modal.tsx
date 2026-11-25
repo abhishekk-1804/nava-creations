@@ -23,6 +23,7 @@ export interface LiveUpiModalProps {
   };
   selectedApp?: 'gpay' | 'phonepe' | 'paytm' | 'bhim' | 'qr';
   paymentMode?: 'UPI' | 'NET_BANKING_DIRECT';
+  paymentWindowMinutes?: number;
   onPaymentConfirmed?: () => void;
 }
 
@@ -39,12 +40,13 @@ export function LiveUpiModal({
   appDeepLinks,
   selectedApp = 'gpay',
   paymentMode = 'UPI',
+  paymentWindowMinutes = 10,
   onPaymentConfirmed,
 }: LiveUpiModalProps) {
   const router = useRouter();
 
-  // 15-Minute Countdown Timer (in seconds)
-  const [timeLeftSeconds, setTimeLeftSeconds] = useState(15 * 60);
+  // Configurable Countdown Timer (default 10 minutes)
+  const [timeLeftSeconds, setTimeLeftSeconds] = useState(paymentWindowMinutes * 60);
   const [isCopied, setIsCopied] = useState(false);
 
   // Manual UTR Submission & Server-Verified Payment State

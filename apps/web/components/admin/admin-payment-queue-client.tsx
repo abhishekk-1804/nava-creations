@@ -217,7 +217,7 @@ export function AdminPaymentQueueClient({
             </span>
             {([
               { id: 'ALL', label: 'All' },
-              { id: 'LATE', label: 'Late (>15m)' },
+              { id: 'LATE', label: 'Late (Post-Hold)' },
               { id: 'OVERDUE_24H', label: '>24h Overdue' },
               { id: 'AMOUNT_MISMATCH', label: 'Amount Mismatch' },
             ] as const).map((pill) => (
@@ -319,7 +319,7 @@ export function AdminPaymentQueueClient({
                         </span>
                         {ord.payment?.verificationNotes?.includes('LATE_UTR_REVIEW') && (
                           <span className="block text-xs text-rose-700 font-sans font-semibold mt-1">
-                            Late Payment (&gt;15m)
+                            Late Payment (Post-Hold)
                           </span>
                         )}
                       </td>

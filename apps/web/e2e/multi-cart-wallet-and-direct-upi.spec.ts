@@ -230,6 +230,20 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     await expect(orderHeading).toBeVisible({ timeout: 10000 });
     const createdOrderNumber = (await orderHeading.innerText()).replace('Order ', '').trim();
 
+    // Verify manual UTR is hidden on initial render (<120s), then revealed after alreadyPaidDelaySeconds
+    await expect(page.locator('[data-testid="toggle-manual-utr"]')).toHaveCount(0);
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+    try {
+      await prisma.order.update({
+        where: { orderNumber: createdOrderNumber },
+        data: { createdAt: new Date(Date.now() - 180_000) },
+      });
+    } finally {
+      await prisma.$disconnect();
+    }
+    await page.reload();
+
     const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
     await expect(toggleUtr).toBeVisible();
     await toggleUtr.click();

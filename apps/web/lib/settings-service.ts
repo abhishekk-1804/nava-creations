@@ -20,6 +20,8 @@ export interface StudioSettingsDto {
   standardLeadTimeDays: number;
   returnWindowDays: number;
   minReviewsForBadge: number;
+  paymentWindowMinutes: number;
+  alreadyPaidDelaySeconds: number;
   underReviewEtaText: string;
   paymentApproverRoles: string[];
   gstStatus: 'none' | 'composition' | 'regular';
@@ -58,6 +60,8 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   standardLeadTimeDays: 4,
   returnWindowDays: 7,
   minReviewsForBadge: 3,
+  paymentWindowMinutes: 10,
+  alreadyPaidDelaySeconds: 120,
   underReviewEtaText: '2 to 4 business hours',
   paymentApproverRoles: ['SUPER_ADMIN', 'STORE_MANAGER'],
   gstStatus: 'none',
@@ -254,6 +258,20 @@ export class SettingsService {
         throw new ValidationError('Minimum verified reviews for star badge must be between 1 and 20.');
       }
       draft.minReviewsForBadge = Math.round(updates.minReviewsForBadge);
+    }
+
+    if (updates.paymentWindowMinutes !== undefined) {
+      if (updates.paymentWindowMinutes < 5 || updates.paymentWindowMinutes > 30) {
+        throw new ValidationError('UPI payment stock-hold window must be between 5 and 30 minutes.');
+      }
+      draft.paymentWindowMinutes = Math.round(updates.paymentWindowMinutes);
+    }
+
+    if (updates.alreadyPaidDelaySeconds !== undefined) {
+      if (updates.alreadyPaidDelaySeconds < 0 || updates.alreadyPaidDelaySeconds > 600) {
+        throw new ValidationError('Manual UTR prompt delay must be between 0 and 600 seconds.');
+      }
+      draft.alreadyPaidDelaySeconds = Math.round(updates.alreadyPaidDelaySeconds);
     }
 
     if (updates.underReviewEtaText !== undefined) {
