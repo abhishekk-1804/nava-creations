@@ -379,7 +379,7 @@ export function ProductDetailView({
               )}
 
               {selectedVariant?.sku && (
-                <span className="text-xs text-stone-500 font-mono block mt-2">
+                <span className="text-xs text-stone-600 font-mono block mt-2">
                   SKU: {selectedVariant.sku}
                 </span>
               )}
@@ -393,7 +393,7 @@ export function ProductDetailView({
                     {formatPrice(currentPricePaise)}
                   </span>
                   {currentMrpPaise && currentMrpPaise > currentPricePaise && (
-                    <span className="text-sm text-stone-500 line-through">
+                    <span className="text-sm text-stone-600 line-through">
                       MRP {formatPrice(currentMrpPaise)}
                     </span>
                   )}

@@ -162,30 +162,30 @@ export function ProductCard({ product }: ProductCardProps) {
                 <span>{averageRating.toFixed(1)}</span>
                 <span className="text-amber-500 text-xs">★</span>
               </span>
-              <span className="text-xs text-stone-500 font-medium">({ratingCount})</span>
+              <span className="text-xs text-stone-600 font-medium">({ratingCount})</span>
             </div>
           )}
 
           {/* Size Pills Row */}
           {availableSizes.length > 0 ? (
             <div className="flex items-center gap-1.5 mt-2.5 flex-wrap">
-              <span className="text-[10px] text-stone-500 uppercase tracking-wider font-medium">Sizes:</span>
+              <span className="text-xs text-stone-600 uppercase tracking-wider font-medium">Sizes:</span>
               {availableSizes.slice(0, 4).map((size) => (
                 <span
                   key={size}
-                  className="px-1.5 py-0.5 text-[10px] font-medium bg-brand-cream text-brand-maroon rounded border border-brand-sand/60"
+                  className="px-1.5 py-0.5 text-xs font-medium bg-brand-cream text-brand-maroon rounded border border-brand-sand/60"
                 >
                   {size}
                 </span>
               ))}
               {availableSizes.length > 4 && (
-                <span className="text-[10px] text-stone-500 font-medium">
+                <span className="text-xs text-stone-600 font-medium">
                   +{availableSizes.length - 4} more
                 </span>
               )}
             </div>
           ) : (
-            <div className="text-[11px] text-stone-500 mt-2">
+            <div className="text-xs text-stone-600 mt-2">
               Bespoke wrist sizing available
             </div>
           )}
@@ -198,7 +198,7 @@ export function ProductCard({ product }: ProductCardProps) {
               {formatPrice(product.pricePaise)}
             </div>
             {product.compareAtPricePaise && product.compareAtPricePaise > product.pricePaise && (
-              <div className="text-[11px] text-stone-400 line-through">
+              <div className="text-xs text-stone-600 line-through">
                 {formatPrice(product.compareAtPricePaise)}
               </div>
             )}

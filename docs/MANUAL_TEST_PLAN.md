@@ -1,0 +1,68 @@
+# NAVA Creations v2 — Owner Manual Test Plan
+
+This guide walks through a complete end-to-end manual QA pass on a staging/local instance before opening the store to customers.
+
+---
+
+## Pre-Requisites
+1. Start the application built for your staging/test environment (`NODE_ENV=production` or local server) and open DevTools (`Ctrl+Shift+I`) on Console + Network to verify zero uncaught JS errors or HTTP 500s.
+2. Have a mobile viewport (~`390x844`) and desktop viewport (`1440x900`) open in Chrome DevTools.
+
+---
+
+## 1. Public Storefront, Discovery & Accessibility (Desktop + 390px Mobile)
+1. Visit `/` (`390px` and `1440px`):
+   - Verify desktop top nav stays on a single clean row with zero text clipping or wrap overflow.
+   - Verify no synthetic test categories (`Conc Cat*`, `Integration Test*`, `Test Category*`) appear.
+   - Click a bangle size pill in **"Find your wrist size in 30 seconds"** -> check the Wrist Size Guide modal opens and displays mm inner-diameter measurements.
+   - Keyboard tab (`Tab` key) across header nav links, search icon, account icon, and cart trigger -> verify crisp focus outlines and >= 44px touch targets.
+2. Visit `/shop`:
+   - Apply multiple filters together (e.g., Size `2.4`, Price band, Occasion, Sort by Price Low-to-High) -> verify URL parameters update (`?size=2.4&...`), result count reflects filtered products, and `Clear All` resets cleanly.
+3. Visit a Product Detail Page (`/products/ruby-jadau-bridal-chuda`):
+   - Click main photo to open the zoom lightbox modal and navigate Next/Previous arrows.
+   - Verify product without reviews displays an honest `0` reviews state with a `Write a Review` trigger (no fabricated star counts or fake testimonials).
+   - Enter pincode `560001` in the delivery estimator -> verify Bengaluru delivery ETA renders cleanly.
+   - On `390px` mobile, scroll down and confirm the sticky bottom `Add to Bag` bar appears cleanly without overlapping WhatsApp/footer links.
+
+## 2. Cart & Single-Page Checkout (`/cart` -> `/checkout`)
+1. Add at least 2 products to the bag -> open Cart Drawer and visit `/cart`:
+   - Click `Save for later` on one item -> verify it moves to the Saved shelf and `Move to Bag` restores it.
+   - Enter pincode in `/cart` delivery estimator -> check shipping threshold bar matches settings.
+2. Click `Proceed to Checkout` -> land on `/checkout`:
+   - **Mobile (`390px`):** Enter pincode `560001` -> verify city (`Bengaluru`) and state (`Karnataka`) autofill and `"Delivers to 560001"` badge renders; verify payment shows UPI app options cleanly (no QR clutter, no unimplemented Cards/NetBanking radio).
+   - **Desktop (`1440px`):** Select UPI payment -> verify QR preview block displays cleanly without mobile intent app deep-link tiles.
+   - Leave invalid phone (`123`) and blur -> verify inline validation focuses cleanly; fix to valid 10-digit Indian mobile number -> verify `"Looks valid"` indicator.
+   - Select Cash on Delivery on an order `>= Rs. 2,500` -> verify COD verification step / threshold message prompts as configured.
+
+## 3. Pending UPI Payment, 12-Digit UTR Submission & Order Privacy
+1. Place a UPI order on `/checkout` -> land on `/orders/NAV-...?token=v2...`:
+   - Confirm the 15-minute stock hold countdown ticks down and **does NOT reset to 15:00** after hitting browser `Refresh (F5)`.
+   - Confirm Timeline Stage 1 stays amber (`Pending Payment`) — not prematurely marked confirmed.
+   - Confirm `Payment details` accordion is collapsed by default and can be expanded.
+   - Open the order URL **without** `?token=...` in an Incognito window (not logged in) -> confirm `403` / OTP access gate blocks customer PII (address, phone, items, UTR).
+   - Enter `test123` into the UTR submission field -> verify 12-digit numeric validation rejects it (`422`); submit a valid unused 12-digit UTR (e.g., `419823456789`).
+   - Confirm the page transitions to **`under_review`** (`"Payment Submitted — Studio Verification in Progress"`), displays only masked `••••6789` (never full UTR), and hides the `Order Receipt` until payment approval.
+   - Submit the same 12-digit UTR (`419823456789`) on a second order -> confirm `409 Conflict` duplicate-UTR rejection.
+
+## 4. `/track` Lookup & Account Portal (`/account`)
+1. Open `/track` in Incognito:
+   - Enter the order number + matching phone -> verify non-PII milestone progress renders without leaking full street address, customer email, or UTR.
+2. Sign in at `/login` (`customer@nava-creations.in` / test password, or register a fresh customer):
+   - Visit `/account`: check Orders tab, Wallet Ledger tab, and Profile tab.
+   - Toggle **WhatsApp Order & Care Updates** opt-out off -> save -> reload `/account` -> confirm toggle preference persists.
+
+## 5. Admin Portal Operations (`/admin`)
+1. Log in at `/admin/login` with a `SUPER_ADMIN` or `STORE_MANAGER` account:
+   - Check `/admin` Executive overview & cron health banner (`AdminCronHealthBanner`).
+2. Visit `/admin/payments`:
+   - Locate the `under_review` order using search or filter pills (`Late (>15m)`, `>24h Overdue`, `Amount Mismatch`).
+   - Click `Approve & Mark Paid`: confirm bank UTR input starts empty and rejects blank submission; enter bank reference -> approve -> verify order status moves to `paid` / `PROCESSING` and receipt (`ORDER RECEIPT`) unlocks on `/orders/[orderNumber]`.
+   - Test an `ORDER_OPERATOR` user -> confirm `/admin/payments` and `/admin/inventory` deny approval / stock edits with `403`.
+3. Visit `/admin/orders`:
+   - Filter by `paymentState`, date range, and search query; click CSV export -> verify clean RFC 4180 CSV downloads.
+4. Visit `/admin/inventory`:
+   - Adjust variant stock on a SKU -> save -> reload `/admin/inventory` -> confirm database stock persists.
+5. Visit `/admin/reviews`:
+   - Submit a customer wrist-photo review on a `DELIVERED` order's PDP (`verified purchase`) -> moderate `PUBLISHED` / `HIDDEN` in `/admin/reviews` -> verify PDP rating count and gallery strip update accordingly.
+6. Visit `/admin/settings` and `/admin/audit`:
+   - Change `Standard Dispatch Lead Time (Days)` and `Analytics Consent Banner`, save, reload to verify persistence, restore original values, then filter `/admin/audit` by `ORDER_PAYMENT` to verify every action was logged cleanly.

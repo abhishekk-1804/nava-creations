@@ -64,7 +64,6 @@ export function Header() {
                 href="/"
                 prefetch={true}
                 className="inline-block group focus:outline-none cursor-pointer"
-                aria-label="NAVA CREATIONS Bengaluru Home"
               >
                 <span className="font-serif text-2xl sm:text-3xl tracking-[0.18em] font-medium text-brand-maroon block group-hover:text-stone-800 transition-colors">
                   NAVA CREATIONS
@@ -121,20 +120,25 @@ export function Header() {
               </Link>
 
               {/* Shopping Bag Trigger */}
-              <button
-                type="button"
-                onClick={openDrawer}
-                className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-stone-800 hover:text-brand-maroon hover:bg-brand-cream/80 transition-colors focus:outline-none"
-                aria-label="View shopping cart"
-                title="View shopping cart"
-              >
-                <ShoppingBagIcon className="w-6 h-6" />
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={openDrawer}
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-stone-800 hover:text-brand-maroon hover:bg-brand-cream/80 transition-colors focus:outline-none"
+                  aria-label="View shopping cart"
+                  title="View shopping cart"
+                >
+                  <ShoppingBagIcon className="w-6 h-6" />
+                </button>
                 {totalItems > 0 && (
-                  <span className="absolute top-1 right-0 inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-bold leading-none text-white transform translate-x-1/4 -translate-y-1/4 bg-brand-maroon rounded-full">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1 right-0 inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-bold leading-none text-white transform translate-x-1/4 -translate-y-1/4 bg-brand-maroon rounded-full"
+                  >
                     {totalItems}
                   </span>
                 )}
-              </button>
+              </div>
             </div>
           </div>
 

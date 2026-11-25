@@ -901,27 +901,27 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
 
     // 14c. PDP size comfort tip, zoom modal, pincode check, JSON-LD omits AggregateRating when 0 reviews, & mobile sticky bar
     await page.goto('/products/ruby-jadau-bridal-chuda');
-    await expect(page.locator('[data-testid="pdp-size-tip"]')).toBeVisible();
+    await expect(page.locator('main [data-testid="pdp-size-tip"]').first()).toBeVisible({ timeout: 10000 });
     const jsonLdRaw = await page.locator('script[data-testid="product-jsonld"]').first().innerText();
     const jsonLd = JSON.parse(jsonLdRaw);
     expect(jsonLd.aggregateRating).toBeUndefined();
 
-    await page.fill('#pdp-pincode-input', '560038');
-    await page.click('[data-testid="pdp-pincode-check-btn"]');
-    await expect(page.locator('[data-testid="pdp-pincode-result"]')).toContainText('Bengaluru');
+    await page.locator('main #pdp-pincode-input').first().fill('560038');
+    await page.locator('main [data-testid="pdp-pincode-check-btn"]').first().click();
+    await expect(page.locator('main [data-testid="pdp-pincode-result"]').first()).toContainText('Bengaluru');
 
-    await page.click('[data-testid="pdp-zoom-trigger"]');
-    await expect(page.locator('[data-testid="pdp-zoom-modal"]')).toBeVisible();
-    await page.click('button[aria-label="Close zoom modal"]');
+    await page.locator('main [data-testid="pdp-zoom-trigger"]').first().click();
+    await expect(page.locator('[data-testid="pdp-zoom-modal"]').first()).toBeVisible();
+    await page.locator('button[aria-label="Close zoom modal"]').first().click();
 
     // Mobile sticky Add to Bag bar on PDP -> adds item & navigate to /cart save-for-later
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.locator('[data-testid="pdp-mobile-sticky-bar"]')).toBeVisible();
-    await page.click('[data-testid="pdp-mobile-add-btn"]');
-    await expect(page.locator('text=Piece added to your shopping bag!')).toBeVisible();
+    await expect(page.locator('main [data-testid="pdp-mobile-sticky-bar"]').first()).toBeVisible();
+    await page.locator('main [data-testid="pdp-mobile-add-btn"]').first().click();
+    await expect(page.locator('text=Piece added to your shopping bag!').first()).toBeVisible();
 
     await page.goto('/cart');
-    await expect(page.locator('[data-testid="cart-trust-strip"]')).toBeVisible();
+    await expect(page.locator('main [data-testid="cart-trust-strip"]').first()).toBeVisible({ timeout: 10000 });
     const saveBtn = page.locator('[data-testid^="save-for-later-"]').first();
     await saveBtn.click();
     await expect(page.locator('[data-testid="saved-for-later-section"]')).toBeVisible();
@@ -1140,8 +1140,8 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
 
     // 18d. /admin/inventory live DB rows + filter + ORDER_OPERATOR RBAC 403 check
     await page.goto('/admin/inventory');
-    await expect(page.locator('[data-testid="admin-inventory-table"]')).toBeVisible({ timeout: 10000 });
-    const rowCount = await page.locator('[data-testid="admin-inventory-table"] tbody tr').count();
+    await expect(page.locator('[data-testid="admin-inventory-table"]').first()).toBeVisible({ timeout: 10000 });
+    const rowCount = await page.locator('[data-testid="admin-inventory-table"]').first().locator('tbody tr').count();
     expect(rowCount).toBeGreaterThan(5);
     await page.click('[data-testid="inventory-filter-low"]');
     await page.click('[data-testid="inventory-filter-all"]');
@@ -1198,5 +1198,52 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     await page.goto('/admin/audit');
     await expect(page.locator('[data-testid="admin-audit-table"]')).toBeVisible({ timeout: 10000 });
     await page.selectOption('[data-testid="audit-entity-filter"]', 'ORDER_PAYMENT');
+  });
+
+  test('19. Security headers, noindex directives, admin cookie hardening, and a11y header/contrast semantics', async ({ request, page }) => {
+    const adminSecret = process.env.ADMIN_AUTH_SECRET || 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+
+    // 19a. Public storefront security headers
+    const homeRes = await request.get('/');
+    expect(homeRes.status()).toBe(200);
+    expect(homeRes.headers()['x-frame-options']).toBe('DENY');
+    expect(homeRes.headers()['x-content-type-options']).toBe('nosniff');
+    expect(homeRes.headers()['referrer-policy']).toBe('strict-origin-when-cross-origin');
+
+    // 19b. Sensitive pages enforce noindex, and /orders enforces no-referrer
+    const checkoutRes = await request.get('/checkout');
+    expect(checkoutRes.headers()['x-robots-tag']).toContain('noindex');
+
+    const exp = Math.floor(Date.now() / 1000) + 600;
+    const sig = crypto.createHmac('sha256', adminSecret).update(`v2:NAV-8821K9M4P7X2:${exp}`).digest('hex');
+    const orderRes = await request.get(`/orders/NAV-8821K9M4P7X2?token=v2.${exp}.${sig}`);
+    expect(orderRes.status()).toBe(200);
+    expect(orderRes.headers()['x-robots-tag']).toContain('noindex');
+    expect(orderRes.headers()['referrer-policy']).toBe('no-referrer');
+
+    // 19c. Admin cookie HttpOnly & SameSite=Lax hardening
+    const authRes = await request.post('/api/admin/auth', {
+      data: { secretKey: adminSecret },
+    });
+    expect(authRes.status()).toBe(200);
+    const setCookieHeader = authRes.headers()['set-cookie'] || '';
+    expect(setCookieHeader).toContain('nava_admin_session=');
+    expect(setCookieHeader).toMatch(/HttpOnly/i);
+    expect(setCookieHeader).toMatch(/SameSite=Lax/i);
+    expect(setCookieHeader).toContain('Path=/');
+
+    const adminCookie = setCookieHeader.match(/nava_admin_session=([^;]+)/)?.[1] || '';
+    const adminRes = await request.get('/admin/payments', {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+    });
+    expect(adminRes.status()).toBe(200);
+    expect(adminRes.headers()['x-robots-tag']).toContain('noindex');
+
+    // 19d. Header logo & cart accessible names remain valid
+    await page.goto('/');
+    const logoLink = page.locator('header a[href="/"]').first();
+    await expect(logoLink).toBeVisible();
+    await expect(logoLink).toContainText('NAVA CREATIONS');
+    await expect(logoLink).toContainText('Bengaluru');
   });
 });

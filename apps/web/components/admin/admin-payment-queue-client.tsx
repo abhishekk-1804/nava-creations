@@ -154,7 +154,7 @@ export function AdminPaymentQueueClient({
           <h1 className="font-serif text-2xl font-normal text-stone-900">
             Under Review Payment Queue
           </h1>
-          <p className="text-xs text-stone-500 mt-1">
+          <p className="text-xs text-stone-600 mt-1">
             Per-order manual verification required for all submitted UTRs. Bulk approval is disabled by security policy.
           </p>
         </div>

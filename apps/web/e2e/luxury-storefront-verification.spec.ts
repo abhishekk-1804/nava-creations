@@ -31,7 +31,7 @@ test.describe('NAVA CREATIONS — Luxury Storefront & Conversion Verification Su
     await expect(announcementBar).toContainText('+91 72046 28513');
 
     // Check brand mark in header
-    const brandMark = page.locator('header a[aria-label="NAVA CREATIONS Bengaluru Home"]');
+    const brandMark = page.locator('header a[href="/"]').first();
     await expect(brandMark).toBeVisible();
     await expect(brandMark).toContainText('NAVA CREATIONS');
     await expect(brandMark).toContainText('Bengaluru • Atelier');

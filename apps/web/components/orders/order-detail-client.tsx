@@ -933,7 +933,7 @@ export function OrderDetailClient({
                     ? 'border-emerald-300 bg-emerald-50/60'
                     : isCurrent
                     ? 'border-brand-maroon bg-brand-cream/60 ring-2 ring-brand-maroon/20'
-                    : 'border-stone-200 bg-stone-50/40 opacity-70'
+                    : 'border-stone-200 bg-stone-50'
                 }`}
               >
                 <div className="flex items-center justify-between mb-2">

@@ -248,7 +248,7 @@ function LoginForm() {
               <div className="w-full border-t border-stone-200" />
             </div>
             <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-white px-3 text-stone-400 font-medium tracking-wider">
+              <span className="bg-white px-3 text-stone-600 font-medium tracking-wider">
                 Or continue with
               </span>
             </div>
