@@ -521,7 +521,7 @@ export default function AdminSettingsPage() {
                   />
                 </div>
                 <span className="text-[10px] text-stone-400 mt-1 block">
-                  Orders above this value must be prepaid via UPI or Net Banking.
+                  Orders above this value must be prepaid via UPI.
                 </span>
               </div>
             </div>

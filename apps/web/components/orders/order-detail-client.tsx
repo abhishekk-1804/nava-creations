@@ -1148,7 +1148,11 @@ export function OrderDetailClient({
                         Payment Method
                       </span>
                       <span className="font-semibold text-emerald-950">
-                        {order.paymentMethod === 'NET_BANKING_DIRECT' ? 'Cards / NetBanking' : 'UPI Payment'}
+                        {order.paymentMethod === 'COD'
+                          ? 'Cash on Delivery'
+                          : order.paymentMethod === 'NET_BANKING_DIRECT'
+                            ? 'Direct Bank Transfer'
+                            : 'UPI Payment'}
                       </span>
                     </div>
                     <div>

@@ -189,9 +189,7 @@ export function LiveUpiModal({
         <div className="bg-brand-maroon text-white p-5 flex items-center justify-between">
           <div>
             <span className="text-[10px] tracking-widest uppercase text-brand-lightGold font-semibold block">
-              {paymentMode === 'NET_BANKING_DIRECT'
-                ? 'Direct Bank Wire & Cards Settlement'
-                : '100% Zero-MDR Merchant Checkout'}
+              Direct Studio UPI Checkout
             </span>
             <h2 className="font-serif text-lg font-bold">
               Pay {amountFormatted}
@@ -243,8 +241,8 @@ export function LiveUpiModal({
               {paymentMode === 'NET_BANKING_DIRECT' && (
                 <div className="p-4 bg-brand-cream/60 border border-brand-sand/80 rounded-xl space-y-2.5 text-xs text-stone-700">
                   <div className="flex items-center justify-between border-b border-brand-sand/50 pb-2">
-                    <span className="font-serif font-bold text-stone-900">Direct Studio Settlement Details</span>
-                    <span className="text-[10px] bg-blue-100 text-blue-800 font-semibold px-2 py-0.5 rounded">IMPS / NEFT / Cards</span>
+                    <span className="font-serif font-bold text-stone-900">Direct Studio Transfer Details</span>
+                    <span className="text-[10px] bg-amber-100 text-amber-800 font-semibold px-2 py-0.5 rounded">UPI / Direct Transfer</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
@@ -325,10 +323,10 @@ export function LiveUpiModal({
                 </div>
               </div>
 
-              {/* Automatic Live Polling Indicator */}
-              <div className="flex items-center justify-center gap-2 text-xs text-stone-500">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>Waiting for UPI bank credit... (Auto-confirms instantly)</span>
+              {/* Server Payment Polling Status */}
+              <div className="flex items-center justify-center gap-2 text-xs text-stone-600">
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                <span>Awaiting UPI bank confirmation &bull; Submit your 12-digit UTR below once paid</span>
               </div>
 
               {/* Expandable Manual UTR Drawer */}

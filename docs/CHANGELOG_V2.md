@@ -93,3 +93,6 @@
 
 ## Section 7 — Mutation Verification Audit
 - **`docs/MUTATION_CHECK.md`:** Temporarily broke each of 10 security and payment-integrity guards one by one (empty bank ref approval, `paymentApproverRoles` RBAC, webhook secret, webhook amount match, `/orders/[id]` access gate, `sanitizeRedirectPath`, duplicate-UTR conflict check, OTP 5-attempt lockout, `paid -> failed` state guard, and post-delivery return-window cashback delay), verified the matching E2E test failed on every mutation, reverted cleanly via `git checkout --`, and confirmed clean restores pass (`0` leftover mutations).
+
+## Section 8 — Payment Methods Honesty Audit
+- **`apps/web/components/checkout/live-upi-modal.tsx`, `apps/web/components/orders/order-detail-client.tsx`, `apps/web/components/admin/admin-settings-client.tsx`:** Removed remaining unimplemented `Cards / NetBanking` and `"Auto-confirms instantly"` / `"Zero-MDR"` claims across the payment sheet, verified payment receipt display, and admin settings copy so all customer and admin surfaces accurately describe UPI + COD + manual/webhook verification only.
