@@ -43,16 +43,21 @@ This guide walks through a complete end-to-end manual QA pass on a staging/local
    - Confirm the 15-minute stock hold countdown ticks down and **does NOT reset to 15:00** after hitting browser `Refresh (F5)`.
    - Confirm Timeline Stage 1 stays amber (`Pending Payment`) — not prematurely marked confirmed.
    - Confirm `Payment details` accordion is collapsed by default and can be expanded.
-   - Open the order URL **without** `?token=...` in an Incognito window (not logged in) -> confirm `403` / OTP access gate blocks customer PII (address, phone, items, UTR).
+   - Open the order URL **without** `?token=...` in an Incognito window (not logged in) -> confirm `403` / OTP access gate blocks customer PII (address, phone, items, UTR). Confirm tampering with `?token=...` or using a token from another order also keeps the gate locked.
    - Enter `test123` into the UTR submission field -> verify 12-digit numeric validation rejects it (`422`); submit a valid unused 12-digit UTR (e.g., `419823456789`).
-   - Confirm the page transitions to **`under_review`** (`"Payment Submitted — Studio Verification in Progress"`), displays only masked `••••6789` (never full UTR), and hides the `Order Receipt` until payment approval.
+   - Confirm the page transitions to **`under_review`** (`"Payment Submitted — Studio Verification in Progress"`), displays only masked `••••6789` (never full UTR), hides the `Order Receipt` until payment approval, and pauses stock reservation expiry (24-hour studio verification cap).
    - Submit the same 12-digit UTR (`419823456789`) on a second order -> confirm `409 Conflict` duplicate-UTR rejection.
+2. Cancel / Refund & Deferred Cashback Expectations:
+   - Cancel a paid UPI order -> confirm `paymentState` becomes `refund_pending` and `/orders/[orderNumber]` shows **"Refund Initiated"** (never `"Refund Processed"`).
+   - Record settlement reference on `/admin/orders` -> confirm `paymentState` becomes `refunded`, masked `Settlement Ref: ••••XXXX` displays as **"Refund Completed"**, and any earned cashback is reversed in `wallet_ledger`.
+   - Confirm cashback & referral bonuses credit **only after** `DELIVERED` + configured `returnWindowDays` (and reverse automatically on return request).
 
 ## 4. `/track` Lookup & Account Portal (`/account`)
 1. Open `/track` in Incognito:
    - Enter the order number + matching phone -> verify non-PII milestone progress renders without leaking full street address, customer email, or UTR.
-2. Sign in at `/login` (`customer@nava-creations.in` / test password, or register a fresh customer):
-   - Visit `/account`: check Orders tab, Wallet Ledger tab, and Profile tab.
+2. Sign in at `/login`:
+   - Visit `/account`: check Orders tab, Wallet Ledger tab (backed by PostgreSQL `wallet_ledger`), and Profile tab.
+   - Verify Referral share links point to configured canonical domain (`NEXT_PUBLIC_SITE_URL`, never `localhost`) and self-referrals sharing phone/email are blocked.
    - Toggle **WhatsApp Order & Care Updates** opt-out off -> save -> reload `/account` -> confirm toggle preference persists.
 
 ## 5. Admin Portal Operations (`/admin`)
