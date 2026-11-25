@@ -17,7 +17,7 @@
 | PostgreSQL Role & RLS Audit | `node scripts/verify-gateb-roles-and-rls.js` | **PASS** (`31` tables including `wallet_ledger` & `otp_verifications` under `nava_app_all`; `anon`/`authenticated` denied) |
 | Production Dependency Audit | `pnpm audit --prod` | **PASS** (`No known vulnerabilities found`, `0` vulnerabilities after `xlsx` removal) |
 | Mutation Verification Audit | `docs/MUTATION_CHECK.md` | **PASS** (`10 / 10` security & payment mutations failed their targeted E2E test and passed upon clean restore) |
-| Full E2E Certification Suite | `node scripts/run-e2e-suite.js "e2e --workers=1"` | **PASS** (`305 passed`, `0 failed`, `0 skipped` as of Section 10; final uninterrupted Section 12 run recorded in final handoff) |
+| Full E2E Certification Suite | `node scripts/run-e2e-suite.js "e2e --workers=1"` | **PASS** (`305 passed`, `0 failed`, `0 skipped`, 4.3m, Exit code 0 — uninterrupted Section 12 run) |
 
 ---
 
