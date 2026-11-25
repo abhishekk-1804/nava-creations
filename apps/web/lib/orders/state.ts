@@ -13,13 +13,15 @@ export type PaymentLifecycleState =
   | 'refund_pending'
   | 'refunded'
   | 'expired'
+  | 'amount_mismatch'
+  | 'paid_late'
   | 'failed';
 
 const ALLOWED_TRANSITIONS: Record<PaymentLifecycleState, readonly PaymentLifecycleState[]> = {
-  created: ['awaiting_payment', 'confirmed', 'paid', 'expired', 'failed'],
-  awaiting_payment: ['under_review', 'paid', 'expired', 'failed'],
-  under_review: ['paid', 'failed', 'expired'],
-  expired: ['under_review', 'paid', 'failed'],
+  created: ['awaiting_payment', 'confirmed', 'paid', 'expired', 'amount_mismatch', 'failed'],
+  awaiting_payment: ['under_review', 'paid', 'expired', 'amount_mismatch', 'paid_late', 'failed'],
+  under_review: ['paid', 'failed', 'expired', 'amount_mismatch'],
+  expired: ['under_review', 'paid', 'paid_late', 'failed'],
   paid: ['confirmed', 'packed', 'shipped', 'delivered', 'refund_pending', 'refunded', 'failed'],
   confirmed: ['packed', 'shipped', 'delivered', 'paid', 'refund_pending', 'refunded', 'failed'],
   packed: ['shipped', 'delivered', 'refund_pending', 'refunded', 'failed'],
@@ -27,6 +29,8 @@ const ALLOWED_TRANSITIONS: Record<PaymentLifecycleState, readonly PaymentLifecyc
   delivered: ['refund_pending', 'refunded'],
   refund_pending: ['refunded', 'failed'],
   refunded: [],
+  amount_mismatch: ['paid', 'refund_pending', 'refunded', 'failed'],
+  paid_late: ['paid', 'confirmed', 'refund_pending', 'refunded', 'failed'],
   failed: ['under_review'],
 };
 

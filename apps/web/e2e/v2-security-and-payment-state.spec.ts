@@ -691,4 +691,185 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     await page.click('[data-testid="checkout-mobile-submit-btn"]');
     await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
   });
+
+  test('12. Phase 4: /orders/[id] server-anchored timer, masked ref, under_review ETA, expired/failed states & Order Receipt GST note', async ({
+    page,
+    request,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const phone = `9876${Date.now().toString().slice(-6)}`;
+    const createRes = await request.post('/api/orders', {
+      data: {
+        items: [{ variantId: 'var-1-24', quantity: 1 }],
+        customer: { name: 'Roshni Phase4', phone, email: 'roshni.p4@example.com' },
+        shippingAddress: {
+          name: 'Roshni Phase4',
+          phone,
+          addressLine1: '15, Indiranagar 100ft Rd',
+          city: 'Bengaluru',
+          stateCode: '29',
+          stateName: 'Karnataka',
+          postalCode: '560038',
+        },
+        paymentMethod: 'UPI_MERCHANT_QR',
+      },
+    });
+    expect(createRes.status()).toBe(201);
+    const createdData = await createRes.json();
+    const orderNum = createdData.order.orderNumber;
+
+    // Extract view cookie from POST /api/orders response
+    const cookieHeader = createRes.headers()['set-cookie'] || '';
+    const viewCookie = cookieHeader.match(new RegExp(`nava_order_view_${orderNum}=([^;]+)`))?.[1];
+    if (viewCookie) {
+      await context.addCookies([
+        { name: `nava_order_view_${orderNum}`, value: viewCookie, domain: '127.0.0.1', path: '/' },
+      ]);
+    }
+
+    // Backdate createdAt & reservation expiry by 4 minutes -> verify countdown is <= 11:30 and does NOT reset on reload
+    const dbOrd = await prisma.order.findUnique({ where: { orderNumber: orderNum } });
+    const fourMinAgo = new Date(Date.now() - 4 * 60 * 1000);
+    const elevenMinLater = new Date(Date.now() + 11 * 60 * 1000);
+    await prisma.order.update({ where: { id: dbOrd!.id }, data: { createdAt: fourMinAgo } });
+    await prisma.inventoryReservation.updateMany({ where: { orderId: dbOrd!.id }, data: { expiresAt: elevenMinLater } });
+
+    await page.goto(`/orders/${orderNum}`);
+    const countdownBanner = page.locator('[data-testid="payment-hold-countdown"]');
+    await expect(countdownBanner).toBeVisible({ timeout: 10000 });
+    const timerText1 = await countdownBanner.innerText();
+    expect(timerText1).toMatch(/(10|11):[0-5]\d/);
+
+    // Payment details collapsed & no vendor jargon anywhere
+    await expect(page.locator('[data-testid="payment-details-toggle"]')).toBeVisible();
+    await expect(page.locator('text=Beneficiary UPI ID')).toBeHidden();
+    await expect(page.locator('[data-testid="delayed-utr-nudge"]')).toBeVisible();
+    const pageText = await page.locator('body').innerText();
+    expect(pageText).not.toContain('Fast2SMS');
+    expect(pageText).not.toContain('Meta Cloud API');
+    expect(pageText).not.toContain('Resend');
+    expect(pageText).not.toContain('BharatPe');
+
+    await page.reload();
+    const timerText2 = await page.locator('[data-testid="payment-hold-countdown"]').innerText();
+    expect(timerText2).toMatch(/(09|10|11):[0-5]\d/);
+
+    // Stage 1 timeline stays amber Pending Payment
+    await expect(page.locator('[data-testid="timeline-stage-1"]')).toContainText('Pending Payment');
+
+    // Submit UTR -> enters under_review with masked ref (••••XXXX) & configurable ETA
+    const testUtr = `4318${Date.now().toString().slice(-8)}`;
+    await page.click('[data-testid="toggle-manual-utr"]');
+    await page.fill('[data-testid="modal-utr-input"]', testUtr);
+    await page.click('[data-testid="modal-utr-submit-btn"]');
+    await expect(page.locator('[data-testid="payment-under-review-card"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="payment-under-review-card"]')).toContainText('2 to 4 business hours');
+    await expect(page.locator('[data-testid="masked-claimed-utr"]')).toHaveText(`••••${testUtr.slice(-4)}`);
+    // Raw unmasked UTR must NOT appear anywhere in public customer view
+    expect(await page.locator('body').innerText()).not.toContain(testUtr);
+
+    // /checkout/success shows Under Review screen for under_review order (NOT Order Successfully Placed)
+    await page.goto(`/checkout/success?order=${orderNum}`);
+    await expect(page.locator('[data-testid="success-under-review"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('text=Order Successfully Placed')).toHaveCount(0);
+
+    // Mark payment VERIFIED via webhook/DB -> /orders/[orderNum] shows masked verified ref & Order Receipt (never Tax Invoice)
+    const adminCookie = await getAdminCookie(request);
+    const approveRes = await request.post(`/api/admin/orders/${orderNum}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { verifiedTransactionId: testUtr, amountPaise: dbOrd!.totalPaise },
+    });
+    expect(approveRes.status()).toBe(200);
+
+    await page.goto(`/orders/${orderNum}`);
+    await expect(page.locator('[data-testid="masked-payment-ref"]')).toHaveText(`••••${testUtr.slice(-4)}`);
+    await expect(page.locator('[data-testid="printable-order-receipt"]')).toContainText('ORDER RECEIPT');
+    await expect(page.locator('[data-testid="printable-order-receipt"]')).toContainText('Handcrafted Atelier Order Receipt');
+    expect(await page.locator('body').innerText()).not.toContain('Tax Invoice');
+    expect(await page.locator('body').innerText()).not.toContain(testUtr);
+
+    // Expired order renders dedicated expired card
+    const expRes = await request.post('/api/orders', {
+      data: {
+        items: [{ variantId: 'var-1-24', quantity: 1 }],
+        customer: { name: 'Expired Patron', phone: `9877${Date.now().toString().slice(-6)}` },
+        shippingAddress: {
+          name: 'Expired Patron',
+          phone: `9877${Date.now().toString().slice(-6)}`,
+          addressLine1: '10 Church St',
+          city: 'Bengaluru',
+          stateCode: '29',
+          stateName: 'Karnataka',
+          postalCode: '560001',
+        },
+        paymentMethod: 'UPI_MERCHANT_QR',
+      },
+    });
+    const expOrderNum = (await expRes.json()).order.orderNumber;
+    const expCookie = (expRes.headers()['set-cookie'] || '').match(new RegExp(`nava_order_view_${expOrderNum}=([^;]+)`))?.[1];
+    if (expCookie) {
+      await context.addCookies([
+        { name: `nava_order_view_${expOrderNum}`, value: expCookie, domain: '127.0.0.1', path: '/' },
+      ]);
+    }
+    await prisma.order.update({ where: { orderNumber: expOrderNum }, data: { paymentState: 'expired' } });
+    await page.goto(`/orders/${expOrderNum}`);
+    await expect(page.locator('[data-testid="payment-expired-card"]')).toBeVisible({ timeout: 10000 });
+  });
+
+  test('13. Phase 4: /checkout/success requires verified/COD order, renders 2 primary CTAs & tracks order_paid once only', async ({
+    page,
+    request,
+    context,
+  }) => {
+    const phone = `9878${Date.now().toString().slice(-6)}`;
+    const codRes = await request.post('/api/orders', {
+      data: {
+        items: [{ variantId: 'var-1-24', quantity: 1 }],
+        customer: { name: 'Meera COD', phone },
+        shippingAddress: {
+          name: 'Meera COD',
+          phone,
+          addressLine1: '88 Koramangala 4th Block',
+          city: 'Bengaluru',
+          stateCode: '29',
+          stateName: 'Karnataka',
+          postalCode: '560034',
+        },
+        paymentMethod: 'COD',
+      },
+    });
+    const codNum = (await codRes.json()).order.orderNumber;
+    const codCookie = (codRes.headers()['set-cookie'] || '').match(new RegExp(`nava_order_view_${codNum}=([^;]+)`))?.[1];
+    if (codCookie) {
+      await context.addCookies([
+        { name: `nava_order_view_${codNum}`, value: codCookie, domain: '127.0.0.1', path: '/' },
+      ]);
+    }
+
+    let analyticsHits = 0;
+    await page.route('**/api/analytics/track', async (route) => {
+      const req = route.request();
+      const postBody = req.postData() || '';
+      if (postBody.includes('"order_paid"')) {
+        analyticsHits += 1;
+      }
+      await route.continue();
+    });
+
+    await page.goto(`/checkout/success?order=${codNum}`);
+    await expect(page.locator('h1:has-text("Order Successfully Placed")')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('text=4 business days')).toBeVisible();
+    await expect(page.locator('[data-testid="track-order-success-cta"]')).toBeVisible();
+    await expect(page.locator('a:has-text("Continue Shopping")')).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(analyticsHits).toBe(1);
+
+    // Reloading /checkout/success does NOT duplicate order_paid purchase event
+    await page.reload();
+    await expect(page.locator('h1:has-text("Order Successfully Placed")')).toBeVisible({ timeout: 10000 });
+    await page.waitForTimeout(400);
+    expect(analyticsHits).toBe(1);
+  });
 });

@@ -135,13 +135,13 @@ test.describe('STAGE 2 — PRE-LAUNCH CERTIFICATION: End-to-End UPI Checkout & O
     await utrInput.fill(validUtr);
     await page.click('button:has-text("Submit UTR Reference")');
 
-    // Verify confirmation of UTR submission
-    await expect(page.locator('text=UTR Reference Recorded')).toBeVisible({ timeout: 10000 });
-    await expect(page.locator(`text=${validUtr}`)).toBeVisible();
+    // Verify confirmation of UTR submission (Under Verification + masked ref)
+    await expect(page.locator('[data-testid="payment-under-review-card"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="masked-claimed-utr"]')).toHaveText(`••••${validUtr.slice(-4)}`);
 
-    // Verify Clean Redirection / Display on /checkout/success
+    // Verify honest Under Review state on /checkout/success before admin approval
     await page.goto(`http://localhost:3000/checkout/success?orderNumber=${orderNumber}`);
-    await expect(page.locator('h1:has-text("Order Successfully Placed")')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="success-under-review"]')).toBeVisible({ timeout: 10000 });
     await expect(page.locator(`text=${orderNumber}`)).toBeVisible();
 
     // 5. Stock decrement check & Admin Verification:

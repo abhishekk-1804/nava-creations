@@ -1,5 +1,6 @@
 import React from 'react';
 import { OrderService } from '@/lib/order-service';
+import { SettingsService } from '@/lib/settings-service';
 import { authorizeOrderPageRender } from '@/lib/order-access';
 import { OrderDetailClient } from '@/components/orders/order-detail-client';
 import { OrderAccessGate } from '@/components/orders/order-access-gate';
@@ -36,12 +37,18 @@ export default async function OrderTrackingPage({ params, searchParams }: OrderP
 
   const { guestAccessToken: _stripToken, ...sanitized } = order;
   const serializableOrder = JSON.parse(JSON.stringify(sanitized));
+  const settings = await SettingsService.getSettings();
 
   return (
     <OrderDetailClient
       orderNumber={order.orderNumber}
       initialOrder={serializableOrder}
       signedToken={access.actorType === 'signed_link' ? queryToken : null}
+      studioSettings={{
+        standardLeadTimeDays: settings.standardLeadTimeDays,
+        underReviewEtaText: settings.underReviewEtaText,
+        gstStatus: settings.gstStatus,
+      }}
     />
   );
 }

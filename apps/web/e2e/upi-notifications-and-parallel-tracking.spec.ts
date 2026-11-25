@@ -109,9 +109,9 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
     const headingText = await page.locator('h1:has-text("Order NAV-")').innerText();
     orderNumber = headingText.replace('Order ', '').trim();
 
-    // Verify Google Pay deep link and scannable QR on order payment screen
+    // Verify Google Pay deep link exists in DOM (hidden on desktop >= 768px, visible on mobile) and QR is visible on desktop
     const gpayLink = page.locator('[data-testid="gpay-deep-link"]');
-    await expect(gpayLink).toBeVisible({ timeout: 10000 });
+    await expect(gpayLink).toBeHidden();
     const href = await gpayLink.getAttribute('href');
     expect(href).toContain('tez://upi/pay');
     expect(href).toContain('pa=nava.creations@bharatpe');
@@ -178,12 +178,14 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
     await expect(page.locator('text=Dispatched via Courier')).toBeVisible();
     await expect(page.locator('text=Delivered').first()).toBeVisible();
 
-    // Verify Multi-channel status strip
-    await expect(page.locator('text=Multi-Channel Dispatch Notification Status')).toBeVisible();
-    await expect(page.locator('text=SMS Notification')).toBeVisible();
-    await expect(page.locator('text=WhatsApp Notification')).toBeVisible();
-    await expect(page.locator('text=Email Receipt')).toBeVisible();
+    // Verify single clean WhatsApp status line (zero internal vendor names)
+    await expect(page.locator('[data-testid="order-whatsapp-status"]')).toBeVisible();
+    await expect(page.locator('[data-testid="order-whatsapp-status"]')).toContainText('WhatsApp Order & Dispatch Updates');
     await expect(page.locator('[data-testid="save-receipt-whatsapp-btn"]')).toBeVisible();
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toContain('Fast2SMS');
+    expect(bodyText).not.toContain('Meta Cloud API');
+    expect(bodyText).not.toContain('Resend');
   });
 
   test('3. Public Track Order page (/track) enforces contact verification and returns live progress', async ({ page }) => {

@@ -145,8 +145,9 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
     await utrInput.fill(utrValue);
     await page.click('button:has-text("Submit UTR Reference")');
 
-    // Confirm UTR claimed
-    await expect(page.locator('text=UTR Reference Recorded')).toBeVisible({ timeout: 10000 });
+    // Confirm UTR claimed (moves to Under Verification with masked ref)
+    await expect(page.locator('[data-testid="payment-under-review-card"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="masked-claimed-utr"]')).toHaveText(`••••${utrValue.slice(-4)}`);
   });
 
   test('CJ-6: Customer Account reflects newly placed order', async ({ page }) => {

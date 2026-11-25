@@ -146,13 +146,13 @@ test.describe('NAVA CREATIONS — Navigation Routes, Demo Catalog & End-to-End U
     await utrInput.fill(testUtr);
     await page.click('button:has-text("Submit UTR Reference")');
 
-    // Confirm UTR recorded
-    await expect(page.locator('text=UTR Reference Recorded')).toBeVisible({ timeout: 10000 });
-    await expect(page.locator(`text=${testUtr}`).first()).toBeVisible();
+    // Confirm UTR recorded in Under Verification state with masked reference
+    await expect(page.locator('[data-testid="payment-under-review-card"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="masked-claimed-utr"]')).toHaveText(`••••${testUtr.slice(-4)}`);
 
-    // 6. Verify that /checkout/success?orderNumber=... displays Order ID
+    // 6. Verify that /checkout/success?orderNumber=... shows honest Under Review confirmation (not fake paid)
     await page.goto(`http://localhost:3000/checkout/success?orderNumber=${orderNumber}`);
-    await expect(page.locator('h1:has-text("Order Successfully Placed")')).toBeVisible();
+    await expect(page.locator('[data-testid="success-under-review"]')).toBeVisible({ timeout: 10000 });
     await expect(page.locator(`text=${orderNumber}`)).toBeVisible();
   });
 });

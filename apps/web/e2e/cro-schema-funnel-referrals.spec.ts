@@ -152,7 +152,7 @@ test.describe('CRO, JSON-LD SCHEMA, CONVERSION FUNNEL & REFERRALS CERTIFICATION'
             quantity: 1,
           },
         ],
-        paymentMethod: 'UPI_MERCHANT_QR',
+        paymentMethod: 'COD',
       },
     });
     expect(createRes.status()).toBe(201);

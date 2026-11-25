@@ -92,6 +92,7 @@ export interface OrderPaymentDto {
   verifiedByUserId?: string | null;
   verificationNotes?: string | null;
   courierAwb?: string | null;
+  claimSubmittedAt?: Date | null;
   gatewayRefundId?: string | null;
 }
 
@@ -118,6 +119,7 @@ export interface OrderDto {
   trackingUrl?: string | null;
   timerPausedAt?: Date | null;
   verificationDeadlineAt?: Date | null;
+  reservationExpiresAt?: Date | null;
   items: OrderItemDto[];
   payment?: OrderPaymentDto;
   paymentInstructions?: UpiPaymentInstructionsResult | CodOrderResult;
@@ -818,11 +820,22 @@ export class OrderService {
               },
             },
             payments: true,
+            reservations: {
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+            },
+            refunds: {
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+            },
           },
         });
 
         if (order) {
           const payment = order.payments[0];
+          const latestReservation = (order as any).reservations?.[0];
+          const latestRefund = (order as any).refunds?.[0];
+          const defaultExpiry = new Date(order.createdAt.getTime() + 15 * 60 * 1000);
           return {
             id: order.id,
             orderNumber: order.orderNumber,
@@ -845,6 +858,7 @@ export class OrderService {
             billingAddress: order.billingAddress as unknown as CustomerAddressInput,
             timerPausedAt: order.timerPausedAt,
             verificationDeadlineAt: order.verificationDeadlineAt,
+            reservationExpiresAt: latestReservation?.expiresAt || defaultExpiry,
             courierAwb: (payment?.courierAwb) || null,
             courierName: (payment?.courierAwb) ? 'BlueDart Express' : null,
             trackingUrl: (payment?.courierAwb) ? `https://www.bluedart.com/tracking?awb=${payment.courierAwb}` : null,
@@ -874,7 +888,8 @@ export class OrderService {
                   verifiedByUserId: payment.verifiedByUserId,
                   verificationNotes: payment.verificationNotes,
                   courierAwb: payment.courierAwb,
-                  gatewayRefundId: (payment as any).refunds?.[0]?.gatewayRefundId || null,
+                  claimSubmittedAt: (payment as any).claimSubmittedAt || null,
+                  gatewayRefundId: latestRefund?.gatewayRefundId || null,
                 }
               : undefined,
             guestAccessToken: this.generateGuestAccessToken(order.orderNumber, order.createdAt),
@@ -1687,6 +1702,7 @@ export class OrderService {
                   verifiedByUserId: payment.verifiedByUserId,
                   verificationNotes: payment.verificationNotes,
                   courierAwb: payment.courierAwb,
+                  claimSubmittedAt: (payment as any).claimSubmittedAt || null,
                   gatewayRefundId: (payment as any).refunds?.[0]?.gatewayRefundId || null,
                 }
               : undefined,

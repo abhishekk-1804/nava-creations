@@ -56,15 +56,27 @@ export async function GET(
     }));
 
     // Strictly non-PII response for secure public / guest polling
+    const fallbackExpiry = new Date(new Date(order.createdAt).getTime() + 15 * 60 * 1000);
+    const reservationExpiresAt = order.reservationExpiresAt
+      ? new Date(order.reservationExpiresAt)
+      : fallbackExpiry;
+    const isAmountMismatch =
+      Boolean(order.payment?.amountPaise && order.payment.amountPaise !== order.totalPaise) ||
+      order.paymentState === 'amount_mismatch';
+
     return NextResponse.json(
       {
         orderNumber: order.orderNumber,
         paymentStatus,
+        paymentState: order.paymentState || (paymentStatus === 'PAID' ? 'paid' : 'pending'),
         orderStatus: order.status,
         shipmentStatus,
         courierName: order.payment?.courierAwb ? 'BlueDart Express' : null,
         trackingNumber: order.payment?.courierAwb || null,
         paidAt: order.payment?.verifiedAt ? order.payment.verifiedAt.toISOString() : null,
+        reservationExpiresAt: reservationExpiresAt.toISOString(),
+        timerPausedAt: order.timerPausedAt ? new Date(order.timerPausedAt).toISOString() : null,
+        isAmountMismatch,
         notifications,
       },
       {

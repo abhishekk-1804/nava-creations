@@ -151,26 +151,43 @@ test.describe('NAVA Creations — Amazon-Style Ratings, Wrist-Fit Sentiment & Ve
       }
     }
 
-    // Navigate to seeded test order random public ID
+    // Navigate to seeded PROCESSING order -> Rate & Review must NOT appear before delivery
     await page.goto('/orders/NAV-8821K9M4P7X2');
+    await expect(page.locator('h1').first()).toContainText('NAV-8821K9M4P7X2', { timeout: 10000 });
+    await expect(page.locator('[data-testid="rate-purchased-item-link"]')).toHaveCount(0);
 
-    // Verify "Rate & Review Purchased Piece" link exists
-    const rateLink = page.locator('[data-testid="rate-purchased-item-link"]').first();
-    await expect(rateLink).toBeVisible({ timeout: 10000 });
-    await expect(rateLink).toContainText('Rate & Review');
+    // Transition order to DELIVERED cleanly via admin API, reload, then verify CTA appears
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+    try {
+      await prisma.order.update({
+        where: { orderNumber: 'NAV-8821K9M4P7X2' },
+        data: { status: 'DELIVERED' },
+      });
+      await page.reload();
+      const rateLink = page.locator('[data-testid="rate-purchased-item-link"]').first();
+      await expect(rateLink).toBeVisible({ timeout: 10000 });
+      await expect(rateLink).toContainText('Rate & Review');
 
-    // Click link and verify navigation to product page with verified & order prefill
-    await rateLink.click();
-    await page.waitForURL(/verified=1/);
+      // Click link and verify navigation to product page with verified & order prefill
+      await rateLink.click();
+      await page.waitForURL(/verified=1/);
 
-    expect(page.url()).toContain('verified=1');
-    expect(page.url()).toContain('orderNumber=NAV-8821K9M4P7X2');
-    expect(page.url()).toContain('#reviews');
+      expect(page.url()).toContain('verified=1');
+      expect(page.url()).toContain('orderNumber=NAV-8821K9M4P7X2');
+      expect(page.url()).toContain('#reviews');
 
-    // Verify review form is auto-opened with order number prefilled
-    const form = page.locator('[data-testid="review-form"]');
-    await expect(form).toBeVisible();
-    const orderInput = page.locator('[data-testid="review-order-input"]');
-    await expect(orderInput).toHaveValue('NAV-8821K9M4P7X2');
+      // Verify review form is auto-opened with order number prefilled
+      const form = page.locator('[data-testid="review-form"]');
+      await expect(form).toBeVisible();
+      const orderInput = page.locator('[data-testid="review-order-input"]');
+      await expect(orderInput).toHaveValue('NAV-8821K9M4P7X2');
+    } finally {
+      await prisma.order.update({
+        where: { orderNumber: 'NAV-8821K9M4P7X2' },
+        data: { status: 'PROCESSING' },
+      });
+      await prisma.$disconnect();
+    }
   });
 });
