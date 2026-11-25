@@ -896,7 +896,10 @@ export class OrderService {
                   verificationNotes: payment.verificationNotes,
                   courierAwb: payment.courierAwb,
                   claimSubmittedAt: (payment as any).claimSubmittedAt || null,
-                  gatewayRefundId: latestRefund?.gatewayRefundId || null,
+                  gatewayRefundId:
+                    order.paymentState === 'refunded' && latestRefund?.status === 'PROCESSED'
+                      ? latestRefund.gatewayRefundId || null
+                      : null,
                 }
               : undefined,
             guestAccessToken: this.generateGuestAccessToken(order.orderNumber, order.createdAt),

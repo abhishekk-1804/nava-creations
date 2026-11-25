@@ -1428,4 +1428,106 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
       }
     }
   });
+
+  test('21. Section 3: Refund stays refund_pending at creation, requires bank ref on completion, shows honest customer copy, & reverses credited cashback', async ({
+    request,
+    page,
+    context,
+  }) => {
+    const suffix = Date.now().toString();
+    const custEmail = `sec3_refund_${suffix}@example.in`;
+    const custPhone = `+9198867${suffix.slice(-5)}`;
+    const regRes = await request.post('/api/auth/register', {
+      data: { name: 'Refund Honest Patron', email: custEmail, phone: custPhone, password: 'Password123!' },
+    });
+    expect(regRes.status()).toBe(201);
+    const custCookie = (regRes.headers()['set-cookie'] || '').match(/nava_customer_session=([^;]+)/)?.[1] || '';
+
+    const createRes = await request.post('/api/orders', {
+      headers: { Cookie: `nava_customer_session=${custCookie}` },
+      data: makeOrderPayload(`${suffix}8`),
+    });
+    expect(createRes.status()).toBe(201);
+    const ord = (await createRes.json()).order;
+
+    const adminCookie = await getAdminCookie(request);
+    const utr = `4611${suffix.slice(-8)}`;
+    const approveRes = await request.post(`/api/admin/orders/${ord.orderNumber}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { verifiedTransactionId: utr },
+    });
+    expect(approveRes.status()).toBe(200);
+
+    // Move order to DELIVERED past returnWindowDays so cashback is credited before refund completion
+    await prisma.order.update({
+      where: { orderNumber: ord.orderNumber },
+      data: { status: 'DELIVERED', paymentState: 'delivered', updatedAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) },
+    });
+    await prisma.auditLog.create({
+      data: {
+        entity: 'Order',
+        entityId: ord.id,
+        action: 'ORDER_DELIVERED',
+        newValues: { deliveredAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString() },
+      },
+    });
+    await request.post('/api/cron/release-reservations', {
+      headers: { Authorization: `Bearer ${CRON_SECRET}` },
+    });
+
+    const walletBeforeRefund = await (
+      await request.get('/api/customer/wallet', { headers: { Cookie: `nava_customer_session=${custCookie}` } })
+    ).json();
+    expect(walletBeforeRefund.wallet.transactions.some((t: any) => t.orderNumber === ord.orderNumber && t.type === 'CREDIT')).toBe(true);
+
+    // Initiate refund (even passing bankTransactionRef on creation must stay PENDING / refund_pending)
+    const reqRefundRes = await request.post(`/api/admin/orders/${ord.orderNumber}/refund`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { amountPaise: ord.totalPaise, reason: 'Quality exchange refund', bankTransactionRef: 'SHOULD-NOT-SETTLE-YET' },
+    });
+    expect(reqRefundRes.status()).toBe(201);
+    const reqRefundData = await reqRefundRes.json();
+    expect(reqRefundData.refund.status).toBe('PENDING');
+
+    const pendingOrderDb = await prisma.order.findUnique({ where: { orderNumber: ord.orderNumber } });
+    expect(pendingOrderDb!.paymentState).toBe('refund_pending');
+
+    await context.clearCookies();
+    await context.addCookies([
+      { name: 'nava_customer_session', value: custCookie, domain: '127.0.0.1', path: '/' },
+    ]);
+    await page.goto(`/orders/${ord.orderNumber}`);
+    const pendingBanner = page.locator('[data-testid="order-refund-status-banner"]');
+    await expect(pendingBanner).toContainText(/Refund Initiated/i);
+    await expect(pendingBanner).not.toContainText(/Refund Completed/i);
+    await expect(page.locator('body')).not.toContainText(/Refund Processed/i);
+
+    // Completion without bank ref is rejected (422)
+    const noRefSettle = await request.post(`/api/admin/orders/${ord.orderNumber}/refund`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { action: 'RECORD_SETTLEMENT', refundId: reqRefundData.refund.id, bankTransactionRef: '' },
+    });
+    expect(noRefSettle.status()).toBe(422);
+
+    // Completion WITH bank ref transitions to refunded, shows Refund Completed + masked ref, & reverses cashback
+    const settleRes = await request.post(`/api/admin/orders/${ord.orderNumber}/refund`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { action: 'RECORD_SETTLEMENT', refundId: reqRefundData.refund.id, bankTransactionRef: 'IMPS-994422' },
+    });
+    expect(settleRes.status()).toBe(200);
+    expect((await settleRes.json()).refund.status).toBe('PROCESSED');
+
+    await page.reload();
+    await expect(pendingBanner).toContainText('Refund Completed');
+    await expect(pendingBanner).toContainText('••••4422');
+
+    const walletAfterRefund = await (
+      await request.get('/api/customer/wallet', { headers: { Cookie: `nava_customer_session=${custCookie}` } })
+    ).json();
+    expect(
+      walletAfterRefund.wallet.transactions.some(
+        (t: any) => t.orderNumber === ord.orderNumber && t.type === 'DEBIT' && t.reason === 'CASHBACK_REVERSAL'
+      )
+    ).toBe(true);
+  });
 });

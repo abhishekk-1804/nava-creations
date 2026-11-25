@@ -248,7 +248,6 @@ export class RefundService {
       }
     }
 
-    const isDirectSettlement = Boolean(input.bankTransactionRef && input.bankTransactionRef.trim() !== '');
     const refundDto: RefundDto = {
       id: `rfnd_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       orderId: order.id,
@@ -256,10 +255,10 @@ export class RefundService {
       paymentId: 'mem-pay-1',
       amountPaise: input.amountPaise,
       amountRupees: `₹${(input.amountPaise / 100).toFixed(2)}`,
-      status: isDirectSettlement ? 'PROCESSED' : 'PENDING',
+      status: 'PENDING',
       reason: input.reason,
       idempotencyKey,
-      gatewayRefundId: input.bankTransactionRef || null,
+      gatewayRefundId: null,
       retryCount: 0,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -281,7 +280,7 @@ export class RefundService {
     }
 
     if (isDatabaseAvailable()) {
-      return await prisma.$transaction(async (tx) => {
+      const result = await prisma.$transaction(async (tx) => {
         const refund = await tx.refund.findUnique({
           where: { id: input.refundId },
           include: { order: true },
@@ -326,6 +325,19 @@ export class RefundService {
         });
         assertPaymentLifecycleTransition(currentLifecycle, 'refunded');
 
+        const settledRefunds = await tx.refund.findMany({
+          where: { orderId: refund.orderId, status: 'PROCESSED' },
+          select: { amountPaise: true },
+        });
+        const totalSettledPaise = settledRefunds.reduce((s, r) => s + r.amountPaise, 0);
+        const parentPayment = await tx.payment.findUnique({ where: { id: refund.paymentId } });
+        if (parentPayment) {
+          await tx.payment.update({
+            where: { id: parentPayment.id },
+            data: { status: totalSettledPaise >= parentPayment.amountPaise ? 'REFUNDED' : 'PARTIALLY_REFUNDED' },
+          });
+        }
+
         await tx.order.update({
           where: { id: refund.orderId },
           data: {
@@ -366,6 +378,11 @@ export class RefundService {
           updatedAt: updated.updatedAt,
         };
       });
+      try {
+        const { WalletService } = await import('./wallet-service');
+        await WalletService.reverseOrderRewards(result.orderNumber, 'REFUND_COMPLETED');
+      } catch {}
+      return result;
     }
 
     const ref = memoryRefunds.get(input.refundId);

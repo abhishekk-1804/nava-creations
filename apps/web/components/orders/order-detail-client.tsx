@@ -1041,17 +1041,17 @@ export function OrderDetailClient({
                   <div className="flex items-center gap-2 font-semibold">
                     <RefreshCwIcon className="w-5 h-5 text-purple-700" />
                     <span>
-                      {order.paymentState === 'refunded' || order.payment?.status === 'REFUNDED'
+                      {order.paymentState === 'refunded'
                         ? 'Refund Completed'
-                        : 'Refund Pending — Awaiting Bank Settlement'}
+                        : 'Refund Initiated — Awaiting Bank Settlement'}
                     </span>
                   </div>
                   <p className="text-xs text-purple-800 pl-7 leading-relaxed">
-                    {order.paymentState === 'refunded' || order.payment?.status === 'REFUNDED'
+                    {order.paymentState === 'refunded'
                       ? 'Our team has settled your refund via bank/UPI transfer.'
-                      : 'Your cancellation refund is queued for bank settlement (typically 2 to 5 business days).'}
+                      : 'Your cancellation refund has been initiated and is awaiting bank settlement (typically 2 to 5 business days).'}
                   </p>
-                  {order.payment?.gatewayRefundId && (
+                  {order.paymentState === 'refunded' && order.payment?.gatewayRefundId && (
                     <p className="text-xs text-purple-900 pl-7 font-mono font-medium">
                       Settlement Ref: {maskPaymentRef(order.payment.gatewayRefundId)}
                     </p>
@@ -1102,18 +1102,27 @@ export function OrderDetailClient({
                 </span>
               </div>
 
-              {(order.payment?.status === 'REFUNDED' || order.payment?.status === 'PARTIALLY_REFUNDED') && (
+              {(order.paymentState === 'refund_pending' ||
+                order.paymentState === 'refunded' ||
+                order.payment?.status === 'REFUNDED' ||
+                order.payment?.status === 'PARTIALLY_REFUNDED') && (
                 <div className="p-4 bg-purple-50 border border-purple-200 rounded-lg text-xs text-purple-900 space-y-1">
                   <div className="flex items-center gap-2 font-semibold">
                     <RefreshCwIcon className="w-5 h-5 text-purple-700" />
                     <span>
-                      {order.payment.status === 'REFUNDED' ? 'Refund Initiated' : 'Partial Refund Initiated'}
+                      {order.paymentState === 'refunded'
+                        ? 'Refund Completed'
+                        : order.payment?.status === 'PARTIALLY_REFUNDED'
+                        ? 'Partial Refund Initiated'
+                        : 'Refund Initiated'}
                     </span>
                   </div>
                   <p className="text-xs text-purple-800 pl-7 leading-relaxed">
-                    Your refund is recorded and reflects in your source UPI/bank account in 1 to 3 business days.
+                    {order.paymentState === 'refunded'
+                      ? 'Our team has settled your refund via bank/UPI transfer.'
+                      : 'Your refund has been initiated and will reflect in your source UPI/bank account within 2 to 5 business days after bank settlement.'}
                   </p>
-                  {order.payment?.gatewayRefundId && (
+                  {order.paymentState === 'refunded' && order.payment?.gatewayRefundId && (
                     <p className="text-xs text-purple-900 pl-7 font-mono font-medium">
                       Settlement Ref: {maskPaymentRef(order.payment.gatewayRefundId)}
                     </p>
