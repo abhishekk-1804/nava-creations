@@ -38,6 +38,8 @@ export async function GET() {
           isMerchantConfirmed: settings.isMerchantConfirmed,
           upiVpa: settings.upiVpa,
           merchantName: settings.merchantName,
+          maxDirectQtyPerLine: settings.maxDirectQtyPerLine,
+          bankTransferThresholdPaise: settings.bankTransferThresholdPaise,
         },
       },
       {

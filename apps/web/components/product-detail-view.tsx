@@ -11,6 +11,7 @@ import { ProductCard } from './product-card';
 import { ReviewSummaryDto, getDeterministicBaselineReviews } from '@/lib/review-service';
 import { trackFunnelEvent } from '@/lib/analytics';
 import { lookupLocalIndianPincode } from '@/lib/pincode-lookup';
+import { DEFAULT_BULK_PRICE_TIERS, calculateBulkTierForLine } from '@/lib/bulk-pricing';
 import dynamic from 'next/dynamic';
 
 const BangleSizeGuideModal = dynamic(
@@ -87,6 +88,9 @@ export function ProductDetailView({
   const [sizeConfidenceModalOpen, setSizeConfidenceModalOpen] = useState(false);
   const [pincode, setPincode] = useState('');
   const [pincodeMessage, setPincodeMessage] = useState<string | null>(null);
+  const [mixedSizesOpen, setMixedSizesOpen] = useState(false);
+  const [mixedSizeQtys, setMixedSizeQtys] = useState<Record<string, number>>({});
+  const [mixedSizeNotice, setMixedSizeNotice] = useState<string | null>(null);
 
   useEffect(() => {
     trackFunnelEvent('view_product', {
@@ -414,6 +418,31 @@ export function ProductDetailView({
               )}
             </div>
 
+            {/* Bulk & Event Tier Pricing Summary */}
+            <div data-testid="bulk-tier-pricing" className="p-3.5 bg-white border border-brand-sand rounded-xl space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-stone-900">Wedding Return Gifts &amp; Corporate Volume Tiers</span>
+                <Link href="/corporate-gifting#quote" className="text-brand-maroon font-semibold hover:underline">
+                  Request Quote &rarr;
+                </Link>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {DEFAULT_BULK_PRICE_TIERS.map((tier) => (
+                  <div key={tier.minQty} className="bg-brand-cream/50 border border-brand-sand/80 rounded-lg px-2.5 py-1.5 text-center">
+                    <span className="font-semibold text-stone-900 block">
+                      {tier.maxQty ? `${tier.minQty}–${tier.maxQty}` : `${tier.minQty}+`} sets
+                    </span>
+                    <span className="text-brand-darkGold font-medium">{tier.discountPct}% off</span>
+                  </div>
+                ))}
+              </div>
+              {calculateBulkTierForLine(currentPricePaise, quantity).discountPct > 0 && (
+                <p className="text-emerald-800 font-medium">
+                  Selected quantity qualifies for {calculateBulkTierForLine(currentPricePaise, quantity).discountPct}% bulk savings at checkout!
+                </p>
+              )}
+            </div>
+
             {/* Bangle Size Selector */}
             {variants.length > 0 && (
               <div className="space-y-3">
@@ -469,6 +498,93 @@ export function ProductDetailView({
                 <p className="text-xs text-stone-700 font-medium" data-testid="pdp-size-tip">
                   Between two sizes? Pick the larger size so the bangle passes comfortably over your knuckles.
                 </p>
+
+                {/* Mixed Size Assortment Selector for Event / Return Gifts */}
+                {variants.length > 1 && (
+                  <div data-testid="mixed-size-assortment" className="border border-brand-sand rounded-xl bg-white overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setMixedSizesOpen((prev) => !prev)}
+                      className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-stone-800 hover:bg-brand-cream/40 flex items-center justify-between min-h-[44px]"
+                    >
+                      <span>Ordering for a group? Mix sizes in one tap</span>
+                      <span className="text-brand-maroon">{mixedSizesOpen ? 'Hide' : 'Select Assorted Sizes'}</span>
+                    </button>
+                    {mixedSizesOpen && (
+                      <div className="p-3.5 border-t border-brand-sand space-y-3 text-xs">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {variants.map((v) => {
+                            const vStock = v.availableStock ?? 5;
+                            const val = mixedSizeQtys[v.id] || 0;
+                            return (
+                              <div key={v.id} className="p-2 border border-stone-200 rounded-lg space-y-1">
+                                <label htmlFor={`mix-${v.id}`} className="font-semibold text-stone-800 block">
+                                  {v.size ? `Size ${v.size}` : v.title}
+                                </label>
+                                <input
+                                  id={`mix-${v.id}`}
+                                  type="number"
+                                  min="0"
+                                  max={Math.min(20, Math.max(0, vStock))}
+                                  inputMode="numeric"
+                                  value={val}
+                                  disabled={vStock <= 0}
+                                  onChange={(e) => {
+                                    const n = Math.max(0, Math.min(20, Number(e.target.value) || 0));
+                                    setMixedSizeQtys((prev) => ({ ...prev, [v.id]: n }));
+                                  }}
+                                  className="w-full min-h-[40px] px-2 py-1 border border-stone-300 rounded font-mono text-base sm:text-xs"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            data-testid="add-mixed-sizes-btn"
+                            onClick={() => {
+                              let added = 0;
+                              for (const v of variants) {
+                                const qty = mixedSizeQtys[v.id] || 0;
+                                if (qty > 0 && (v.availableStock ?? 5) > 0) {
+                                  addItem(
+                                    {
+                                      productId: product.id,
+                                      variantId: v.id,
+                                      name: product.name,
+                                      size: v.size || null,
+                                      sku: v.sku || product.sku || product.id,
+                                      pricePaise: v.pricePaise || product.pricePaise,
+                                      compareAtPricePaise: v.mrpPaise || product.compareAtPricePaise,
+                                      imageUrl: images[0]?.url || null,
+                                      quantity: qty,
+                                      maxStock: v.availableStock ?? 10,
+                                    },
+                                    false
+                                  );
+                                  added += qty;
+                                }
+                              }
+                              setMixedSizeNotice(
+                                added > 0
+                                  ? `Added ${added} assorted piece${added === 1 ? '' : 's'} to bag.`
+                                  : 'Choose quantity for at least one size.'
+                              );
+                            }}
+                            className="min-h-[44px] px-4 py-2 bg-brand-maroon text-white rounded-lg font-semibold hover:bg-brand-deepMaroon"
+                          >
+                            Add Assorted Sizes to Bag
+                          </button>
+                          <Link href="/corporate-gifting#quote" className="text-brand-maroon font-semibold underline">
+                            Need 20+ per size? Custom Quote &rarr;
+                          </Link>
+                        </div>
+                        {mixedSizeNotice && <p className="text-emerald-800 font-medium">{mixedSizeNotice}</p>}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div
                   data-testid="size-confidence-badge"

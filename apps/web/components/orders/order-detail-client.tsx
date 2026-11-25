@@ -31,6 +31,10 @@ interface StudioSettingsSummary {
   referralAdvocateRewardPaise?: number;
   upiVpa?: string;
   merchantName?: string;
+  bankTransferAccountName?: string;
+  bankTransferBankName?: string;
+  bankTransferAccountNumber?: string;
+  bankTransferIfsc?: string;
 }
 
 interface OrderDetailClientProps {
@@ -1390,7 +1394,41 @@ export function OrderDetailClient({
                     </div>
                   )}
 
-                  {/* Desktop QR Panel (hidden below md) + Mobile UPI App Buttons (md:hidden) */}
+                  {/* Bank Transfer (NEFT / RTGS) Panel OR Desktop QR + Mobile UPI App Buttons */}
+                  {order.paymentMethod === 'NET_BANKING_DIRECT' ? (
+                    <div
+                      data-testid="bank-transfer-instructions"
+                      className="bg-brand-cream/60 rounded-xl border border-brand-sand/70 p-4 space-y-3 text-xs text-stone-800"
+                    >
+                      <span className="font-serif text-sm font-semibold text-stone-900 block">
+                        Direct NEFT / RTGS / IMPS Bank Transfer
+                      </span>
+                      <p className="leading-relaxed text-stone-700">
+                        Transfer exact amount{' '}
+                        <strong className="text-brand-maroon">{formatPrice(order.totalPaise)}</strong> using reference{' '}
+                        <span className="font-mono font-bold">NAVA-{order.orderNumber}</span>, then share the 12-digit UTR/reference below so our team can verify bank credit.
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-3.5 rounded-lg border border-stone-200">
+                        <div>
+                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">Beneficiary</span>
+                          <span className="font-semibold text-stone-900">{studioSettings?.bankTransferAccountName || 'NAVA CREATIONS'}</span>
+                        </div>
+                        <div>
+                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">Bank &amp; IFSC</span>
+                          <span className="font-mono text-stone-900">
+                            {studioSettings?.bankTransferBankName || 'Configured Atelier Account'}
+                            {studioSettings?.bankTransferIfsc ? ` · ${studioSettings.bankTransferIfsc}` : ''}
+                          </span>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">Account Number</span>
+                          <span className="font-mono font-bold text-stone-900 select-all">
+                            {studioSettings?.bankTransferAccountNumber || 'Contact atelier WhatsApp desk if unconfigured'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
                   <div className="bg-brand-cream/60 rounded-xl border border-brand-sand/70 p-4 space-y-4">
                     <div className="hidden md:flex items-center justify-between gap-6">
                       <div className="space-y-2 text-xs text-stone-700 max-w-sm">
@@ -1526,6 +1564,7 @@ export function OrderDetailClient({
                       </div>
                     </details>
                   </div>
+                  )}
 
                   {showTwoMinuteNudge && (
                     <div

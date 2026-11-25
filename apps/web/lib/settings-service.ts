@@ -28,6 +28,12 @@ export interface StudioSettingsDto {
   paymentApproverRoles: string[];
   gstStatus: 'none' | 'composition' | 'regular';
   analyticsConsentRequired: boolean;
+  maxDirectQtyPerLine: number;
+  bankTransferThresholdPaise: number;
+  bankTransferAccountName: string;
+  bankTransferAccountNumber: string;
+  bankTransferIfsc: string;
+  bankTransferBankName: string;
   studioName: string;
   studioCity: string;
   studioState: string;
@@ -70,6 +76,12 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   paymentApproverRoles: ['SUPER_ADMIN', 'STORE_MANAGER'],
   gstStatus: 'none',
   analyticsConsentRequired: false,
+  maxDirectQtyPerLine: 20,
+  bankTransferThresholdPaise: 2500000, // ₹25,000
+  bankTransferAccountName: CONFIG.payment.merchantName || 'NAVA CREATIONS',
+  bankTransferAccountNumber: process.env.STUDIO_BANK_ACCOUNT_NUMBER || '',
+  bankTransferIfsc: process.env.STUDIO_BANK_IFSC || '',
+  bankTransferBankName: process.env.STUDIO_BANK_NAME || '',
   studioName: CONFIG.studio.name,
   studioCity: CONFIG.studio.city,
   studioState: CONFIG.studio.state,
@@ -324,6 +336,35 @@ export class SettingsService {
 
     if (updates.analyticsConsentRequired !== undefined) {
       draft.analyticsConsentRequired = Boolean(updates.analyticsConsentRequired);
+    }
+
+    if (updates.maxDirectQtyPerLine !== undefined) {
+      const qtyCap = Math.round(Number(updates.maxDirectQtyPerLine));
+      if (!Number.isFinite(qtyCap) || qtyCap < 1 || qtyCap > 100) {
+        throw new ValidationError('Maximum direct quantity per line must be between 1 and 100.');
+      }
+      draft.maxDirectQtyPerLine = qtyCap;
+    }
+
+    if (updates.bankTransferThresholdPaise !== undefined) {
+      const thresh = Math.round(Number(updates.bankTransferThresholdPaise));
+      if (!Number.isFinite(thresh) || thresh < 0 || thresh > 50000000) {
+        throw new ValidationError('Bank transfer threshold must be between ₹0 and ₹5,00,000.');
+      }
+      draft.bankTransferThresholdPaise = thresh;
+    }
+
+    if (updates.bankTransferAccountName !== undefined) {
+      draft.bankTransferAccountName = updates.bankTransferAccountName.trim() || 'NAVA CREATIONS';
+    }
+    if (updates.bankTransferAccountNumber !== undefined) {
+      draft.bankTransferAccountNumber = updates.bankTransferAccountNumber.trim();
+    }
+    if (updates.bankTransferIfsc !== undefined) {
+      draft.bankTransferIfsc = updates.bankTransferIfsc.trim().toUpperCase();
+    }
+    if (updates.bankTransferBankName !== undefined) {
+      draft.bankTransferBankName = updates.bankTransferBankName.trim();
     }
 
     draft.updatedAt = new Date().toISOString();

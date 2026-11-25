@@ -399,6 +399,12 @@ model Order {
   rtoAwb                 String?       @map("rto_awb")
   timerPausedAt          DateTime?     @map("timer_paused_at")
   verificationDeadlineAt DateTime?     @map("verification_deadline_at")
+  giftWrap               Boolean       @default(false) @map("gift_wrap")
+  giftMessage            String?       @map("gift_message")
+  hidePriceOnPackingSlip Boolean       @default(false) @map("hide_price_on_packing_slip")
+  companyName            String?       @map("company_name")
+  gstin                  String?
+  quoteId                String?       @map("quote_id")
   createdAt              DateTime      @default(now()) @map("created_at")
   updatedAt              DateTime      @updatedAt @map("updated_at")
 
@@ -414,6 +420,7 @@ model Order {
   @@index([status])
   @@index([paymentMethod])
   @@index([couponId])
+  @@index([quoteId])
   @@map("orders")
 }
 
@@ -663,29 +670,106 @@ model StoreSettings {
 enum EnquiryStatus {
   NEW
   CONTACTED
+  QUOTED
+  WON
   CONVERTED
   CLOSED
 }
 
 model Enquiry {
-  id            String        @id @default(uuid())
-  enquiryNumber String        @unique @map("enquiry_number")
-  name          String
-  phone         String
-  email         String?
-  eventType     String        @map("event_type")
-  eventDate     String?       @map("event_date")
-  bangleSize    String?       @map("bangle_size")
-  notes         String
-  status        EnquiryStatus @default(NEW)
-  whatsappUrl   String?       @map("whatsapp_url")
-  emailSent     Boolean       @default(false) @map("email_sent")
-  createdAt     DateTime      @default(now()) @map("created_at")
-  updatedAt     DateTime      @updatedAt @map("updated_at")
+  id                  String        @id @default(uuid())
+  enquiryNumber       String        @unique @map("enquiry_number")
+  enquiryCategory     String        @default("INDIVIDUAL") @map("enquiry_category")
+  name                String
+  phone               String
+  email               String?
+  companyName         String?       @map("company_name")
+  gstin               String?
+  eventType           String        @map("event_type")
+  eventDate           String?       @map("event_date")
+  bangleSize          String?       @map("bangle_size")
+  quantityEstimate    Int?          @map("quantity_estimate")
+  budgetRange         String?       @map("budget_range")
+  city                String?
+  sareeMatchRequested Boolean       @default(false) @map("saree_match_requested")
+  notes               String
+  status              EnquiryStatus @default(NEW)
+  whatsappUrl         String?       @map("whatsapp_url")
+  emailSent           Boolean       @default(false) @map("email_sent")
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
+
+  sareeUploads SareeUpload[]
+  quotes       Quote[]
 
   @@index([status])
   @@index([createdAt])
   @@map("enquiries")
+}
+
+model SareeUpload {
+  id         String   @id @default(uuid())
+  enquiryId  String?  @map("enquiry_id")
+  storageKey String   @unique @map("storage_key")
+  mimeType   String   @map("mime_type")
+  sizeBytes  Int      @map("size_bytes")
+  width      Int?
+  height     Int?
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  enquiry Enquiry? @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+
+  @@index([enquiryId])
+  @@map("saree_uploads")
+}
+
+model Quote {
+  id              String      @id @default(uuid())
+  quoteNumber     String      @unique @map("quote_number")
+  accessToken     String      @unique @map("access_token")
+  enquiryId       String?     @map("enquiry_id")
+  customerName    String      @map("customer_name")
+  customerPhone   String      @map("customer_phone")
+  customerEmail   String?     @map("customer_email")
+  companyName     String?     @map("company_name")
+  gstin           String?
+  city            String?
+  status          String      @default("SENT")
+  notes           String?
+  subtotalPaise   Int         @map("subtotal_paise")
+  discountPaise   Int         @default(0) @map("discount_paise")
+  shippingPaise   Int         @default(0) @map("shipping_paise")
+  totalPaise      Int         @map("total_paise")
+  validUntil      DateTime    @map("valid_until")
+  acceptedAt      DateTime?   @map("accepted_at")
+  acceptedOrderId String?     @map("accepted_order_id")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  enquiry Enquiry?    @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+  items   QuoteItem[]
+
+  @@index([enquiryId])
+  @@index([status])
+  @@map("quotes")
+}
+
+model QuoteItem {
+  id             String  @id @default(uuid())
+  quoteId        String  @map("quote_id")
+  productId      String? @map("product_id")
+  variantId      String? @map("variant_id")
+  title          String
+  size           String?
+  quantity       Int
+  unitPricePaise Int     @map("unit_price_paise")
+  totalPaise     Int     @map("total_paise")
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([quoteId])
+  @@map("quote_items")
 }
 
 // -----------------------------------------------------------------------------

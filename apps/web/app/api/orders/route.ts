@@ -47,6 +47,11 @@ export async function POST(request: NextRequest) {
       channel: body.channel || 'WEB',
       idempotencyKey: idempotencyKey || undefined,
       walletDeductionPaise: typeof body.walletDeductionPaise === 'number' ? body.walletDeductionPaise : undefined,
+      giftWrap: Boolean(body.giftWrap),
+      giftMessage: typeof body.giftMessage === 'string' ? body.giftMessage : undefined,
+      hidePriceOnPackingSlip: Boolean(body.hidePriceOnPackingSlip),
+      companyName: typeof body.companyName === 'string' ? body.companyName : undefined,
+      gstin: typeof body.gstin === 'string' ? body.gstin : undefined,
     });
 
     // SECURITY (DPDP Act 2023 & Token Leakage Defense):

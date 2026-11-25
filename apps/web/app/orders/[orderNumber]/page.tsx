@@ -54,6 +54,10 @@ export default async function OrderTrackingPage({ params, searchParams }: OrderP
         referralAdvocateRewardPaise: settings.referralAdvocateRewardPaise,
         upiVpa: settings.upiVpa,
         merchantName: settings.merchantName,
+        bankTransferAccountName: settings.bankTransferAccountName,
+        bankTransferBankName: settings.bankTransferBankName,
+        bankTransferAccountNumber: settings.bankTransferAccountNumber,
+        bankTransferIfsc: settings.bankTransferIfsc,
       }}
     />
   );

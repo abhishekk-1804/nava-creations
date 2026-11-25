@@ -32,6 +32,7 @@ import { InventoryReservationService } from './inventory-reservation-service';
 import { PromotionService } from './promotion-service';
 import { SettingsService } from './settings-service';
 import { CONFIG, buildWhatsAppLink } from './config';
+import { calculateBulkTierForLine, isValidGstin } from './bulk-pricing';
 
 export interface CreateOrderItemInput {
   variantId: string;
@@ -58,13 +59,19 @@ export interface CreateOrderInput {
     email?: string;
   };
   shippingAddress: CustomerAddressInput;
-  paymentMethod: 'UPI_MERCHANT_QR' | 'COD';
+  paymentMethod: 'UPI_MERCHANT_QR' | 'COD' | 'NET_BANKING_DIRECT';
   customerNotes?: string;
   couponCode?: string;
   userId?: string;
   channel?: 'WEB' | 'WHATSAPP';
   idempotencyKey?: string;
   walletDeductionPaise?: number;
+  giftWrap?: boolean;
+  giftMessage?: string;
+  hidePriceOnPackingSlip?: boolean;
+  companyName?: string;
+  gstin?: string;
+  quoteId?: string;
 }
 
 export interface OrderItemDto {
@@ -126,6 +133,12 @@ export interface OrderDto {
   guestAccessToken?: string;
   channel?: 'WEB' | 'WHATSAPP';
   whatsappConciergeUrl?: string;
+  giftWrap?: boolean;
+  giftMessage?: string | null;
+  hidePriceOnPackingSlip?: boolean;
+  companyName?: string | null;
+  gstin?: string | null;
+  quoteId?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -496,17 +509,30 @@ export class OrderService {
     }
 
     this.validateAddress(input.shippingAddress);
+    const settings = await SettingsService.getSettings();
+
+    const cleanGstin = input.gstin ? input.gstin.trim().toUpperCase() : null;
+    if (cleanGstin && !isValidGstin(cleanGstin)) {
+      throw new ValidationError('Invalid 15-character GSTIN format (example: 29ABCDE1234F1Z5).');
+    }
+    const cleanGiftMessage = input.giftMessage ? sanitizeText(input.giftMessage).slice(0, 250) : null;
+    const cleanCompanyName = input.companyName ? sanitizeText(input.companyName).slice(0, 120) : null;
+    const giftWrap = Boolean(input.giftWrap);
+    const hidePriceOnPackingSlip = Boolean(input.hidePriceOnPackingSlip);
 
     // 1. Server-authoritative price validation & variant lookup
     const resolvedItems: OrderItemDto[] = [];
     let subtotalPaise = 0;
+    let bulkDiscountPaise = 0;
 
     for (const item of input.items) {
       if (!item.quantity || item.quantity <= 0 || !Number.isInteger(item.quantity)) {
         throw new ValidationError('Item quantity must be a positive integer.');
       }
-      if (item.quantity > 20) {
-        throw new ValidationError('Maximum purchase quantity is 20 units per item.');
+      if (!input.quoteId && item.quantity > settings.maxDirectQtyPerLine) {
+        throw new ValidationError(
+          `Direct checkout supports up to ${settings.maxDirectQtyPerLine} units per size/item. For larger orders, request a custom quote via Corporate & Event Gifting.`
+        );
       }
 
       // Lookup variant from catalog service
@@ -523,6 +549,8 @@ export class OrderService {
       // Server-authoritative pricing (never trusts client price)
       const unitPricePaise = variant.pricePaise;
       const totalPaise = unitPricePaise * item.quantity;
+      const tierCalc = calculateBulkTierForLine(unitPricePaise, item.quantity);
+      bulkDiscountPaise += tierCalc.savingsPaise;
       subtotalPaise += totalPaise;
 
       resolvedItems.push({
@@ -537,21 +565,25 @@ export class OrderService {
     }
 
     // 2. Promotional discounts & coupon validation
-    let discountPaise = 0;
+    let couponDiscountPaise = 0;
     let appliedCouponCode: string | null = null;
 
     if (input.couponCode && input.couponCode.trim() !== '') {
-      const discountCalc = await PromotionService.validateAndApply(input.couponCode, subtotalPaise);
+      const discountCalc = await PromotionService.validateAndApply(
+        input.couponCode,
+        Math.max(0, subtotalPaise - bulkDiscountPaise)
+      );
       if (!discountCalc.isValid) {
         throw new ValidationError(discountCalc.rejectionReason || 'Invalid coupon code applied.');
       }
-      discountPaise = discountCalc.discountPaise;
+      couponDiscountPaise = discountCalc.discountPaise;
       appliedCouponCode = discountCalc.couponCode;
     }
 
+    const discountPaise = bulkDiscountPaise + couponDiscountPaise;
+
     // 3. Dynamic Authoritative Shipping Calculation (SettingsService)
     const netSubtotal = Math.max(0, subtotalPaise - discountPaise);
-    const settings = await SettingsService.getSettings();
     const isTrialSku = resolvedItems.some(
       (i) =>
         i.sku?.toLowerCase().includes('trial') ||
@@ -601,6 +633,14 @@ export class OrderService {
         orderNumber,
         amountPaise: payablePaise,
       });
+    } else if (input.paymentMethod === 'NET_BANKING_DIRECT') {
+      if (payablePaise < settings.bankTransferThresholdPaise) {
+        throw new ValidationError(
+          `Direct bank transfer is enabled for orders of ₹${(settings.bankTransferThresholdPaise / 100).toLocaleString('en-IN')} or above.`
+        );
+      }
+      initialOrderStatus = 'AWAITING_PAYMENT_VERIFICATION';
+      initialPaymentStatus = 'INITIATED';
     } else {
       // Cash on Delivery — Fail-Closed Invariant Validation (Gate C 3C)
       const isCodEnabled = settings.codEnabled && CONFIG.payment.codEnabled;
@@ -676,11 +716,23 @@ export class OrderService {
       customerNotes,
       channel: orderChannel,
       whatsappConciergeUrl,
+      giftWrap,
+      giftMessage: cleanGiftMessage,
+      hidePriceOnPackingSlip,
+      companyName: cleanCompanyName,
+      gstin: cleanGstin,
+      quoteId: input.quoteId || null,
       items: resolvedItems,
       payment: {
         id: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         method: input.paymentMethod,
-        provider: isFullyPaidByWallet ? 'NAVA_WALLET' : input.paymentMethod === 'UPI_MERCHANT_QR' ? 'BHARATPE_QR' : 'COD',
+        provider: isFullyPaidByWallet
+          ? 'NAVA_WALLET'
+          : input.paymentMethod === 'UPI_MERCHANT_QR'
+          ? 'BHARATPE_QR'
+          : input.paymentMethod === 'NET_BANKING_DIRECT'
+          ? 'NEFT_RTGS_BANK_TRANSFER'
+          : 'COD',
         paymentReference: isFullyPaidByWallet ? `PAY-WALLET-${orderNumber}` : paymentRef,
         amountPaise: payablePaise,
         status: initialPaymentStatus,
@@ -734,6 +786,12 @@ export class OrderService {
             discountPaise: orderDto.discountPaise,
             totalPaise: orderDto.totalPaise,
             taxMode: orderDto.taxMode,
+            giftWrap,
+            giftMessage: cleanGiftMessage,
+            hidePriceOnPackingSlip,
+            companyName: cleanCompanyName,
+            gstin: cleanGstin,
+            quoteId: input.quoteId || null,
             shippingAddress: orderDto.shippingAddress as unknown as object,
             billingAddress: orderDto.billingAddress as unknown as object,
             items: {
@@ -844,6 +902,157 @@ export class OrderService {
   }
 
   /**
+   * Creates a verified quote-linked B2B / bespoke order honoring negotiated unit prices,
+   * supporting UPI QR, COD (up to codMaxPaise), or NEFT/RTGS/IMPS bank transfer above threshold.
+   */
+  static async createOrderFromQuote(
+    quote: {
+      id: string;
+      quoteNumber: string;
+      customerName: string;
+      customerPhone: string;
+      customerEmail?: string | null;
+      subtotalPaise: number;
+      discountPaise: number;
+      shippingPaise: number;
+      totalPaise: number;
+      items: Array<{
+        variantId?: string | null;
+        title: string;
+        size?: string | null;
+        quantity: number;
+        unitPricePaise: number;
+        totalPaise: number;
+      }>;
+    },
+    input: {
+      shippingAddress: CustomerAddressInput;
+      paymentMethod: 'UPI_MERCHANT_QR' | 'COD' | 'NET_BANKING_DIRECT';
+      giftWrap?: boolean;
+      giftMessage?: string;
+      hidePriceOnPackingSlip?: boolean;
+      companyName?: string;
+      gstin?: string;
+      userId?: string;
+    }
+  ): Promise<OrderDto> {
+    this.validateAddress(input.shippingAddress);
+    const settings = await SettingsService.getSettings();
+
+    const cleanGstin = input.gstin ? input.gstin.trim().toUpperCase() : null;
+    if (cleanGstin && !isValidGstin(cleanGstin)) {
+      throw new ValidationError('Invalid 15-character GSTIN format (example: 29ABCDE1234F1Z5).');
+    }
+    const cleanGiftMessage = input.giftMessage ? sanitizeText(input.giftMessage).slice(0, 250) : null;
+    const cleanCompanyName = input.companyName ? sanitizeText(input.companyName).slice(0, 120) : null;
+
+    if (input.paymentMethod === 'UPI_MERCHANT_QR' && !PaymentService.isUpiConfigured()) {
+      throw new ValidationError('Merchant UPI collection is not yet configured.');
+    }
+    if (input.paymentMethod === 'NET_BANKING_DIRECT' && quote.totalPaise < settings.bankTransferThresholdPaise) {
+      throw new ValidationError(
+        `Direct bank transfer is enabled only for orders of ₹${(settings.bankTransferThresholdPaise / 100).toLocaleString('en-IN')} or above.`
+      );
+    }
+    if (input.paymentMethod === 'COD') {
+      if (!settings.codEnabled || !CONFIG.payment.codEnabled || !CONFIG.payment.codPolicyApproved) {
+        throw new ValidationError('Cash on Delivery is unavailable.');
+      }
+      const maxCod = settings.codMaxPaise || CONFIG.payment.codMaxPaise || 500000;
+      if (quote.totalPaise > maxCod) {
+        throw new ValidationError(`COD applies up to ₹${(maxCod / 100).toLocaleString('en-IN')}. Choose UPI or Bank Transfer.`);
+      }
+    }
+
+    const orderNumber = this.generateOrderNumber();
+    const paymentRef = `PAY-${orderNumber}`;
+    const initialOrderStatus: OrderStatus =
+      input.paymentMethod === 'COD' ? 'PENDING_PAYMENT' : 'AWAITING_PAYMENT_VERIFICATION';
+    const initialPaymentStatus: PaymentStatus =
+      input.paymentMethod === 'COD' ? 'PENDING_COLLECTION' : 'INITIATED';
+    const initialPaymentState: PaymentLifecycleState = 'awaiting_payment';
+
+    const fallbackVariant = await prisma.productVariant.findFirst({
+      where: { isActive: true },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, sku: true },
+    });
+    if (!fallbackVariant) {
+      throw new ValidationError('No active catalogue variant available to anchor quote order.');
+    }
+
+    const resolvedItems = [];
+    for (const item of quote.items) {
+      let resolvedVarId = fallbackVariant.id;
+      let resolvedSku = fallbackVariant.sku;
+      if (item.variantId) {
+        const matched = await prisma.productVariant.findUnique({
+          where: { id: item.variantId },
+          select: { id: true, sku: true },
+        });
+        if (matched) {
+          resolvedVarId = matched.id;
+          resolvedSku = matched.sku;
+        }
+      }
+      resolvedItems.push({
+        variantId: resolvedVarId,
+        title: `${item.title}${item.size ? ` (Size ${item.size})` : ''}`,
+        sku: resolvedSku,
+        quantity: item.quantity,
+        unitPricePaise: item.unitPricePaise,
+        totalPaise: item.totalPaise,
+      });
+    }
+
+    const createdOrder = await prisma.order.create({
+      data: {
+        orderNumber,
+        idempotencyKey: `quote_accept_${quote.id}_${orderNumber}`,
+        userId: input.userId || null,
+        status: initialOrderStatus,
+        paymentState: initialPaymentState,
+        paymentMethod: input.paymentMethod,
+        subtotalPaise: quote.subtotalPaise,
+        shippingPaise: quote.shippingPaise,
+        taxPaise: 0,
+        discountPaise: quote.discountPaise,
+        totalPaise: quote.totalPaise,
+        taxMode: 'UNREGISTERED',
+        giftWrap: Boolean(input.giftWrap),
+        giftMessage: cleanGiftMessage,
+        hidePriceOnPackingSlip: Boolean(input.hidePriceOnPackingSlip),
+        companyName: cleanCompanyName,
+        gstin: cleanGstin,
+        quoteId: quote.id,
+        shippingAddress: input.shippingAddress as unknown as object,
+        billingAddress: input.shippingAddress as unknown as object,
+        items: {
+          create: resolvedItems,
+        },
+        payments: {
+          create: {
+            method: input.paymentMethod,
+            provider:
+              input.paymentMethod === 'UPI_MERCHANT_QR'
+                ? 'BHARATPE_QR'
+                : input.paymentMethod === 'NET_BANKING_DIRECT'
+                ? 'NEFT_RTGS_BANK_TRANSFER'
+                : 'COD',
+            paymentReference: paymentRef,
+            amountPaise: quote.totalPaise,
+            status: initialPaymentStatus,
+          },
+        },
+      },
+      include: { items: true, payments: true },
+    });
+
+    const dto = (await this.getOrder(createdOrder.orderNumber))!;
+    return dto;
+  }
+
+  /**
    * Retrieves an order by orderNumber.
    */
   static async getOrder(orderNumber: string): Promise<OrderDto | null> {
@@ -915,6 +1124,12 @@ export class OrderService {
             courierName: (payment?.courierAwb) ? 'BlueDart Express' : null,
             trackingUrl: (payment?.courierAwb) ? `https://www.bluedart.com/tracking?awb=${payment.courierAwb}` : null,
             rtoAwb: order.rtoAwb || null,
+            giftWrap: Boolean((order as any).giftWrap),
+            giftMessage: (order as any).giftMessage || null,
+            hidePriceOnPackingSlip: Boolean((order as any).hidePriceOnPackingSlip),
+            companyName: (order as any).companyName || null,
+            gstin: (order as any).gstin || null,
+            quoteId: (order as any).quoteId || null,
             items: order.items.map((i: any) => ({
               id: i.id,
               variantId: i.variantId,
@@ -1835,6 +2050,12 @@ export class OrderService {
             verificationDeadlineAt: order.verificationDeadlineAt,
             courierAwb: payment?.courierAwb || null,
             rtoAwb: order.rtoAwb || null,
+            giftWrap: Boolean((order as any).giftWrap),
+            giftMessage: (order as any).giftMessage || null,
+            hidePriceOnPackingSlip: Boolean((order as any).hidePriceOnPackingSlip),
+            companyName: (order as any).companyName || null,
+            gstin: (order as any).gstin || null,
+            quoteId: (order as any).quoteId || null,
             items: order.items.map((i) => ({
               id: i.id,
               variantId: i.variantId,

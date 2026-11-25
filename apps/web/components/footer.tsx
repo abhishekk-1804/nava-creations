@@ -174,6 +174,11 @@ export function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/corporate-gifting" prefetch={true} className="hover:text-brand-lightGold transition-colors font-semibold text-brand-lightGold">
+                  Corporate &amp; Event Gifting
+                </Link>
+              </li>
+              <li>
                 <Link href="/shop" prefetch={true} className="hover:text-brand-lightGold transition-colors">
                   View All Products
                 </Link>

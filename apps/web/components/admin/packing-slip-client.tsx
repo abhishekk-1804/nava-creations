@@ -161,6 +161,12 @@ export default function AtelierPackingSlipPage() {
               <p className="font-mono text-stone-700 pt-1">
                 Phone: <span className="font-bold">{order.shippingAddress.phone}</span>
               </p>
+              {order.companyName && (
+                <p className="text-stone-800 font-semibold pt-1">
+                  Company: {order.companyName}
+                  {order.gstin ? ` • GSTIN: ${order.gstin}` : ''}
+                </p>
+              )}
             </div>
           </div>
 
@@ -235,8 +241,12 @@ export default function AtelierPackingSlipPage() {
                 <th className="py-2 px-3">Item Description</th>
                 <th className="py-2 px-3">SKU / Size Variant</th>
                 <th className="py-2 px-3 text-center">Qty</th>
-                <th className="py-2 px-3 text-right">Unit Price</th>
-                <th className="py-2 px-3 text-right">Total</th>
+                {!order.hidePriceOnPackingSlip && (
+                  <>
+                    <th className="py-2 px-3 text-right">Unit Price</th>
+                    <th className="py-2 px-3 text-right">Total</th>
+                  </>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-200 text-stone-800">
@@ -254,16 +264,31 @@ export default function AtelierPackingSlipPage() {
                   <td className="py-3 px-3 text-center font-bold">
                     {item.quantity}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono">
-                    {formatRupees(item.unitPricePaise)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono font-semibold">
-                    {formatRupees(item.totalPaise)}
-                  </td>
+                  {!order.hidePriceOnPackingSlip && (
+                    <>
+                      <td className="py-3 px-3 text-right font-mono">
+                        {formatRupees(item.unitPricePaise)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-semibold">
+                        {formatRupees(item.totalPaise)}
+                      </td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
+          {(order.giftWrap || order.giftMessage) && (
+            <div
+              data-testid="packing-slip-gift-note"
+              className="mt-4 p-3.5 bg-amber-50/70 border border-amber-200 rounded-lg text-xs text-stone-800 space-y-1"
+            >
+              <span className="font-bold uppercase tracking-wider text-amber-900 block">
+                {order.giftWrap ? 'Gift Wrap Requested — Handcrafted Keepsake Box' : 'Gift Message Enclosure'}
+              </span>
+              {order.giftMessage && <p className="italic">&ldquo;{order.giftMessage}&rdquo;</p>}
+            </div>
+          )}
         </div>
 
         {/* Financial Summary & Atelier Quality Sign-off */}
@@ -294,38 +319,52 @@ export default function AtelierPackingSlipPage() {
           </div>
 
           {/* Pricing Summary */}
-          <div className="space-y-1.5 text-xs text-right">
-            <div className="flex justify-between text-stone-600">
-              <span>Subtotal:</span>
-              <span className="font-mono">{formatRupees(order.subtotalPaise)}</span>
+          {order.hidePriceOnPackingSlip ? (
+            <div
+              data-testid="packing-slip-prices-hidden"
+              className="flex flex-col justify-center items-center text-center p-4 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-700"
+            >
+              <span className="font-bold uppercase tracking-wider text-stone-900">
+                GIFT DISPATCH — PRICES HIDDEN
+              </span>
+              <span className="text-[11px] text-stone-600 mt-1">
+                Per sender preference, prices are omitted from this parcel manifest.
+              </span>
             </div>
-
-            {order.discountPaise > 0 && (
-              <div className="flex justify-between text-emerald-800 font-medium">
-                <span>Promotional Discount ({order.couponCode || 'APPLIED'}):</span>
-                <span className="font-mono">&minus; {formatRupees(order.discountPaise)}</span>
+          ) : (
+            <div className="space-y-1.5 text-xs text-right">
+              <div className="flex justify-between text-stone-600">
+                <span>Subtotal:</span>
+                <span className="font-mono">{formatRupees(order.subtotalPaise)}</span>
               </div>
-            )}
 
-            <div className="flex justify-between text-stone-600">
-              <span>Shipping &amp; Delivery:</span>
-              <span className="font-mono">
-                {order.shippingPaise === 0 ? 'FREE' : formatRupees(order.shippingPaise)}
-              </span>
-            </div>
+              {order.discountPaise > 0 && (
+                <div className="flex justify-between text-emerald-800 font-medium">
+                  <span>Promotional Discount ({order.couponCode || 'APPLIED'}):</span>
+                  <span className="font-mono">&minus; {formatRupees(order.discountPaise)}</span>
+                </div>
+              )}
 
-            <div className="flex justify-between text-stone-600">
-              <span>GST (Included @ 3% HSN 7117):</span>
-              <span className="font-mono">{formatRupees(order.taxPaise)}</span>
-            </div>
+              <div className="flex justify-between text-stone-600">
+                <span>Shipping &amp; Delivery:</span>
+                <span className="font-mono">
+                  {order.shippingPaise === 0 ? 'FREE' : formatRupees(order.shippingPaise)}
+                </span>
+              </div>
 
-            <div className="flex justify-between font-bold text-sm text-stone-900 pt-2 border-t border-stone-300">
-              <span>
-                {order.paymentMethod === 'COD' ? 'Amount to Collect on Delivery:' : 'Total Amount Paid:'}
-              </span>
-              <span className="font-mono text-base">{formatRupees(order.totalPaise)}</span>
+              <div className="flex justify-between text-stone-600">
+                <span>GST (Included @ 3% HSN 7117):</span>
+                <span className="font-mono">{formatRupees(order.taxPaise)}</span>
+              </div>
+
+              <div className="flex justify-between font-bold text-sm text-stone-900 pt-2 border-t border-stone-300">
+                <span>
+                  {order.paymentMethod === 'COD' ? 'Amount to Collect on Delivery:' : 'Total Amount Paid:'}
+                </span>
+                <span className="font-mono text-base">{formatRupees(order.totalPaise)}</span>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Footer Notes */}
@@ -334,7 +373,7 @@ export default function AtelierPackingSlipPage() {
             Thank you for supporting traditional Indian handmade jewellery artisans.
           </p>
           <p>
-            For order support or custom bridal bangle resizing, WhatsApp us at +91 98765 43210 quoting Order #{order.orderNumber}.
+            For order support or custom bridal bangle resizing, WhatsApp us at +91 72046 28513 quoting Order #{order.orderNumber}.
           </p>
         </div>
       </div>

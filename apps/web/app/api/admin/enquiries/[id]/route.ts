@@ -16,10 +16,10 @@ export async function PATCH(
     const { id } = await params;
     const body = await request.json();
 
-    const validStatuses = ['NEW', 'CONTACTED', 'CONVERTED', 'CLOSED'];
+    const validStatuses = ['NEW', 'CONTACTED', 'QUOTED', 'WON', 'CONVERTED', 'CLOSED'];
     if (!body.status || !validStatuses.includes(body.status)) {
       return NextResponse.json(
-        { error: 'Valid status required (NEW, CONTACTED, CONVERTED, CLOSED)' },
+        { error: 'Valid status required (NEW, CONTACTED, QUOTED, WON, CONVERTED, CLOSED)' },
         { status: 422 }
       );
     }

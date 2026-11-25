@@ -6,6 +6,7 @@ import { isDatabaseAvailable } from '@/lib/catalog-service';
 import { EmailService } from '@/lib/email-service';
 import { MemoryRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
+import { isValidGstin } from '@/lib/bulk-pricing';
 
 const enquiryRateLimiter = new MemoryRateLimiter();
 
@@ -17,6 +18,14 @@ interface EnquiryPayload {
   eventDate?: string;
   bangleSize?: string;
   notes: string;
+  enquiryCategory?: 'INDIVIDUAL' | 'CORPORATE' | 'EVENT';
+  companyName?: string;
+  gstin?: string;
+  quantityEstimate?: number;
+  budgetRange?: string;
+  city?: string;
+  sareeMatchRequested?: boolean;
+  sareeUploadId?: string;
   honeypot?: string;
   clientTimestamp?: number;
 }
@@ -112,6 +121,25 @@ export async function POST(request: NextRequest) {
     const eventType = sanitizeText(body.eventType || 'Bridal Wedding Set');
     const eventDate = sanitizeText(body.eventDate || '');
     const bangleSize = sanitizeText(body.bangleSize || '2.6');
+    const rawCategory = String(body.enquiryCategory || 'INDIVIDUAL').toUpperCase();
+    const enquiryCategory = ['INDIVIDUAL', 'CORPORATE', 'EVENT'].includes(rawCategory)
+      ? rawCategory
+      : 'INDIVIDUAL';
+    const companyName = body.companyName ? sanitizeText(body.companyName).slice(0, 120) : null;
+    const gstin = body.gstin ? body.gstin.trim().toUpperCase() : null;
+    if (gstin && !isValidGstin(gstin)) {
+      return NextResponse.json({ error: 'Invalid 15-character GSTIN format (e.g. 29ABCDE1234F1Z5).' }, { status: 422 });
+    }
+    const quantityEstimate =
+      body.quantityEstimate !== undefined && body.quantityEstimate !== null && String(body.quantityEstimate).trim() !== ''
+        ? Math.max(1, Math.min(5000, Math.round(Number(body.quantityEstimate))))
+        : null;
+    const budgetRange = body.budgetRange ? sanitizeText(body.budgetRange).slice(0, 80) : null;
+    const city = body.city ? sanitizeText(body.city).slice(0, 80) : null;
+    const sareeMatchRequested = Boolean(body.sareeMatchRequested || body.sareeUploadId);
+    const sareeUploadId = typeof body.sareeUploadId === 'string' && /^[a-f0-9-]{36}$/i.test(body.sareeUploadId.trim())
+      ? body.sareeUploadId.trim()
+      : null;
     const rawNotes = (body.notes || '').trim();
     const notes = sanitizeText(rawNotes);
 
@@ -174,20 +202,33 @@ export async function POST(request: NextRequest) {
     let persistedToDb = false;
     if (isDatabaseAvailable()) {
       try {
-        await prisma.enquiry.create({
+        const createdEnquiry = await prisma.enquiry.create({
           data: {
             enquiryNumber: enquiryId,
+            enquiryCategory,
             name,
             phone,
             email: body.email || null,
+            companyName,
+            gstin,
             eventType,
             eventDate: eventDate || null,
             bangleSize: bangleSize || null,
+            quantityEstimate,
+            budgetRange,
+            city,
+            sareeMatchRequested,
             notes,
             whatsappUrl: whatsappDirectUrl,
             emailSent: emailResult.status === 'ACCEPTED_BY_PROVIDER',
           },
         });
+        if (sareeUploadId) {
+          await prisma.sareeUpload.updateMany({
+            where: { id: sareeUploadId, enquiryId: null },
+            data: { enquiryId: createdEnquiry.id },
+          });
+        }
         persistedToDb = true;
       } catch (dbErr) {
         console.error(

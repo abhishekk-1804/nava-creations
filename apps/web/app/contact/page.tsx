@@ -119,6 +119,12 @@ export default function ContactPage() {
         <p className="text-xs sm:text-sm text-stone-600 mt-2 max-w-2xl leading-relaxed">
           Whether you need bespoke bridal bangle sizing, customized Kundan jewellery ensembles, or bulk festive return gift boxes, our Bengaluru artisans are delighted to assist.
         </p>
+        <p className="text-xs mt-2.5">
+          Planning 10+ wedding return gifts or corporate hampers?{' '}
+          <Link href="/corporate-gifting#quote" className="text-brand-maroon font-semibold underline">
+            Visit our Corporate &amp; Event Gifting Hub &rarr;
+          </Link>
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">

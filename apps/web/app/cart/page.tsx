@@ -18,6 +18,7 @@ import {
 import { buildWhatsAppLink } from '@/lib/config';
 import { trackFunnelEvent } from '@/lib/analytics';
 import { lookupLocalIndianPincode } from '@/lib/pincode-lookup';
+import { calculateBulkTierForLine } from '@/lib/bulk-pricing';
 
 const SAVED_ITEMS_KEY = 'nava_saved_for_later_v1';
 
@@ -389,6 +390,19 @@ export default function CartPage() {
                   <span>Bag Subtotal ({totalItems} piece{totalItems === 1 ? '' : 's'})</span>
                   <span className="font-semibold text-stone-900">{formatPrice(subtotalPaise)}</span>
                 </div>
+                {(() => {
+                  const bulkSavings = items.reduce(
+                    (sum, it) => sum + calculateBulkTierForLine(it.pricePaise, it.quantity).savingsPaise,
+                    0
+                  );
+                  if (bulkSavings <= 0) return null;
+                  return (
+                    <div data-testid="cart-bulk-savings" className="flex justify-between text-emerald-800 font-semibold">
+                      <span>Volume Gifting Privilege (10%+ qty tier)</span>
+                      <span>&minus; {formatPrice(bulkSavings)}</span>
+                    </div>
+                  );
+                })()}
                 <div className="flex justify-between text-stone-600">
                   <span>Estimated Delivery</span>
                   <span className="text-emerald-700 font-medium">
@@ -436,9 +450,24 @@ export default function CartPage() {
               <div className="border-t border-stone-100 pt-4 flex justify-between items-baseline">
                 <span className="text-sm font-semibold text-stone-900">Total Payable</span>
                 <span className="font-serif text-2xl font-bold text-brand-maroon">
-                  {formatPrice(subtotalPaise)}
+                  {formatPrice(
+                    Math.max(
+                      0,
+                      subtotalPaise -
+                        items.reduce(
+                          (sum, it) => sum + calculateBulkTierForLine(it.pricePaise, it.quantity).savingsPaise,
+                          0
+                        )
+                    )
+                  )}
                 </span>
               </div>
+              <p className="text-[11px] text-stone-600 text-right">
+                Ordering 20+ of one size or saree-matching?{' '}
+                <Link href="/corporate-gifting#quote" className="text-brand-maroon font-semibold underline">
+                  Request Corporate / Event Quote
+                </Link>
+              </p>
 
               <div className="space-y-2.5 pt-2">
                 <Link

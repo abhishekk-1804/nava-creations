@@ -182,3 +182,6 @@ vite.config.ts.timestamp-*
 **/.prisma/
 
 .agent/
+
+# Private runtime uploads
+data/saree-uploads/

@@ -48,6 +48,12 @@ export default function AdminSettingsPage() {
   const [gstStatus, setGstStatus] = useState<'none' | 'composition' | 'regular'>('none');
   const [paymentApproverRoles, setPaymentApproverRoles] = useState<string[]>(['SUPER_ADMIN', 'STORE_MANAGER']);
   const [analyticsConsentRequired, setAnalyticsConsentRequired] = useState(false);
+  const [maxDirectQtyPerLine, setMaxDirectQtyPerLine] = useState('20');
+  const [bankTransferThresholdRupees, setBankTransferThresholdRupees] = useState('25000');
+  const [bankTransferAccountName, setBankTransferAccountName] = useState('NAVA CREATIONS');
+  const [bankTransferBankName, setBankTransferBankName] = useState('');
+  const [bankTransferAccountNumber, setBankTransferAccountNumber] = useState('');
+  const [bankTransferIfsc, setBankTransferIfsc] = useState('');
 
   const fetchSettings = async () => {
     setLoading(true);
@@ -90,6 +96,12 @@ export default function AdminSettingsPage() {
             : ['SUPER_ADMIN', 'STORE_MANAGER']
         );
         setAnalyticsConsentRequired(Boolean(s.analyticsConsentRequired));
+        setMaxDirectQtyPerLine((s.maxDirectQtyPerLine ?? 20).toString());
+        setBankTransferThresholdRupees(((s.bankTransferThresholdPaise ?? 2500000) / 100).toString());
+        setBankTransferAccountName(s.bankTransferAccountName || 'NAVA CREATIONS');
+        setBankTransferBankName(s.bankTransferBankName || '');
+        setBankTransferAccountNumber(s.bankTransferAccountNumber || '');
+        setBankTransferIfsc(s.bankTransferIfsc || '');
       } else {
         setErrorMessage('Failed to load studio settings.');
       }
@@ -143,6 +155,12 @@ export default function AdminSettingsPage() {
         gstStatus,
         paymentApproverRoles,
         analyticsConsentRequired,
+        maxDirectQtyPerLine: parseInt(maxDirectQtyPerLine, 10) || 20,
+        bankTransferThresholdPaise: Math.round((parseFloat(bankTransferThresholdRupees) || 25000) * 100),
+        bankTransferAccountName: bankTransferAccountName.trim() || 'NAVA CREATIONS',
+        bankTransferBankName: bankTransferBankName.trim(),
+        bankTransferAccountNumber: bankTransferAccountNumber.trim(),
+        bankTransferIfsc: bankTransferIfsc.trim().toUpperCase(),
       };
 
       const res = await fetch('/api/admin/settings', {
@@ -696,6 +714,87 @@ export default function AdminSettingsPage() {
                   value={referralAdvocateRewardRupees}
                   onChange={(e) => setReferralAdvocateRewardRupees(e.target.value)}
                   className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  Max Direct Qty Per Line (Retail Cap)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  data-testid="settings-max-qty-input"
+                  value={maxDirectQtyPerLine}
+                  onChange={(e) => setMaxDirectQtyPerLine(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  Bank Transfer (NEFT/RTGS) Threshold (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  data-testid="settings-bank-threshold-input"
+                  value={bankTransferThresholdRupees}
+                  onChange={(e) => setBankTransferThresholdRupees(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 p-4 bg-stone-50 rounded-lg border border-stone-200">
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-700 uppercase mb-1">
+                  Studio Bank Account Name
+                </label>
+                <input
+                  type="text"
+                  value={bankTransferAccountName}
+                  onChange={(e) => setBankTransferAccountName(e.target.value)}
+                  placeholder="NAVA CREATIONS"
+                  className="w-full text-xs border border-stone-300 rounded px-2.5 py-2 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-700 uppercase mb-1">
+                  Bank Name
+                </label>
+                <input
+                  type="text"
+                  value={bankTransferBankName}
+                  onChange={(e) => setBankTransferBankName(e.target.value)}
+                  placeholder="Configured bank name"
+                  className="w-full text-xs border border-stone-300 rounded px-2.5 py-2 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-700 uppercase mb-1">
+                  Current Account No.
+                </label>
+                <input
+                  type="text"
+                  value={bankTransferAccountNumber}
+                  onChange={(e) => setBankTransferAccountNumber(e.target.value)}
+                  placeholder="Set for NEFT quotes"
+                  className="w-full text-xs font-mono border border-stone-300 rounded px-2.5 py-2 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-700 uppercase mb-1">
+                  IFSC Code
+                </label>
+                <input
+                  type="text"
+                  value={bankTransferIfsc}
+                  onChange={(e) => setBankTransferIfsc(e.target.value.toUpperCase())}
+                  placeholder="HDFC000..."
+                  className="w-full text-xs font-mono border border-stone-300 rounded px-2.5 py-2 bg-white"
                 />
               </div>
             </div>

@@ -18,6 +18,7 @@ import {
 import { SafeImage } from '@/components/safe-image';
 import { trackFunnelEvent } from '@/lib/analytics';
 import { lookupLocalIndianPincode } from '@/lib/pincode-lookup';
+import { calculateBulkTierForLine, isValidGstin } from '@/lib/bulk-pricing';
 
 const CHECKOUT_DRAFT_KEY = 'nava_checkout_draft_v1';
 
@@ -63,7 +64,13 @@ export default function CheckoutPage() {
     stateName: 'Karnataka',
     paymentMethod: 'UPI_MERCHANT_QR' as 'UPI_MERCHANT_QR' | 'COD',
     customerNotes: '',
+    giftWrap: false,
+    giftMessage: '',
+    hidePriceOnPackingSlip: false,
+    companyName: '',
+    gstin: '',
   });
+  const [giftOptionsOpen, setGiftOptionsOpen] = useState(false);
 
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
@@ -369,7 +376,11 @@ export default function CheckoutPage() {
   }, [formData.postalCode, shippingConfig.standardLeadTimeDays, userEditedLocation, formData.city]);
 
   // Calculations
-  const discountPaise = appliedCoupon ? appliedCoupon.discountPaise : 0;
+  const bulkDiscountPaise = items.reduce(
+    (sum, item) => sum + calculateBulkTierForLine(item.pricePaise, item.quantity).savingsPaise,
+    0
+  );
+  const discountPaise = bulkDiscountPaise + (appliedCoupon ? appliedCoupon.discountPaise : 0);
   const netSubtotalPaise = Math.max(0, subtotalPaise - discountPaise);
   const isTrialOrder =
     items.some(
@@ -463,7 +474,8 @@ export default function CheckoutPage() {
 
   const handleFieldBlur = (field: keyof FieldErrors) => {
     setTouchedFields((prev) => ({ ...prev, [field]: true }));
-    const val = String((formData as Record<string, string>)[field] || '');
+    const rawVal = (formData as unknown as Record<string, unknown>)[field];
+    const val = typeof rawVal === 'string' ? rawVal : '';
     const err = validateSingleField(field, val);
     setFieldErrors((prev) => ({ ...prev, [field]: err }));
   };
@@ -584,6 +596,11 @@ export default function CheckoutPage() {
       return;
     }
 
+    if (formData.gstin.trim() && !isValidGstin(formData.gstin)) {
+      setErrorMessage('Enter a valid 15-character GSTIN (example: 29ABCDE1234F1Z5) or leave blank.');
+      return;
+    }
+
     if (formData.paymentMethod === 'UPI_MERCHANT_QR' && !paymentSettings.isMerchantConfirmed && !isFullyPaidByWallet) {
       setErrorMessage('UPI payments are temporarily unavailable. Please choose Cash on Delivery if eligible.');
       return;
@@ -651,6 +668,11 @@ export default function CheckoutPage() {
           customerNotes: formData.customerNotes.trim() || undefined,
           couponCode: appliedCoupon ? appliedCoupon.couponCode : undefined,
           walletDeductionPaise: walletDeductionPaise > 0 ? walletDeductionPaise : undefined,
+          giftWrap: formData.giftWrap,
+          giftMessage: formData.giftMessage.trim() || undefined,
+          hidePriceOnPackingSlip: formData.hidePriceOnPackingSlip,
+          companyName: formData.companyName.trim() || undefined,
+          gstin: formData.gstin.trim().toUpperCase() || undefined,
         }),
       });
 
@@ -1111,6 +1133,105 @@ export default function CheckoutPage() {
                 </div>
               )}
             </div>
+          </section>
+
+          {/* Optional Gift Wrap, Gift Message & Company GSTIN */}
+          <section
+            data-testid="checkout-gift-options"
+            className="bg-white rounded-xl border border-stone-200 shadow-xs overflow-hidden"
+          >
+            <button
+              type="button"
+              onClick={() => setGiftOptionsOpen((prev) => !prev)}
+              data-testid="toggle-gift-options-btn"
+              className="w-full px-5 sm:px-6 py-4 flex items-center justify-between text-left min-h-[48px] hover:bg-stone-50 transition-colors"
+            >
+              <div>
+                <span className="font-serif text-base font-medium text-stone-900 block">
+                  Gifting &amp; Company Details (Optional)
+                </span>
+                <span className="text-xs text-stone-600">
+                  Add gift wrap, message note, hide price on packing slip, or company GSTIN
+                </span>
+              </div>
+              <span className="text-xs font-semibold text-brand-maroon">
+                {giftOptionsOpen ? 'Hide' : 'Add'}
+              </span>
+            </button>
+            {giftOptionsOpen && (
+              <div className="px-5 sm:px-6 pb-5 pt-2 border-t border-stone-100 space-y-3 text-xs">
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <label className="inline-flex items-center gap-2 cursor-pointer min-h-[44px]">
+                    <input
+                      type="checkbox"
+                      data-testid="checkout-gift-wrap-checkbox"
+                      checked={formData.giftWrap}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, giftWrap: e.target.checked }))}
+                      className="rounded border-stone-300 text-brand-maroon h-4 w-4"
+                    />
+                    <span className="font-medium text-stone-800">Add cushioned gift wrap &amp; ribbon</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer min-h-[44px]">
+                    <input
+                      type="checkbox"
+                      data-testid="checkout-hide-price-checkbox"
+                      checked={formData.hidePriceOnPackingSlip}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, hidePriceOnPackingSlip: e.target.checked }))}
+                      className="rounded border-stone-300 text-brand-maroon h-4 w-4"
+                    />
+                    <span className="font-medium text-stone-800">Hide item prices on packing slip</span>
+                  </label>
+                </div>
+
+                <div>
+                  <label htmlFor="checkout-gift-message" className="block font-medium text-stone-700 mb-1">
+                    Gift Card Message (Max 250 characters)
+                  </label>
+                  <input
+                    id="checkout-gift-message"
+                    type="text"
+                    data-testid="checkout-gift-message-input"
+                    maxLength={250}
+                    value={formData.giftMessage}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, giftMessage: e.target.value }))}
+                    placeholder="Warm Diwali greetings from Indiranagar team"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-base sm:text-xs border border-stone-300 rounded-lg"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="checkout-company-name" className="block font-medium text-stone-700 mb-1">
+                      Company / Organization (Optional)
+                    </label>
+                    <input
+                      id="checkout-company-name"
+                      type="text"
+                      maxLength={120}
+                      value={formData.companyName}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, companyName: e.target.value }))}
+                      placeholder="Optional"
+                      className="w-full min-h-[44px] px-3.5 py-2 text-base sm:text-xs border border-stone-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="checkout-gstin" className="block font-medium text-stone-700 mb-1">
+                      Company GSTIN (Optional)
+                    </label>
+                    <input
+                      id="checkout-gstin"
+                      type="text"
+                      maxLength={15}
+                      data-testid="checkout-gstin-input"
+                      value={formData.gstin}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, gstin: e.target.value.toUpperCase() }))}
+                      placeholder="29ABCDE1234F1Z5"
+                      className="w-full min-h-[44px] px-3.5 py-2 font-mono text-base sm:text-xs border border-stone-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* 3. Payment Method (Only selected row expands) */}

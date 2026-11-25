@@ -93,6 +93,30 @@ export async function GET(request: NextRequest) {
         const whereClause = statusFilter ? { status: statusFilter as any } : {};
         const enquiries = await prisma.enquiry.findMany({
           where: whereClause,
+          include: {
+            sareeUploads: {
+              select: {
+                id: true,
+                mimeType: true,
+                sizeBytes: true,
+                width: true,
+                height: true,
+                createdAt: true,
+              },
+            },
+            quotes: {
+              orderBy: { createdAt: 'desc' },
+              take: 5,
+              select: {
+                id: true,
+                quoteNumber: true,
+                accessToken: true,
+                status: true,
+                totalPaise: true,
+                validUntil: true,
+              },
+            },
+          },
           orderBy: { createdAt: 'desc' },
         });
 

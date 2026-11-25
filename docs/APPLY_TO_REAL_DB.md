@@ -110,6 +110,7 @@ DIRECT_URL="$DIRECT_URL" node scripts/create-admin.js \
 Additional V3 migrations (all idempotent, applied via `npx prisma migrate deploy --schema=packages/db/prisma/schema.prisma` using `DIRECT_URL` / `nava_migrator`):
 - `2026112601_v3_product_genuine_mrp`: Adds `products.is_genuine_mrp BOOLEAN NOT NULL DEFAULT false` so MRP strike-through and discount sorting only show on verified genuine MRPs.
 - `2026112602_v3_store_settings_no_default_vpa`: Drops the demo default `nava.creations@bharatpe` from `store_configurations.upi_vpa` (`SET DEFAULT ''`). Before go-live, verify `store_settings` / `store_configurations` and `MERCHANT_UPI_VPA` carry your real merchant handle.
+- `2026112603_v3_b2b_corporate_gifting`: Adds `QUOTED`/`WON` to `EnquiryStatus`, extends `enquiries` and `orders` with B2B/gift fields (`enquiry_category`, `company_name`, `gstin`, `quantity_estimate`, `budget_range`, `city`, `saree_match_requested`, `gift_wrap`, `gift_message`, `hide_price_on_packing_slip`, `quote_id`), and creates `saree_uploads`, `quotes`, and `quote_items` with RLS (`nava_app_all`) and `anon`/`authenticated` access revoked.
 
 ---
 

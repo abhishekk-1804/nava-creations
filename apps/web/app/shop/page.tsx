@@ -250,6 +250,13 @@ export default async function ShopPage({ searchParams }: ShopPageProps) {
               <ArrowRightIcon className="w-3.5 h-3.5" />
             </Link>
             <Link
+              href="/corporate-gifting#quote"
+              data-testid="shop-empty-corporate-gifting"
+              className="w-full sm:w-auto min-h-[44px] px-5 py-3 bg-amber-100 hover:bg-amber-200 border border-amber-300 text-stone-900 text-xs font-semibold uppercase tracking-wider rounded-xl transition-colors flex items-center justify-center gap-2"
+            >
+              <span>Corporate &amp; Event Quotes</span>
+            </Link>
+            <Link
               href="/shop"
               className="w-full sm:w-auto min-h-[44px] px-5 py-3 bg-white hover:bg-brand-cream border border-brand-sand text-stone-800 text-xs font-medium uppercase tracking-wider rounded-xl transition-colors flex items-center justify-center"
             >
