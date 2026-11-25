@@ -1693,4 +1693,362 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     });
     expect(revRows.length).toBe(cashbackRows.length + 1); // cashback + milestone reversal (since order total >= 3499) -> 1 per credit row!
   });
+
+  test('24. Section 6: OTP 5-attempt lockout, 5m expiry, per-order/per-phone rate limits, timing parity, signed link binding, & scoped HttpOnly cookies', async ({
+    request,
+    page,
+    context,
+  }) => {
+    const suffix = Date.now().toString();
+    const orderRes = await request.post('/api/orders', {
+      data: makeOrderPayload(`${suffix}241`),
+    });
+    expect(orderRes.status()).toBe(201);
+    const created = await orderRes.json();
+    const orderNumber = created.order.orderNumber;
+
+    // 24a. Checkout cookies MUST be HttpOnly, SameSite=Lax, order-scoped Path, and Secure in production
+    const rawSetCookie = orderRes.headers()['set-cookie'] || '';
+    expect(rawSetCookie).toContain(`nava_order_${orderNumber}=`);
+    expect(rawSetCookie).toContain(`nava_order_view_${orderNumber}=`);
+    expect(rawSetCookie.toLowerCase()).toContain('httponly');
+    expect(rawSetCookie.toLowerCase()).toContain('samesite=lax');
+    expect(rawSetCookie).toContain(`Path=/orders/${orderNumber}`);
+    expect(rawSetCookie).toContain(`Path=/api/orders/${orderNumber}`);
+    expect(rawSetCookie.toLowerCase()).toContain('secure');
+
+    const dbOrder = await prisma.order.findUnique({ where: { orderNumber } });
+    const phone = dbOrder.shippingAddress.phone;
+    const email = dbOrder.shippingAddress.email;
+
+    // 24b. OTP issuance: 5-minute TTL, hashed storage (never raw OTP logged or returned)
+    const send1 = await request.post(`/api/orders/${orderNumber}/otp`, {
+      data: { action: 'send', contact: phone },
+    });
+    expect(send1.status()).toBe(200);
+    const send1Text = await send1.text();
+    expect(send1Text).not.toMatch(/\b\d{6}\b/);
+
+    const issuedOtp = await prisma.otpVerification.findFirst({
+      where: { orderId: dbOrder.id, purpose: 'ORDER_ACCESS', usedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(issuedOtp).toBeTruthy();
+    expect(issuedOtp.codeHash).toMatch(/^[a-f0-9]{64}$/);
+    const ttlMs = issuedOtp.expiresAt.getTime() - issuedOtp.createdAt.getTime();
+    expect(ttlMs).toBeGreaterThanOrEqual(4 * 60 * 1000);
+    expect(ttlMs).toBeLessThanOrEqual(5 * 60 * 1000 + 2000);
+
+    // 24c. 5-minute OTP expiry check: expired OTP must fail verification (401)
+    const expiredOtpCode = '318492';
+    const expiredHash = crypto
+      .createHmac('sha256', SIGNING_SECRET)
+      .update(`ORDER_ACCESS:${orderNumber.toLowerCase()}:${email.toLowerCase()}:${expiredOtpCode}`)
+      .digest('hex');
+    await prisma.otpVerification.create({
+      data: {
+        identifier: `${orderNumber.toLowerCase()}:${email.toLowerCase()}`,
+        orderId: dbOrder.id,
+        purpose: 'ORDER_ACCESS',
+        codeHash: expiredHash,
+        expiresAt: new Date(Date.now() - 1000),
+      },
+    });
+    const expiredVerifyRes = await request.post(`/api/orders/${orderNumber}/otp`, {
+      data: { action: 'verify', contact: email, otp: expiredOtpCode },
+    });
+    expect(expiredVerifyRes.status()).toBe(401);
+
+    // 24d. 5-attempt lockout: 5 wrong tries -> 401; 6th try (even with valid code) -> 429
+    const validLockCode = '649281';
+    const validLockHash = crypto
+      .createHmac('sha256', SIGNING_SECRET)
+      .update(`ORDER_ACCESS:${orderNumber.toLowerCase()}:${email.toLowerCase()}:${validLockCode}`)
+      .digest('hex');
+    await prisma.otpVerification.updateMany({
+      where: { identifier: `${orderNumber.toLowerCase()}:${email.toLowerCase()}`, purpose: 'ORDER_ACCESS', usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    await prisma.otpVerification.create({
+      data: {
+        identifier: `${orderNumber.toLowerCase()}:${email.toLowerCase()}`,
+        orderId: dbOrder.id,
+        purpose: 'ORDER_ACCESS',
+        codeHash: validLockHash,
+        attempts: 0,
+        maxAttempts: 5,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      },
+    });
+    for (let i = 0; i < 5; i++) {
+      const badTry = await request.post(`/api/orders/${orderNumber}/otp`, {
+        data: { action: 'verify', contact: email, otp: `99999${i}` },
+      });
+      expect(badTry.status()).toBe(401);
+    }
+    const lockedTry = await request.post(`/api/orders/${orderNumber}/otp`, {
+      data: { action: 'verify', contact: email, otp: validLockCode },
+    });
+    expect(lockedTry.status()).toBe(429);
+
+    // 24e. Known vs Unknown order: identical JSON response, comparable timing, & identical 429 threshold per order
+    const orderBRes = await request.post('/api/orders', {
+      data: makeOrderPayload(`${suffix}242`),
+    });
+    const orderBNum = (await orderBRes.json()).order.orderNumber;
+    const orderBDb = await prisma.order.findUnique({ where: { orderNumber: orderBNum } });
+    const unknownOrderNum = `NAV-2026-${suffix.slice(-6)}99`;
+
+    const knownTimings: number[] = [];
+    const unknownTimings: number[] = [];
+    const knownBodies: string[] = [];
+    const unknownBodies: string[] = [];
+
+    for (let i = 0; i < 5; i++) {
+      const t0 = Date.now();
+      const rk = await request.post(`/api/orders/${orderBNum}/otp`, {
+        data: { action: 'send', contact: i % 2 === 0 ? orderBDb.shippingAddress.email : `alt${i}_${suffix}@example.in` },
+      });
+      knownTimings.push(Date.now() - t0);
+      expect(rk.status()).toBe(200);
+      knownBodies.push(await rk.text());
+
+      const t1 = Date.now();
+      const ru = await request.post(`/api/orders/${unknownOrderNum}/otp`, {
+        data: { action: 'send', contact: `unknown_${i}_${suffix}@example.in` },
+      });
+      unknownTimings.push(Date.now() - t1);
+      expect(ru.status()).toBe(200);
+      unknownBodies.push(await ru.text());
+    }
+    expect(knownBodies[0]).toBe(unknownBodies[0]);
+    const avgKnown = knownTimings.reduce((a, b) => a + b, 0) / knownTimings.length;
+    const avgUnknown = unknownTimings.reduce((a, b) => a + b, 0) / unknownTimings.length;
+    expect(Math.abs(avgKnown - avgUnknown)).toBeLessThan(500);
+
+    // 6th send per order MUST return 429 identically for both known & unknown orders
+    const orderBLimit6 = await request.post(`/api/orders/${orderBNum}/otp`, {
+      data: { action: 'send', contact: `sixth_${suffix}@example.in` },
+    });
+    const unknownLimit6 = await request.post(`/api/orders/${unknownOrderNum}/otp`, {
+      data: { action: 'send', contact: `sixth_u_${suffix}@example.in` },
+    });
+    expect(orderBLimit6.status()).toBe(429);
+    expect(unknownLimit6.status()).toBe(429);
+
+    // 24f. Per-phone send rate limit across distinct order numbers (5 allowed -> 6th blocked 429)
+    const testPhone = `+9198451${suffix.slice(-5)}`;
+    for (let i = 0; i < 5; i++) {
+      const pr = await request.post(`/api/orders/NAV-2026-PH${i}${suffix.slice(-4)}/otp`, {
+        data: { action: 'send', contact: testPhone },
+      });
+      expect(pr.status()).toBe(200);
+    }
+    const phone6 = await request.post(`/api/orders/NAV-2026-PH6${suffix.slice(-4)}/otp`, {
+      data: { action: 'send', contact: `0${testPhone.replace('+91', '')}` },
+    });
+    expect(phone6.status()).toBe(429);
+
+    // 24g. Signed link bound to order, expiring, & tamper-fails
+    await context.clearCookies();
+    const expFuture = Math.floor(Date.now() / 1000) + 600;
+    const expPast = Math.floor(Date.now() / 1000) - 60;
+    const sigOrderA = crypto.createHmac('sha256', SIGNING_SECRET).update(`v2:${orderNumber}:${expFuture}`).digest('hex');
+    const sigExpiredA = crypto.createHmac('sha256', SIGNING_SECRET).update(`v2:${orderNumber}:${expPast}`).digest('hex');
+    const sigTamperedA = `${sigOrderA.slice(0, 60)}ffff`;
+
+    // Wrong order binding -> rejected
+    await page.goto(`/orders/${orderBNum}?token=v2.${expFuture}.${sigOrderA}`);
+    await expect(page.locator('[data-testid="order-access-gate"]')).toBeVisible();
+
+    // Expired token -> rejected
+    await page.goto(`/orders/${orderNumber}?token=v2.${expPast}.${sigExpiredA}`);
+    await expect(page.locator('[data-testid="order-access-gate"]')).toBeVisible();
+
+    // Tampered signature -> rejected
+    await page.goto(`/orders/${orderNumber}?token=v2.${expFuture}.${sigTamperedA}`);
+    await expect(page.locator('[data-testid="order-access-gate"]')).toBeVisible();
+
+    // Valid token for orderA -> unlocks
+    await page.goto(`/orders/${orderNumber}?token=v2.${expFuture}.${sigOrderA}`);
+    await expect(page.locator('[data-testid="order-access-gate"]')).toHaveCount(0);
+  });
+
+  test('25. Section 6: Non-localhost referral URL, email/phone self-referral block, post-delivery return-window cashback + return reversal, & QR expiry stock release vs under_review 24h pause', async ({
+    request,
+    page,
+    context,
+  }) => {
+    const suffix = Date.now().toString();
+
+    // 25a. Referral URL uses NEXT_PUBLIC_SITE_URL (never localhost)
+    const exp = Math.floor(Date.now() / 1000) + 600;
+    const refCustEmail = `ref_owner_${suffix}@example.in`;
+    const refCustPhone = `+9198452${suffix.slice(-5)}`;
+    const regOwner = await request.post('/api/auth/register', {
+      data: { name: 'Referrer Owner', email: refCustEmail, phone: refCustPhone, password: 'Password123!' },
+    });
+    expect([200, 201]).toContain(regOwner.status());
+    const ownerCookie = (regOwner.headers()['set-cookie'] || '').match(/nava_customer_session=([^;]+)/)?.[1] || '';
+
+    const ownerWalletRes = await request.get('/api/customer/wallet', {
+      headers: { Cookie: `nava_customer_session=${ownerCookie}` },
+    });
+    expect(ownerWalletRes.status()).toBe(200);
+    const ownerWallet = (await ownerWalletRes.json()).wallet;
+    expect(ownerWallet.referralUrl).toContain('https://navacreations.com');
+    expect(ownerWallet.referralUrl).not.toContain('localhost');
+    expect(ownerWallet.referralUrl).not.toContain('127.0.0.1');
+
+    // Also verify self-referral blocked across matching phone on another account
+    const regDupPhone = await request.post('/api/auth/register', {
+      data: {
+        name: 'Same Phone Alt',
+        email: `ref_alt_${suffix}@example.in`,
+        phone: `0${refCustPhone.replace('+91', '')}`,
+        password: 'Password123!',
+      },
+    });
+    expect([200, 201]).toContain(regDupPhone.status());
+    const dupPhoneCookie = (regDupPhone.headers()['set-cookie'] || '').match(/nava_customer_session=([^;]+)/)?.[1] || '';
+
+    const selfRefRes = await request.post('/api/customer/wallet/redeem-referral', {
+      headers: { Cookie: `nava_customer_session=${dupPhoneCookie}` },
+      data: { code: ownerWallet.referralCode },
+    });
+    expect(selfRefRes.status()).toBeGreaterThanOrEqual(400);
+    expect(selfRefRes.status()).toBeLessThan(500);
+
+    // 25b. Post-delivery + return window cashback timing & return reversal
+    const buyerEmail = `cashback_buyer_${suffix}@example.in`;
+    const buyerPhone = `+9198453${suffix.slice(-5)}`;
+    const regBuyer = await request.post('/api/auth/register', {
+      data: { name: 'Cashback Buyer', email: buyerEmail, phone: buyerPhone, password: 'Password123!' },
+    });
+    expect([200, 201]).toContain(regBuyer.status());
+    const buyerCookie = (regBuyer.headers()['set-cookie'] || '').match(/nava_customer_session=([^;]+)/)?.[1] || '';
+    const buyerSummary = await (
+      await request.get('/api/customer/wallet', { headers: { Cookie: `nava_customer_session=${buyerCookie}` } })
+    ).json();
+    const buyerId = buyerSummary.wallet.customerId;
+
+    const paidOrderRes = await request.post('/api/orders', {
+      headers: { Cookie: `nava_customer_session=${buyerCookie}` },
+      data: {
+        items: [{ variantId: 'var-1-24', quantity: 1 }],
+        customer: { name: 'Cashback Buyer', phone: buyerPhone, email: buyerEmail },
+        shippingAddress: {
+          name: 'Cashback Buyer',
+          phone: buyerPhone,
+          email: buyerEmail,
+          addressLine1: '21, Koramangala 4th Block',
+          city: 'Bengaluru',
+          stateCode: '29',
+          stateName: 'Karnataka',
+          postalCode: '560034',
+        },
+        paymentMethod: 'UPI_MERCHANT_QR',
+      },
+    });
+    expect(paidOrderRes.status()).toBe(201);
+    const paidOrd = (await paidOrderRes.json()).order;
+    const adminCookie = await getAdminCookie(request);
+
+    // Check /orders/[orderNumber] UI referral URL shows NEXT_PUBLIC_SITE_URL (no localhost)
+    const sigPaid = crypto.createHmac('sha256', SIGNING_SECRET).update(`v2:${paidOrd.orderNumber}:${exp}`).digest('hex');
+    await context.clearCookies();
+    await page.goto(`/orders/${paidOrd.orderNumber}?token=v2.${exp}.${sigPaid}`);
+    const orderDetailRefText = await page.locator('[data-testid="referral-share-card"]').textContent();
+    expect(orderDetailRefText).toContain('https://navacreations.com/shop?ref=');
+    expect(orderDetailRefText).not.toContain('localhost');
+
+    await request.post(`/api/admin/orders/${paidOrd.orderNumber}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { verifiedTransactionId: `4788${suffix.slice(-8)}` },
+    });
+
+    // Mark DELIVERED right now (within return window!) -> cron must NOT credit cashback yet
+    await prisma.order.update({
+      where: { orderNumber: paidOrd.orderNumber },
+      data: { status: 'DELIVERED', paymentState: 'delivered', updatedAt: new Date() },
+    });
+    await request.post('/api/cron/release-reservations', {
+      headers: { Authorization: `Bearer ${CRON_SECRET}` },
+    });
+    const earlyCb = await prisma.walletLedger.findFirst({
+      where: { customerId: buyerId, orderReference: paidOrd.orderNumber, direction: 'CREDIT', reason: 'ORDER_CASHBACK' },
+    });
+    expect(earlyCb).toBeNull();
+
+    // Advance past returnWindowDays -> cron credits cashback in wallet_ledger
+    await prisma.order.update({
+      where: { orderNumber: paidOrd.orderNumber },
+      data: { updatedAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) },
+    });
+    await prisma.auditLog.create({
+      data: {
+        entity: 'Order',
+        entityId: paidOrd.id,
+        action: 'ORDER_DELIVERED',
+        newValues: { deliveredAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString() },
+      },
+    });
+    await request.post('/api/cron/release-reservations', {
+      headers: { Authorization: `Bearer ${CRON_SECRET}` },
+    });
+    const matureCb = await prisma.walletLedger.findFirst({
+      where: { customerId: buyerId, orderReference: paidOrd.orderNumber, direction: 'CREDIT', reason: 'ORDER_CASHBACK' },
+    });
+    expect(matureCb).toBeTruthy();
+
+    // Customer requests return -> credited cashback is REVERSED in wallet_ledger
+    const retRes = await request.post(`/api/orders/${paidOrd.orderNumber}/return-request`, {
+      headers: { Cookie: `nava_customer_session=${buyerCookie}` },
+      data: { reason: 'Wrong size fit', notes: 'Need 2.6', requestedSize: '2.6' },
+    });
+    expect(retRes.status()).toBe(201);
+    const reversedRow = await prisma.walletLedger.findFirst({
+      where: { customerId: buyerId, orderReference: paidOrd.orderNumber, direction: 'DEBIT', reason: 'CASHBACK_REVERSAL' },
+    });
+    expect(reversedRow).toBeTruthy();
+
+    // 25c. QR expiry releases held InventoryItem stock vs under_review pauses expiry up to 24h cap
+    const stockBefore = await prisma.inventoryItem.findUnique({ where: { variantId: 'var-1-24' } });
+    const expOrdRes = await request.post('/api/orders', { data: makeOrderPayload(`${suffix}253`) });
+    const expOrdNum = (await expOrdRes.json()).order.orderNumber;
+    const expDb = await prisma.order.findUnique({ where: { orderNumber: expOrdNum } });
+    const stockHeld = await prisma.inventoryItem.findUnique({ where: { variantId: 'var-1-24' } });
+    expect(stockHeld.availableQty).toBe(stockBefore.availableQty - 1);
+    expect(stockHeld.reservedQty).toBe(stockBefore.reservedQty + 1);
+
+    await prisma.inventoryReservation.updateMany({
+      where: { orderId: expDb.id },
+      data: { expiresAt: new Date(Date.now() - 20 * 60 * 1000) },
+    });
+    await request.post('/api/cron/release-reservations', {
+      headers: { Authorization: `Bearer ${CRON_SECRET}` },
+    });
+    const stockAfterRelease = await prisma.inventoryItem.findUnique({ where: { variantId: 'var-1-24' } });
+    const expDbAfter = await prisma.order.findUnique({ where: { id: expDb.id } });
+    expect(expDbAfter.paymentState).toBe('expired');
+    expect(stockAfterRelease.availableQty).toBe(stockBefore.availableQty);
+    expect(stockAfterRelease.reservedQty).toBe(stockBefore.reservedQty);
+
+    // under_review order pauses 15m expiry while within 24h cap
+    const pauseOrdRes = await request.post('/api/orders', { data: makeOrderPayload(`${suffix}254`) });
+    const pauseOrdNum = (await pauseOrdRes.json()).order.orderNumber;
+    await request.post(`/api/orders/${pauseOrdNum}/submit-utr`, {
+      data: { claimedUtr: `4899${suffix.slice(-8)}` },
+    });
+    const pauseDb = await prisma.order.findUnique({ where: { orderNumber: pauseOrdNum } });
+    await prisma.inventoryReservation.updateMany({
+      where: { orderId: pauseDb.id },
+      data: { expiresAt: new Date(Date.now() - 30 * 60 * 1000) },
+    });
+    await request.post('/api/cron/release-reservations', {
+      headers: { Authorization: `Bearer ${CRON_SECRET}` },
+    });
+    const pauseDbAfter = await prisma.order.findUnique({ where: { id: pauseDb.id } });
+    expect(pauseDbAfter.paymentState).toBe('under_review');
+  });
 });

@@ -34,6 +34,7 @@ export interface WalletSummaryDto {
   totalSpentPaise: number;
   totalSpentFormatted: string;
   referralCode: string;
+  referralUrl: string;
   transactions: WalletTransactionDto[];
 }
 
@@ -276,6 +277,7 @@ export class WalletService {
       totalSpentPaise: totalDebits,
       totalSpentFormatted: formatPaiseToRupees(totalDebits),
       referralCode: resolvedReferralCode,
+      referralUrl: `${this.getPublicReferralBaseUrl()}/shop?ref=${resolvedReferralCode}`,
       transactions,
     };
   }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ConflictError, DomainError, ValidationError } from '@nava/shared';
 import { verifyCustomerSession } from '@/lib/customer-auth';
 import { WalletService } from '@/lib/wallet-service';
 
@@ -31,7 +32,15 @@ export async function POST(request: NextRequest) {
     });
   } catch (error: any) {
     console.error('[API /api/customer/wallet/redeem-referral] Error:', error);
-    const status = error?.statusCode || (error?.name === 'ConflictError' ? 409 : error?.name === 'ValidationError' ? 400 : 500);
+    const status =
+      error?.statusCode ||
+      (error instanceof ConflictError || error?.code === 'CONFLICT' || error?.code === 'CONFLICT_ERROR' || error?.name === 'ConflictError'
+        ? 409
+        : error instanceof ValidationError || error?.code === 'VALIDATION_ERROR' || error?.name === 'ValidationError'
+          ? 400
+          : error instanceof DomainError
+            ? 400
+            : 500);
     return NextResponse.json(
       { error: error?.message || 'Failed to redeem referral code' },
       { status }

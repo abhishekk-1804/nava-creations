@@ -53,7 +53,17 @@ export interface NotificationOrderPayload {
 
 export class NotificationService {
   private static getBaseUrl(): string {
-    return process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+    const raw = (
+      process.env.NEXT_PUBLIC_SITE_URL ||
+      process.env.NEXT_PUBLIC_APP_URL ||
+      'https://navacreations.com'
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    if (!raw || /localhost|127\.0\.0\.1/i.test(raw)) {
+      return 'https://navacreations.com';
+    }
+    return raw;
   }
 
   private static formatRupees(paise: number): string {

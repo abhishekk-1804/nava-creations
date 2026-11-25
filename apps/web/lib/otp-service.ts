@@ -4,7 +4,7 @@ import { getRuntimeSigningSecret } from './env-validator';
 
 export type OtpPurpose = 'CUSTOMER_LOGIN' | 'ORDER_ACCESS';
 
-const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const OTP_SEND_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_OTP_SENDS_PER_WINDOW = 5;
 const MAX_OTP_ATTEMPTS = 5;

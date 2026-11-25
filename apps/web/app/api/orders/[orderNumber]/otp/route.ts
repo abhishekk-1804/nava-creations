@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@nava/db';
 import { OrderService } from '@/lib/order-service';
-import { issueHashedOtp, verifyHashedOtp } from '@/lib/otp-service';
+import { hashOtpCode, issueHashedOtp, verifyHashedOtp } from '@/lib/otp-service';
 import { attachScopedOrderViewCookies } from '@/lib/order-access';
 import { authRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
-import { compareIndianPhones } from '@/lib/format-utils';
+import { compareIndianPhones, normalizeIndianPhone } from '@/lib/format-utils';
 
 function getOrderContactTargets(order: {
   shippingAddress: { phone?: string; email?: string | null };
@@ -62,9 +63,36 @@ export async function POST(
 
     const order = await OrderService.getOrder(cleanOrderNumber);
     const identifierKey = `${cleanOrderNumber}:${contact.toLowerCase()}`;
+    const normalizedContact = contact.includes('@')
+      ? contact.toLowerCase()
+      : normalizeIndianPhone(contact) || contact.toLowerCase();
 
     if (action === 'send') {
-      // Uniform anti-enumeration response even if order does not exist or contact mismatches
+      // Per-order, per-contact, and broad IP send rate limits applied BEFORE branching on order existence
+      // so rate-limit thresholds cannot enumerate known vs unknown orders.
+      const orderSendKey = `order-otp-send:order:${cleanOrderNumber.toLowerCase()}`;
+      const contactSendKey = `order-otp-send:contact:${normalizedContact}`;
+      const ipSendKey = `order-otp-send:ip:${clientIp}`;
+      const [orderSendLimit, contactSendLimit, ipSendLimit] = await Promise.all([
+        authRateLimiter.checkDistributed(orderSendKey, 5, 900),
+        authRateLimiter.checkDistributed(contactSendKey, 5, 900),
+        authRateLimiter.checkDistributed(ipSendKey, 40, 900),
+      ]);
+
+      if (!orderSendLimit.allowed || !contactSendLimit.allowed || !ipSendLimit.allowed) {
+        return NextResponse.json(
+          { error: 'Too many code requests. Please wait a few minutes.' },
+          { status: 429 }
+        );
+      }
+
+      await Promise.all([
+        authRateLimiter.recordFailure(orderSendKey, 900),
+        authRateLimiter.recordFailure(contactSendKey, 900),
+        authRateLimiter.recordFailure(ipSendKey, 900),
+      ]);
+
+      // Uniform anti-enumeration response & work parity even if order does not exist or contact mismatches
       if (order && contactMatchesOrder(contact, order)) {
         const issued = await issueHashedOtp({
           identifier: identifierKey,
@@ -78,6 +106,12 @@ export async function POST(
             { status: 429 }
           );
         }
+      } else {
+        // Perform matching HMAC + DB lookup work so timing closely mirrors valid orders
+        hashOtpCode(identifierKey, 'ORDER_ACCESS', '000000');
+        await prisma.otpVerification
+          .count({ where: { identifier: identifierKey.toLowerCase(), purpose: 'ORDER_ACCESS' } })
+          .catch(() => 0);
       }
 
       return NextResponse.json({
