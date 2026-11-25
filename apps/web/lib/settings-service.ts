@@ -49,9 +49,9 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   whatsappNumber: CONFIG.whatsapp.number,
   whatsappDisplay: CONFIG.whatsapp.displayNumber,
   instagramHandle: CONFIG.social.instagramHandle,
-  upiVpa: CONFIG.payment.upiVpa || 'nava.creations@bharatpe',
+  upiVpa: CONFIG.payment.upiVpa || '',
   merchantName: CONFIG.payment.merchantName,
-  merchantQrUrl: CONFIG.payment.merchantQrUrl,
+  merchantQrUrl: CONFIG.payment.merchantQrUrl || '',
   isMerchantConfirmed: CONFIG.payment.isMerchantConfirmed,
   codEnabled: CONFIG.payment.codEnabled,
   codMaxPaise: CONFIG.payment.codMaxPaise,
@@ -118,7 +118,12 @@ export class SettingsService {
         const envUpiApproved = process.env.MERCHANT_ONBOARDING_APPROVED === 'true';
         const envCodDisabled = process.env.COD_ENABLED === 'false';
 
-        const upiVpa = dynamicConfig?.upiVpa || parsed.upiVpa || CONFIG.payment.upiVpa || 'nava.creations@bharatpe';
+        const upiVpa = (
+          dynamicConfig?.upiVpa ||
+          parsed.upiVpa ||
+          CONFIG.payment.upiVpa ||
+          ''
+        ).trim();
         const merchantName = dynamicConfig?.merchantName || parsed.merchantName || CONFIG.payment.merchantName;
         const supportPhone = dynamicConfig?.supportPhone || parsed.whatsappDisplay || CONFIG.whatsapp.displayNumber;
         const codEnabled = dynamicConfig !== null && dynamicConfig !== undefined

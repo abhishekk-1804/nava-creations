@@ -22,9 +22,10 @@ Use this checklist before promoting branch `feat/nava-v2` to production.
 - [ ] Set `NODE_ENV=production` and confirm `APP_ENV` is NOT `'test'` in production.
 - [ ] Set `NEXT_PUBLIC_SITE_URL` and `NEXT_PUBLIC_APP_URL` to your canonical `https://...` production domain (never `localhost` or `127.0.0.1`).
 - [ ] Set `TRUST_PROXY="true"` only if running behind a sanitized reverse proxy (Vercel/Cloudflare/Nginx/ALB).
-- [ ] Configure payment & storefront toggles accurately:
-  - `MERCHANT_UPI_VPA`
-  - `MERCHANT_ONBOARDING_APPROVED` (`"true"` only when verified merchant UPI onboarding is active; otherwise static QR / manual verification applies)
+- [ ] Configure payment & storefront toggles accurately (zero hardcoded demo VPA fallback in production):
+  - `MERCHANT_UPI_VPA` (required verified merchant handle before enabling live UPI)
+  - `MERCHANT_DISPLAY_NAME` (exact legal payee name printed on dynamic QR & UPI apps)
+  - `MERCHANT_ONBOARDING_APPROVED` (`"true"` only when verified merchant UPI VPA above is configured; fails closed at boot otherwise)
   - `COD_ENABLED` (`"true"` / `"false"`)
 - [ ] Configure optional messaging & analytics keys (leave blank if intentionally disabled; WhatsApp/email will stay safely in `QUEUED` state):
   - `WHATSAPP_CLOUD_TOKEN` & `WHATSAPP_PHONE_NUMBER_ID` (and/or `FAST2SMS_API_KEY`)

@@ -55,7 +55,7 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
     await expect(page.locator('h1').first()).toContainText('Studio Settings & Policies');
 
     // 3. Verify Core Dynamic Fields
-    const upiInput = page.locator('input[placeholder="nava.creations@bharatpe"]');
+    const upiInput = page.locator('[data-testid="admin-upi-vpa-input"]');
     await expect(upiInput).toBeVisible();
 
     // Check COD option

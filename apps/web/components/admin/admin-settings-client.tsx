@@ -253,11 +253,12 @@ export default function AdminSettingsPage() {
                   required
                   value={upiVpa}
                   onChange={(e) => setUpiVpa(e.target.value)}
-                  placeholder="nava.creations@bharatpe"
+                  placeholder="studio@bankupi"
+                  data-testid="admin-upi-vpa-input"
                   className="w-full text-xs font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
                 />
-                <span className="text-[10px] text-stone-400 mt-1 block">
-                  Must match the verified UPI ID on your BharatPe QR sticker.
+                <span className="text-xs text-stone-600 mt-1 block">
+                  Must match your verified merchant UPI ID. Dynamic order-locked QR codes are generated automatically per order.
                 </span>
               </div>
 
@@ -281,17 +282,17 @@ export default function AdminSettingsPage() {
 
             <div>
               <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Static QR Image Asset URL
+                Optional Fallback QR Reference URL (Dynamic QR Always Primary)
               </label>
               <input
                 type="text"
                 value={merchantQrUrl}
                 onChange={(e) => setMerchantQrUrl(e.target.value)}
-                placeholder="/qr/bharatpe-qr.png"
+                placeholder="Auto-generated dynamic QR per order"
                 className="w-full text-xs font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
               />
-              <span className="text-[10px] text-stone-400 mt-1 block">
-                Relative path in public directory or hosted CDN image for the customer payment modal.
+              <span className="text-xs text-stone-600 mt-1 block">
+                Storefront payment pages generate dynamic amount- and order-locked QR codes directly from your Merchant UPI VPA.
               </span>
             </div>
 

@@ -52,6 +52,8 @@ export default async function OrderTrackingPage({ params, searchParams }: OrderP
         alreadyPaidDelaySeconds: settings.alreadyPaidDelaySeconds,
         referralFriendRewardPaise: settings.referralFriendRewardPaise,
         referralAdvocateRewardPaise: settings.referralAdvocateRewardPaise,
+        upiVpa: settings.upiVpa,
+        merchantName: settings.merchantName,
       }}
     />
   );

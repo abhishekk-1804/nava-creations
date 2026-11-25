@@ -648,7 +648,7 @@ model StoreSetting {
 model StoreSettings {
   id           String   @id @default(uuid())
   supportPhone String   @default("+91 72046 28513") @map("support_phone")
-  upiVpa       String   @default("nava.creations@bharatpe") @map("upi_vpa")
+  upiVpa       String   @default("") @map("upi_vpa")
   merchantName String   @default("NAVA Creations") @map("merchant_name")
   codEnabled   Boolean  @default(true) @map("cod_enabled")
   updatedAt    DateTime @updatedAt @map("updated_at")

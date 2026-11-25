@@ -164,7 +164,10 @@ export class PaymentService {
       throw new Error('Order number is required for reconciliation receipt');
     }
 
-    const vpa = this.testMerchantConfig?.upiVpa || CONFIG.payment.upiVpa || (process.env.NODE_ENV !== 'production' ? 'nava.creations@bharatpe' : '');
+    const vpa = (this.testMerchantConfig?.upiVpa || CONFIG.payment.upiVpa || '').trim();
+    if (!vpa || !vpa.includes('@')) {
+      throw new Error('Merchant UPI VPA is not configured.');
+    }
     const merchantName = this.testMerchantConfig?.merchantName || CONFIG.payment.merchantName || 'NAVA CREATIONS';
     const rupees = (input.amountPaise / 100).toFixed(2);
     const orderReferenceTag = `NAVA-${input.orderNumber.replace(/[^A-Za-z0-9]/g, '')}`;
@@ -190,7 +193,7 @@ export class PaymentService {
       vpa,
       merchantName,
       upiIntentUrl,
-      qrImageUrl: CONFIG.payment.merchantQrUrl,
+      qrImageUrl: '',
       orderReferenceTag,
       status: 'AWAITING_PAYMENT_VERIFICATION',
       customerState: 'AWAITING_PAYMENT',

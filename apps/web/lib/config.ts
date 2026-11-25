@@ -53,7 +53,7 @@ export const CONFIG = {
       return process.env.MERCHANT_DISPLAY_NAME || 'NAVA CREATIONS';
     },
     get merchantQrUrl(): string {
-      return process.env.MERCHANT_QR_IMAGE_URL || '/branding/merchant-upi-qr.png';
+      return process.env.MERCHANT_QR_IMAGE_URL || '';
     },
     get isMerchantConfirmed(): boolean {
       return Boolean(

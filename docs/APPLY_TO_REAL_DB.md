@@ -105,6 +105,14 @@ DIRECT_URL="$DIRECT_URL" node scripts/create-admin.js \
 
 ---
 
+## Step 7: V3 Real UPI Default & B2B / Analytics Migrations
+
+Additional V3 migrations (all idempotent, applied via `npx prisma migrate deploy --schema=packages/db/prisma/schema.prisma` using `DIRECT_URL` / `nava_migrator`):
+- `2026112601_v3_product_genuine_mrp`: Adds `products.is_genuine_mrp BOOLEAN NOT NULL DEFAULT false` so MRP strike-through and discount sorting only show on verified genuine MRPs.
+- `2026112602_v3_store_settings_no_default_vpa`: Drops the demo default `nava.creations@bharatpe` from `store_configurations.upi_vpa` (`SET DEFAULT ''`). Before go-live, verify `store_settings` / `store_configurations` and `MERCHANT_UPI_VPA` carry your real merchant handle.
+
+---
+
 ## Reversible Rollback Procedure
 
 ```bash

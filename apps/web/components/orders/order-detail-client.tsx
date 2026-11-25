@@ -29,6 +29,8 @@ interface StudioSettingsSummary {
   alreadyPaidDelaySeconds?: number;
   referralFriendRewardPaise?: number;
   referralAdvocateRewardPaise?: number;
+  upiVpa?: string;
+  merchantName?: string;
 }
 
 interface OrderDetailClientProps {
@@ -284,11 +286,12 @@ export function OrderDetailClient({
       order.status === 'DELIVERED';
     if (isPaymentConfirmed) return;
 
-    const vpa = upiIntent?.upiVpa || 'nava.creations@bharatpe';
+    const vpa = (upiIntent?.upiVpa || studioSettings?.upiVpa || '').trim();
+    if (!vpa) return;
     const amountRupeesVal = (order.totalPaise / 100).toFixed(2);
     const tr = encodeURIComponent(order.orderNumber);
-    const tn = encodeURIComponent(`Order ${order.orderNumber}`);
-    const pn = encodeURIComponent(upiIntent?.merchantName || 'NAVA CREATIONS');
+    const tn = encodeURIComponent(`NAVA-${order.orderNumber}`);
+    const pn = encodeURIComponent((upiIntent?.merchantName || studioSettings?.merchantName || 'NAVA CREATIONS').trim());
     const uri = `upi://pay?pa=${vpa}&pn=${pn}&mc=5944&mode=02&am=${amountRupeesVal}&cu=INR&tr=${tr}&tn=${tn}`;
 
     QRCode.toDataURL(uri, {
@@ -302,7 +305,7 @@ export function OrderDetailClient({
     })
       .then((url) => setClientQrDataUrl(url))
       .catch(() => {});
-  }, [order, upiIntent]);
+  }, [order, upiIntent, studioSettings?.upiVpa, studioSettings?.merchantName]);
 
   const paymentWindowMinutes = studioSettings.paymentWindowMinutes ?? 10;
   const alreadyPaidDelaySeconds = studioSettings.alreadyPaidDelaySeconds ?? 120;
@@ -349,8 +352,13 @@ export function OrderDetailClient({
     setTimeout(() => setCopiedOrder(false), 2000);
   };
 
-  const activeUpiVpa = upiIntent?.upiVpa || CONFIG.payment.upiVpa || 'nava.creations@bharatpe';
+  const activeUpiVpa = (upiIntent?.upiVpa || studioSettings?.upiVpa || '').trim();
+  const activeMerchantName = (upiIntent?.merchantName || studioSettings?.merchantName || 'NAVA CREATIONS').trim();
+  const npciQueryString = activeUpiVpa
+    ? `pa=${activeUpiVpa}&pn=${encodeURIComponent(activeMerchantName)}&mc=5944&mode=02&am=${((order?.totalPaise || 0) / 100).toFixed(2)}&cu=INR&tr=${encodeURIComponent(orderNumber)}&tn=${encodeURIComponent(`NAVA-${orderNumber}`)}`
+    : '';
   const handleCopyUpiId = () => {
+    if (!activeUpiVpa) return;
     navigator.clipboard.writeText(activeUpiVpa);
     setCopiedUpiId(true);
     setTimeout(() => setCopiedUpiId(false), 2000);
@@ -548,7 +556,6 @@ export function OrderDetailClient({
   const isCancellable = ['PENDING_PAYMENT', 'AWAITING_PAYMENT_VERIFICATION', 'PAYMENT_CONFIRMED', 'PROCESSING'].includes(order.status);
   const isReturnable = order.status === 'DELIVERED';
   const isDelivered = order.status === 'DELIVERED';
-  const amountRupees = (order.totalPaise / 100).toFixed(2);
   const supportPhone = CONFIG.whatsapp.number || '917204628513';
   const waHelpText = `Hi NAVA Creations, I need help with Order ${order.orderNumber} (${formatPrice(order.totalPaise)}).`;
   const waHelpUrl = buildWhatsAppLink(waHelpText, supportPhone);
@@ -1413,52 +1420,62 @@ export function OrderDetailClient({
                     </div>
 
                     {/* Mobile 1-Tap UPI App Launchers (only below 768px) */}
-                    <div className="md:hidden space-y-2.5" data-testid="mobile-open-upi-apps">
-                      <span className="text-xs font-semibold text-stone-900 block">
-                        Open UPI App to Pay {formatPrice(order.totalPaise)}
-                      </span>
-                      <div className="grid grid-cols-2 gap-2">
-                        <a
-                          href={upiIntent?.appDeepLinks?.gpay || `tez://upi/pay?pa=${upiIntent?.upiVpa || 'nava.creations@bharatpe'}&pn=NAVA%20CREATIONS&mc=5944&mode=02&am=${amountRupees}&cu=INR`}
-                          data-testid="gpay-deep-link"
-                          className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800"
-                        >
-                          Google Pay
-                        </a>
-                        <a
-                          href={upiIntent?.appDeepLinks?.phonepe || `phonepe://pay?pa=${upiIntent?.upiVpa || 'nava.creations@bharatpe'}&pn=NAVA%20CREATIONS&mc=5944&mode=02&am=${amountRupees}&cu=INR`}
-                          data-testid="phonepe-deep-link"
-                          className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-purple-700 text-white rounded-lg text-xs font-semibold hover:bg-purple-800"
-                        >
-                          PhonePe
-                        </a>
-                        <a
-                          href={upiIntent?.appDeepLinks?.paytm || `paytmmp://pay?pa=${upiIntent?.upiVpa || 'nava.creations@bharatpe'}&pn=NAVA%20CREATIONS&mc=5944&mode=02&am=${amountRupees}&cu=INR`}
-                          data-testid="paytm-deep-link"
-                          className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700"
-                        >
-                          Paytm
-                        </a>
-                        <a
-                          href={upiIntent?.appDeepLinks?.bhim || `upi://pay?pa=${upiIntent?.upiVpa || 'nava.creations@bharatpe'}&pn=NAVA%20CREATIONS&mc=5944&mode=02&am=${amountRupees}&cu=INR`}
-                          data-testid="bhim-deep-link"
-                          className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-emerald-700 text-white rounded-lg text-xs font-semibold hover:bg-emerald-800"
-                        >
-                          Other UPI App
-                        </a>
+                    {npciQueryString ? (
+                      <div className="md:hidden space-y-2.5" data-testid="mobile-open-upi-apps">
+                        <span className="text-xs font-semibold text-stone-900 block">
+                          Open UPI App to Pay {formatPrice(order.totalPaise)}
+                        </span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <a
+                            href={upiIntent?.appDeepLinks?.gpay || `tez://upi/pay?${npciQueryString}`}
+                            data-testid="gpay-deep-link"
+                            className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800"
+                          >
+                            Google Pay
+                          </a>
+                          <a
+                            href={upiIntent?.appDeepLinks?.phonepe || `phonepe://pay?${npciQueryString}`}
+                            data-testid="phonepe-deep-link"
+                            className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-purple-700 text-white rounded-lg text-xs font-semibold hover:bg-purple-800"
+                          >
+                            PhonePe
+                          </a>
+                          <a
+                            href={upiIntent?.appDeepLinks?.paytm || `paytmmp://pay?${npciQueryString}`}
+                            data-testid="paytm-deep-link"
+                            className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700"
+                          >
+                            Paytm
+                          </a>
+                          <a
+                            href={upiIntent?.appDeepLinks?.bhim || `upi://pay?${npciQueryString}`}
+                            data-testid="bhim-deep-link"
+                            className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-emerald-700 text-white rounded-lg text-xs font-semibold hover:bg-emerald-800"
+                          >
+                            Other UPI App
+                          </a>
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <div
+                        data-testid="upi-unconfigured-notice"
+                        className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900"
+                      >
+                        Direct UPI collection is awaiting studio VPA configuration. Please contact our atelier on WhatsApp or choose Cash on Delivery.
+                      </div>
+                    )}
 
                     {/* Quick Copy UPI ID Bar */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-brand-sand/70 text-xs">
                       <span className="text-stone-700">
-                        UPI ID: <span className="font-mono font-semibold text-stone-900 select-all">{activeUpiVpa}</span>
+                        UPI ID: <span className="font-mono font-semibold text-stone-900 select-all">{activeUpiVpa || 'Not configured'}</span>
                       </span>
                       <button
                         type="button"
                         data-testid="copy-upi-id-btn"
+                        disabled={!activeUpiVpa}
                         onClick={handleCopyUpiId}
-                        className="min-h-[40px] px-3.5 py-1.5 bg-white hover:bg-stone-50 border border-stone-300 rounded-lg text-xs font-semibold text-stone-800 transition-colors"
+                        className="min-h-[40px] px-3.5 py-1.5 bg-white hover:bg-stone-50 disabled:opacity-50 border border-stone-300 rounded-lg text-xs font-semibold text-stone-800 transition-colors"
                       >
                         {copiedUpiId ? 'UPI ID Copied!' : 'Copy UPI ID'}
                       </button>
@@ -1479,7 +1496,7 @@ export function OrderDetailClient({
                             Beneficiary UPI ID
                           </span>
                           <span className="font-mono font-bold text-stone-900 text-xs select-all">
-                            {upiIntent?.upiVpa || 'nava.creations@bharatpe'}
+                            {activeUpiVpa || 'Not configured'}
                           </span>
                         </div>
                         <div>
@@ -1487,7 +1504,7 @@ export function OrderDetailClient({
                             Merchant Name
                           </span>
                           <span className="font-medium text-stone-800">
-                            {upiIntent?.merchantName || 'NAVA CREATIONS'}
+                            {activeMerchantName}
                           </span>
                         </div>
                         <div>

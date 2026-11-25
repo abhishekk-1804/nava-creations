@@ -65,6 +65,7 @@ const CREDENTIAL_PATTERNS = [
   { label: 'Seeded test password Admin@Nava2026!', pattern: /Admin@Nava2026!/ },
   { label: 'Seeded customer password Password123!', pattern: /Password123!/ },
   { label: 'Internal test user domain @nava-creations.internal', pattern: /@nava-creations\.internal/ },
+  { label: 'Hardcoded demo VPA nava.creations@bharatpe', pattern: /nava\.creations@bharatpe/ },
 ];
 
 for (const jsFile of [

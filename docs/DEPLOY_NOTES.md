@@ -42,6 +42,12 @@ Execute `/api/cron/release-reservations` **every 1 to 5 minutes** using an exter
 - `NEXT_PUBLIC_APP_URL` (`https://<your-production-domain>`)
 - `TRUST_PROXY="true"` only behind a sanitized reverse proxy (Cloudflare/Vercel/ALB/Nginx)
 
+### Sovereign Merchant UPI Collection (Dynamic QR Only)
+- `MERCHANT_UPI_VPA`: Exact merchant UPI VPA verified with your acquiring bank/aggregator (e.g. `studio@icici`). Zero hardcoded fallback exists in `NODE_ENV=production`.
+- `MERCHANT_DISPLAY_NAME`: Exact legal recipient name displayed in GPay/PhonePe/Paytm (e.g. `NAVA CREATIONS`).
+- `MERCHANT_ONBOARDING_APPROVED`: Set `"true"` once merchant VPA & onboarding are live; `env-validator.ts` (`assertProductionSecrets`) fails closed at startup if `"true"` without a valid `@` VPA.
+- **Dynamic QR Only:** `/orders/[orderNumber]` and `/api/payments/create-intent` always encode order-locked `upi://pay?pa=<vpa>&pn=<name>&mc=5944&mode=02&am=<rupees>&cu=INR&tr=<orderNumber>&tn=NAVA-<orderNumber>` payloads dynamically — never static QR images.
+
 ### Optional Messaging & Analytics Integrations (Env-Gated)
 If unset, customer notifications stay safely recorded in `QUEUED` state (`whatsapp-templates.md`) and external analytics scripts are not injected:
 - WhatsApp / SMS: `WHATSAPP_CLOUD_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `FAST2SMS_API_KEY`, `FAST2SMS_ROUTE`

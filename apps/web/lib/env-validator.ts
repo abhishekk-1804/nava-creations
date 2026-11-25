@@ -105,6 +105,15 @@ export function validateEnvironment(env: Record<string, string | undefined> = pr
     warnings.push('APP_ENV=test detected while NODE_ENV=production. Production security guards remain strictly authoritative.');
   }
 
+  // 6. Merchant UPI VPA configuration validation in production
+  const merchantVpa = env.MERCHANT_UPI_VPA?.trim();
+  const upiApproved = env.MERCHANT_ONBOARDING_APPROVED === 'true';
+  if (isProduction && upiApproved && (!merchantVpa || !merchantVpa.includes('@'))) {
+    errors.push('MERCHANT_UPI_VPA must be a valid UPI handle (example@bank) when MERCHANT_ONBOARDING_APPROVED=true.');
+  } else if (isProduction && !merchantVpa) {
+    warnings.push('MERCHANT_UPI_VPA is unset; direct UPI checkout remains disabled until configured.');
+  }
+
   return {
     isValid: errors.length === 0,
     errors,
