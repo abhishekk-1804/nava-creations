@@ -149,25 +149,28 @@ export class SettingsService {
    * Persists changes to PostgreSQL store_settings table and local memory cache.
    */
   static async updateSettings(updates: Partial<StudioSettingsDto>): Promise<StudioSettingsDto> {
+    const base = await this.getSettings();
+    const draft: StudioSettingsDto = { ...base };
+
     if (updates.whatsappNumber !== undefined) {
       const cleanNum = updates.whatsappNumber.replace(/[^\d]/g, '');
       if (cleanNum.length < 10) {
         throw new ValidationError('WhatsApp phone number must be at least 10 digits.');
       }
-      currentSettings.whatsappNumber = cleanNum;
+      draft.whatsappNumber = cleanNum;
     }
 
     if (updates.whatsappDisplay !== undefined) {
-      currentSettings.whatsappDisplay = updates.whatsappDisplay.trim();
-      currentSettings.supportPhone = updates.whatsappDisplay.trim();
+      draft.whatsappDisplay = updates.whatsappDisplay.trim();
+      draft.supportPhone = updates.whatsappDisplay.trim();
     }
 
     if (updates.supportPhone !== undefined) {
-      currentSettings.whatsappDisplay = updates.supportPhone.trim();
-      currentSettings.supportPhone = updates.supportPhone.trim();
+      draft.whatsappDisplay = updates.supportPhone.trim();
+      draft.supportPhone = updates.supportPhone.trim();
       const cleanNum = updates.supportPhone.replace(/[^\d]/g, '');
       if (cleanNum.length >= 10) {
-        currentSettings.whatsappNumber = cleanNum;
+        draft.whatsappNumber = cleanNum;
       }
     }
 
@@ -176,78 +179,78 @@ export class SettingsService {
       if (cleanVpa && !/^[\w.\-]+@[\w.\-]+$/.test(cleanVpa)) {
         throw new ValidationError('Please enter a valid UPI VPA format (e.g. business@bank).');
       }
-      currentSettings.upiVpa = cleanVpa;
+      draft.upiVpa = cleanVpa;
     }
 
     if (updates.merchantName !== undefined) {
-      currentSettings.merchantName = updates.merchantName.trim() || 'NAVA CREATIONS';
+      draft.merchantName = updates.merchantName.trim() || 'NAVA CREATIONS';
     }
 
     if (updates.merchantQrUrl !== undefined) {
-      currentSettings.merchantQrUrl = updates.merchantQrUrl.trim();
+      draft.merchantQrUrl = updates.merchantQrUrl.trim();
     }
 
     if (updates.isMerchantConfirmed !== undefined) {
-      currentSettings.isMerchantConfirmed = Boolean(updates.isMerchantConfirmed);
+      draft.isMerchantConfirmed = Boolean(updates.isMerchantConfirmed);
     }
 
     if (updates.codEnabled !== undefined) {
-      currentSettings.codEnabled = Boolean(updates.codEnabled);
+      draft.codEnabled = Boolean(updates.codEnabled);
     }
 
     if (updates.codMaxPaise !== undefined) {
       if (updates.codMaxPaise < 0) {
         throw new ValidationError('COD maximum order value must be non-negative.');
       }
-      currentSettings.codMaxPaise = updates.codMaxPaise;
+      draft.codMaxPaise = updates.codMaxPaise;
     }
 
     if (updates.codCourierChargePaise !== undefined) {
       if (updates.codCourierChargePaise < 0) {
         throw new ValidationError('COD courier charge must be non-negative.');
       }
-      currentSettings.codCourierChargePaise = updates.codCourierChargePaise;
+      draft.codCourierChargePaise = updates.codCourierChargePaise;
     }
 
     if (updates.freeShippingThresholdPaise !== undefined) {
       if (updates.freeShippingThresholdPaise < 0) {
         throw new ValidationError('Free shipping threshold must be non-negative.');
       }
-      currentSettings.freeShippingThresholdPaise = updates.freeShippingThresholdPaise;
+      draft.freeShippingThresholdPaise = updates.freeShippingThresholdPaise;
     }
 
     if (updates.standardShippingFeePaise !== undefined) {
       if (updates.standardShippingFeePaise < 0) {
         throw new ValidationError('Standard shipping fee must be non-negative.');
       }
-      currentSettings.standardShippingFeePaise = updates.standardShippingFeePaise;
+      draft.standardShippingFeePaise = updates.standardShippingFeePaise;
     }
 
     if (updates.codOtpThresholdPaise !== undefined) {
       if (updates.codOtpThresholdPaise < 0) {
         throw new ValidationError('COD OTP threshold must be non-negative.');
       }
-      currentSettings.codOtpThresholdPaise = updates.codOtpThresholdPaise;
+      draft.codOtpThresholdPaise = updates.codOtpThresholdPaise;
     }
 
     if (updates.standardLeadTimeDays !== undefined) {
       if (updates.standardLeadTimeDays < 1 || updates.standardLeadTimeDays > 30) {
         throw new ValidationError('Standard lead time must be between 1 and 30 days.');
       }
-      currentSettings.standardLeadTimeDays = Math.round(updates.standardLeadTimeDays);
+      draft.standardLeadTimeDays = Math.round(updates.standardLeadTimeDays);
     }
 
     if (updates.returnWindowDays !== undefined) {
       if (updates.returnWindowDays < 0 || updates.returnWindowDays > 30) {
         throw new ValidationError('Return window days must be between 0 and 30.');
       }
-      currentSettings.returnWindowDays = Math.round(updates.returnWindowDays);
+      draft.returnWindowDays = Math.round(updates.returnWindowDays);
     }
 
     if (updates.underReviewEtaText !== undefined) {
       const cleanEta = String(updates.underReviewEtaText).trim();
       if (cleanEta) {
-        currentSettings.underReviewEtaText = cleanEta;
+        draft.underReviewEtaText = cleanEta;
       }
     }
 
@@ -259,21 +262,21 @@ export class SettingsService {
       if (cleaned.length === 0) {
         throw new ValidationError('At least one valid payment approver role is required.');
       }
-      currentSettings.paymentApproverRoles = Array.from(new Set(cleaned));
+      draft.paymentApproverRoles = Array.from(new Set(cleaned));
     }
 
     if (updates.gstStatus !== undefined) {
       if (!['none', 'composition', 'regular'].includes(updates.gstStatus)) {
         throw new ValidationError('Invalid gstStatus setting.');
       }
-      currentSettings.gstStatus = updates.gstStatus;
+      draft.gstStatus = updates.gstStatus;
     }
 
     if (updates.analyticsConsentRequired !== undefined) {
-      currentSettings.analyticsConsentRequired = Boolean(updates.analyticsConsentRequired);
+      draft.analyticsConsentRequired = Boolean(updates.analyticsConsentRequired);
     }
 
-    currentSettings.updatedAt = new Date().toISOString();
+    draft.updatedAt = new Date().toISOString();
 
     if (isDatabaseAvailable()) {
       try {
@@ -283,16 +286,16 @@ export class SettingsService {
             where: { id: 'default-store-settings' },
             create: {
               id: 'default-store-settings',
-              supportPhone: currentSettings.whatsappDisplay,
-              upiVpa: currentSettings.upiVpa,
-              merchantName: currentSettings.merchantName,
-              codEnabled: currentSettings.codEnabled,
+              supportPhone: draft.whatsappDisplay,
+              upiVpa: draft.upiVpa,
+              merchantName: draft.merchantName,
+              codEnabled: draft.codEnabled,
             },
             update: {
-              supportPhone: currentSettings.whatsappDisplay,
-              upiVpa: currentSettings.upiVpa,
-              merchantName: currentSettings.merchantName,
-              codEnabled: currentSettings.codEnabled,
+              supportPhone: draft.whatsappDisplay,
+              upiVpa: draft.upiVpa,
+              merchantName: draft.merchantName,
+              codEnabled: draft.codEnabled,
             },
           });
         } catch (_configErr) {
@@ -304,10 +307,10 @@ export class SettingsService {
           where: { key: 'studio_settings' },
           create: {
             key: 'studio_settings',
-            value: JSON.stringify(currentSettings),
+            value: JSON.stringify(draft),
           },
           update: {
-            value: JSON.stringify(currentSettings),
+            value: JSON.stringify(draft),
           },
         });
       } catch (dbErr) {
@@ -317,7 +320,8 @@ export class SettingsService {
       }
     }
 
-    return { ...currentSettings };
+    Object.assign(currentSettings, draft);
+    return { ...draft };
   }
 
   /**

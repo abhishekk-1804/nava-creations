@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { SearchIcon, CloseIcon } from './icons';
+import { trackFunnelEvent } from '@/lib/analytics';
 
 interface ShopFiltersClientProps {
   categories: Array<{ id: string; name: string; slug: string }>;
@@ -71,7 +72,14 @@ export function ShopFiltersClient({
 
   useEffect(() => {
     setHydrated(true);
-  }, []);
+    trackFunnelEvent('view_item_list', {
+      totalCount,
+      shownCount,
+      category: activeFilters.category || null,
+      size: activeFilters.size || null,
+      sort: activeFilters.sort || 'featured',
+    });
+  }, [totalCount, shownCount, activeFilters.category, activeFilters.size, activeFilters.sort]);
 
   const buildUrl = (updates: Record<string, string | undefined>) => {
     const currentParams = new URLSearchParams(

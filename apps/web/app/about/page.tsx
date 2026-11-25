@@ -6,6 +6,19 @@ import { ShieldCheckIcon, TruckIcon, RefreshCwIcon } from '@/components/icons';
 export const metadata: Metadata = {
   title: 'About the Workshop | NAVA CREATIONS Bengaluru',
   description: 'About NAVA CREATIONS — artisanal handmade bangles and bridal jewellery assembled in Bengaluru, Karnataka.',
+  alternates: {
+    canonical: '/about',
+  },
+  openGraph: {
+    title: 'About the Workshop | NAVA CREATIONS Bengaluru',
+    description: 'Inside NAVA CREATIONS Bengaluru jewellery atelier — hand-assembled bangles, standard wrist sizing, and protective keepsake boxes.',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'About the Workshop | NAVA CREATIONS Bengaluru',
+    description: 'Artisanal handmade bangles and bridal jewellery crafted in Bengaluru.',
+  },
 };
 
 export default function AboutPage() {

@@ -935,7 +935,7 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
       { name: 'nava_admin_session', value: adminCookie, domain: '127.0.0.1', path: '/' },
     ]);
     await page.goto('/admin/products');
-    await expect(page.locator('th:has-text("Photos")')).toBeVisible();
+    await expect(page.locator('th:has-text("Photos")').first()).toBeVisible();
   });
 
   test('15. Phase 6: Design tokens, WCAG body/hint typography, >= 44px mobile tap targets & zero customer jargon', async ({ page }) => {
@@ -971,6 +971,69 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
       expect(bodyText).not.toContain('Resend');
       expect(bodyText).not.toContain('BharatPe');
       expect(bodyText).not.toContain('NPCI');
+    }
+  });
+
+  test('16. Phase 7: SEO sitemap/robots, canonical links, BreadcrumbList JSON-LD & consent-gated analytics', async ({ page, request }) => {
+    const sitemapRes = await request.get('/sitemap.xml');
+    expect(sitemapRes.status()).toBe(200);
+    const sitemapXml = await sitemapRes.text();
+    expect(sitemapXml).toContain('/shop');
+    expect(sitemapXml).toContain('/lookbook/bridal-edit-2026');
+
+    const robotsRes = await request.get('/robots.txt');
+    expect(robotsRes.status()).toBe(200);
+    const robotsTxt = await robotsRes.text();
+    expect(robotsTxt).toContain('/admin/');
+    expect(robotsTxt).toContain('/orders/');
+
+    await page.goto('/categories/handmade-bangles');
+    const canonicalCat = await page.locator('link[rel="canonical"]').first().getAttribute('href');
+    expect(canonicalCat).toContain('/categories/handmade-bangles');
+    const catBreadcrumb = JSON.parse(await page.locator('script[data-testid="category-breadcrumb-jsonld"]').first().innerText());
+    expect(catBreadcrumb['@type']).toBe('BreadcrumbList');
+
+    await page.goto('/collections/bridal-edit-2026');
+    const canonicalCol = await page.locator('link[rel="canonical"]').first().getAttribute('href');
+    expect(canonicalCol).toContain('/collections/bridal-edit-2026');
+    const colBreadcrumb = JSON.parse(await page.locator('script[data-testid="collection-breadcrumb-jsonld"]').first().innerText());
+    expect(colBreadcrumb['@type']).toBe('BreadcrumbList');
+
+    // Consent gating test: toggle analyticsConsentRequired -> verify banner & zero pre-consent analytics
+    const adminCookie = await getAdminCookie(request);
+    const enableConsent = await request.patch('/api/admin/settings', {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: { analyticsConsentRequired: true },
+    });
+    expect(enableConsent.status()).toBe(200);
+    const enableBody = await enableConsent.json();
+    expect(enableBody).toMatchObject({ success: true, settings: { analyticsConsentRequired: true } });
+
+    const publicSettingsRes = await request.get('/api/settings');
+    expect(publicSettingsRes.status()).toBe(200);
+    const publicSettingsBody = await publicSettingsRes.json();
+    expect(publicSettingsBody.settings?.analyticsConsentRequired).toBe(true);
+
+    try {
+      const trackedEvents: string[] = [];
+      page.on('request', (req) => {
+        if (req.url().includes('/api/analytics/track')) {
+          trackedEvents.push(req.postData() || 'analytics');
+        }
+      });
+
+      await page.goto('/shop');
+      await expect(page.locator('[data-testid="analytics-consent-banner"]')).toBeVisible({ timeout: 10000 });
+      expect(trackedEvents.length).toBe(0);
+
+      await page.click('[data-testid="consent-accept-btn"]');
+      await expect(page.locator('[data-testid="analytics-consent-banner"]')).toBeHidden();
+      await expect.poll(() => trackedEvents.length, { timeout: 5000 }).toBeGreaterThanOrEqual(1);
+    } finally {
+      await request.patch('/api/admin/settings', {
+        headers: { Cookie: `nava_admin_session=${adminCookie}` },
+        data: { analyticsConsentRequired: false },
+      });
     }
   });
 });

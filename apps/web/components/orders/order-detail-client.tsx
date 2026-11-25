@@ -288,6 +288,27 @@ export function OrderDetailClient({
     return 0;
   }, [polledExpiryIso, order]);
 
+  useEffect(() => {
+    if (!order) return;
+    const isFailedState =
+      order.paymentState === 'failed' ||
+      order.paymentState === 'expired' ||
+      order.payment?.status === 'REJECTED' ||
+      order.payment?.status === 'FAILED';
+    if (!isFailedState) return;
+    try {
+      const guardKey = `nava_payment_failed_${order.orderNumber}`;
+      if (window.sessionStorage.getItem(guardKey)) return;
+      window.sessionStorage.setItem(guardKey, '1');
+      trackFunnelEvent('payment_failed', {
+        orderNumber: order.orderNumber,
+        paymentState: order.paymentState || order.payment?.status || 'failed',
+      });
+    } catch {
+      // Ignore storage errors
+    }
+  }, [order]);
+
   const handleCopyOrderId = () => {
     navigator.clipboard.writeText(orderNumber);
     setCopiedOrder(true);
@@ -987,6 +1008,7 @@ export function OrderDetailClient({
           target="_blank"
           rel="noopener noreferrer"
           data-testid="save-receipt-whatsapp-btn"
+          onClick={() => trackFunnelEvent('whatsapp_click', { source: 'order_detail', orderNumber: order.orderNumber })}
           className="inline-flex items-center justify-center gap-1.5 text-xs text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-2 rounded-lg font-semibold transition-colors min-h-[40px] flex-shrink-0"
         >
           <WhatsAppIcon className="w-3.5 h-3.5 text-emerald-700" />

@@ -28,12 +28,22 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
     description:
       product.description ||
       `Discover handcrafted ${product.name} with bespoke sizing and authentic artisan finishes from NAVA CREATIONS Bengaluru.`,
+    alternates: {
+      canonical: `/products/${slug}`,
+    },
     openGraph: {
       title: `${product.name} | NAVA CREATIONS`,
       description:
         product.description ||
         `Handcrafted ${product.name} from NAVA CREATIONS Bengaluru atelier.`,
       images: product.images?.[0]?.url ? [{ url: product.images[0].url }] : [],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: `${product.name} | NAVA CREATIONS`,
+      description:
+        product.description ||
+        `Handcrafted ${product.name} from NAVA CREATIONS Bengaluru atelier.`,
     },
   };
 }

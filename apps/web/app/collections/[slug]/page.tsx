@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CatalogService } from '@/lib/catalog-service';
 import { ProductCard } from '@/components/product-card';
@@ -13,6 +14,28 @@ interface CollectionPageProps {
   params: Promise<{ slug: string }>;
 }
 
+export async function generateMetadata({ params }: CollectionPageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const result = await CatalogService.getCollectionProducts(slug, { limit: 1 });
+  const title = result?.collection?.name || slug.replace(/-/g, ' ');
+  const description =
+    result?.collection?.description ||
+    `Explore the curated ${title} bangle and bridal chuda collection from NAVA CREATIONS Bengaluru.`;
+
+  return {
+    title: `${title} | NAVA CREATIONS Bengaluru`,
+    description,
+    alternates: { canonical: `/collections/${slug}` },
+    openGraph: {
+      title: `${title} | NAVA CREATIONS Bengaluru`,
+      description,
+      type: 'website',
+      images: result?.collection?.coverImageUrl ? [{ url: result.collection.coverImageUrl }] : [],
+    },
+    twitter: { card: 'summary_large_image', title: `${title} | NAVA CREATIONS`, description },
+  };
+}
+
 export default async function CollectionPage({ params }: CollectionPageProps) {
   const { slug } = await params;
   const result = await CatalogService.getCollectionProducts(slug, { limit: 24 });
@@ -22,9 +45,24 @@ export default async function CollectionPage({ params }: CollectionPageProps) {
   }
 
   const { collection, products } = result;
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://navacreations.com';
+  const breadcrumbJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Home', item: baseUrl },
+      { '@type': 'ListItem', position: 2, name: 'Shop', item: `${baseUrl}/shop` },
+      { '@type': 'ListItem', position: 3, name: collection.name, item: `${baseUrl}/collections/${collection.slug}` },
+    ],
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16 space-y-12">
+      <script
+        type="application/ld+json"
+        data-testid="collection-breadcrumb-jsonld"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center text-xs text-stone-500 gap-1.5">
         <Link href="/" prefetch={true} className="hover:text-brand-maroon">

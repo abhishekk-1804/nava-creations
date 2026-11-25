@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import { CatalogService } from '@/lib/catalog-service';
 import { ProductCard } from '@/components/product-card';
 import { HeroShowcase } from '@/components/hero-showcase';
@@ -15,6 +16,28 @@ import {
 import { CONFIG, buildWhatsAppLink } from '@/lib/config';
 
 export const revalidate = 3600;
+
+export const metadata: Metadata = {
+  title: 'NAVA CREATIONS Bengaluru | Bespoke Bridal Bangles & Kundan Jewellery',
+  description:
+    'Shop handcrafted bridal bangles, Jadau Kundan kadas, silk-thread bangles, and Bengaluru wedding return gifts in exact sizes 2.2 to 2.10.',
+  alternates: {
+    canonical: '/',
+  },
+  openGraph: {
+    title: 'NAVA CREATIONS Bengaluru | Bespoke Bridal Bangles & Kundan Jewellery',
+    description:
+      'Bespoke handcrafted bridal chudas, Kundan kadas, and wedding gift boxes from our Bengaluru atelier.',
+    type: 'website',
+    locale: 'en_IN',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'NAVA CREATIONS Bengaluru | Bespoke Bridal Bangles & Kundan Jewellery',
+    description:
+      'Bespoke handcrafted bridal chudas and Kundan kadas crafted in Bengaluru.',
+  },
+};
 
 const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
   bridal: '/branding/sample-chuda-1.jpg',

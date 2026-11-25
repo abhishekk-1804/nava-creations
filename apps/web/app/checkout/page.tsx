@@ -599,6 +599,12 @@ export default function CheckoutPage() {
     }
 
     setIsSubmitting(true);
+    trackFunnelEvent('add_payment_info', {
+      paymentMethod: isFullyPaidByWallet ? 'WALLET' : formData.paymentMethod,
+      selectedUpiApp: formData.paymentMethod === 'UPI_MERCHANT_QR' ? selectedUpiApp : null,
+      totalPayablePaise,
+      itemCount: items.length,
+    });
     const cleanPhone = formData.phone.replace(/[\s-]/g, '');
     const combinedAddressLine2 = [formData.addressLine2.trim(), formData.landmark.trim() ? `Landmark: ${formData.landmark.trim()}` : '']
       .filter(Boolean)

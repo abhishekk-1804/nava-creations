@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { CloseIcon, SparklesIcon, WhatsAppIcon, CheckIcon } from './icons';
 import { buildWhatsAppLink } from '@/lib/config';
+import { trackFunnelEvent } from '@/lib/analytics';
 
 export interface BangleSizeGuideModalProps {
   isOpen: boolean;
@@ -73,6 +74,7 @@ export function BangleSizeGuideModal({
   // Handle Escape key listener and body scroll lock
   useEffect(() => {
     if (!isOpen) return;
+    trackFunnelEvent('size_guide_open', { initialSize });
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -84,7 +86,7 @@ export function BangleSizeGuideModal({
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = originalOverflow;
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, initialSize, onClose]);
 
   if (!isOpen) return null;
 

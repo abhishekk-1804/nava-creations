@@ -1,11 +1,33 @@
 import React from 'react';
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import { CatalogService } from '@/lib/catalog-service';
 import { ProductCard } from '@/components/product-card';
 import { ShopFiltersClient } from '@/components/shop-filters-client';
 import { SearchIcon, ChevronRightIcon, ArrowRightIcon } from '@/components/icons';
 
 export const revalidate = 3600;
+
+export const metadata: Metadata = {
+  title: 'Shop Bridal Bangles, Kundan Kadas & Return Gifts | NAVA CREATIONS Bengaluru',
+  description:
+    'Browse handcrafted Bengaluru bridal chudas, silk-thread bangles, temple Kundan kadas, and wedding return gifts by bangle size (2.2–2.10), occasion, craft, and price.',
+  alternates: {
+    canonical: '/shop',
+  },
+  openGraph: {
+    title: 'Shop Bridal Bangles & Kundan Jewellery | NAVA CREATIONS Bengaluru',
+    description:
+      'Filter handmade bangles and bespoke bridal chudas by size, craft material, occasion, and colour.',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Shop Bridal Bangles & Kundan Jewellery | NAVA CREATIONS Bengaluru',
+    description:
+      'Browse Bengaluru-crafted bridal chudas, Kundan kadas, and handmade bangles.',
+  },
+};
 
 interface ShopPageProps {
   searchParams: Promise<{
