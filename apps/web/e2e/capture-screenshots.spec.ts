@@ -110,7 +110,7 @@ test.describe('NAVA Prototype — High-Resolution Screenshot Capture Suite', () 
 
     // 10. Admin Studio Dashboard
     console.log('Capturing 10_admin_overview.png...');
-    await adminPage.fill('input[type="password"]', 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90');
+    await adminPage.fill('input[type="password"]', process.env.ADMIN_AUTH_SECRET || '');
     await adminPage.click('button[type="submit"]');
     await adminPage.waitForURL('**/admin', { timeout: 15000 });
     await adminPage.waitForLoadState('networkidle');

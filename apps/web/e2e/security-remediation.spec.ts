@@ -381,17 +381,26 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     // 3b. Short CRON_SECRET (< 32 chars) fails in production
     const res3b = validateEnvironment({
       NODE_ENV: 'production',
-      ADMIN_AUTH_SECRET: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+      ADMIN_AUTH_SECRET: 'prod_sec16_random_key_9f8e7d6c5b4a32109f8e7d6c5b4a3210',
       CRON_SECRET: 'short_cron_secret_16_chars',
       DATABASE_URL: 'postgresql://nava_app:pass@127.0.0.1:5432/nava_test',
     });
     expect(res3b.isValid).toBe(false);
     expect(res3b.errors.some((e) => e.includes('CRON_SECRET must be at least 32 characters'))).toBe(true);
 
+    // 3c. Known hardcoded repo test secret fails in production
+    const res3c = validateEnvironment({
+      NODE_ENV: 'production',
+      ADMIN_AUTH_SECRET: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+      CRON_SECRET: 'c1d2e3f4a5b60718293a4b5c6d7e8f90c1d2e3f4a5b60718293a4b5c6d7e8f90',
+      DATABASE_URL: 'postgresql://nava_app:pass@127.0.0.1:5432/nava_test',
+    });
+    expect(res3c.isValid).toBe(false);
+
     // 4. Missing CRON_SECRET fails
     const res4 = validateEnvironment({
       NODE_ENV: 'production',
-      ADMIN_AUTH_SECRET: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+      ADMIN_AUTH_SECRET: 'prod_sec16_random_key_9f8e7d6c5b4a32109f8e7d6c5b4a3210',
       DATABASE_URL: 'postgresql://nava_app:pass@127.0.0.1:5432/nava_test',
     });
     expect(res4.isValid).toBe(false);
@@ -400,8 +409,8 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     // 5. Valid high-entropy production environment passes
     const res5 = validateEnvironment({
       NODE_ENV: 'production',
-      ADMIN_AUTH_SECRET: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
-      CRON_SECRET: 'c1d2e3f4a5b60718293a4b5c6d7e8f90c1d2e3f4a5b60718293a4b5c6d7e8f90',
+      ADMIN_AUTH_SECRET: 'prod_sec16_random_key_9f8e7d6c5b4a32109f8e7d6c5b4a3210',
+      CRON_SECRET: 'prod_sec16_cron_key_1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d',
       DATABASE_URL: 'postgresql://nava_app:pass@127.0.0.1:5432/nava_test',
     });
     expect(res5.isValid).toBe(true);

@@ -7,6 +7,10 @@ This guide walks through a complete end-to-end manual QA pass on a staging/local
 ## Pre-Requisites
 1. Start the application built for your staging/test environment (`NODE_ENV=production` or local server) and open DevTools (`Ctrl+Shift+I`) on Console + Network to verify zero uncaught JS errors or HTTP 500s.
 2. Have a mobile viewport (~`390x844`) and desktop viewport (`1440x900`) open in Chrome DevTools.
+3. For targeted automated Playwright test execution (single spec + line number, with isolated `.env.test` DB env loaded automatically):
+   ```powershell
+   node scripts/run-e2e-suite.js "e2e/v2-security-and-payment-state.spec.ts:415 --workers=1"
+   ```
 
 ---
 

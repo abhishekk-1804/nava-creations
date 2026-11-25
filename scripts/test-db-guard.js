@@ -7,6 +7,9 @@
 const fs = require('fs');
 const path = require('path');
 
+const FIXED_TEST_DB_NAME = 'nava_gateb_test';
+const ALLOWED_LOOPBACK_HOSTS = ['127.0.0.1', 'localhost'];
+
 function loadEnvTest() {
   const envTestPath = path.resolve(__dirname, '..', '.env.test');
   if (!fs.existsSync(envTestPath)) {
@@ -47,16 +50,13 @@ function parseDbUrl(urlStr, varName) {
   }
 }
 
-function verifyTestDatabaseSafeguards() {
-  const env = loadEnvTest();
+function verifyTestDatabaseSafeguards(envOverride) {
+  const env = envOverride || loadEnvTest();
 
   // 1. Confirm NAVA_GATE_B_TEST_DB=true
   if (env.NAVA_GATE_B_TEST_DB !== 'true') {
     throw new Error('SAFETY HALT: NAVA_GATE_B_TEST_DB is not set to "true" in .env.test.');
   }
-
-  const expectedHost = env.EXPECTED_TEST_DB_HOST || '127.0.0.1';
-  const expectedDb = env.EXPECTED_TEST_DB_NAME || 'nava_gateb_test';
 
   // 2. Parse DATABASE_URL & DIRECT_URL (ensuring credentials are never exposed)
   if (!env.DATABASE_URL) throw new Error('SAFETY HALT: DATABASE_URL is missing in .env.test.');
@@ -65,24 +65,23 @@ function verifyTestDatabaseSafeguards() {
   const dbUrl = parseDbUrl(env.DATABASE_URL, 'DATABASE_URL');
   const directUrl = parseDbUrl(env.DIRECT_URL, 'DIRECT_URL');
 
-  // 3. Verify connection hosts
-  const allowedHosts = [expectedHost, 'localhost', '127.0.0.1'];
-  if (!allowedHosts.includes(dbUrl.host)) {
-    throw new Error(`SAFETY HALT: DATABASE_URL host (${dbUrl.host}) does not match expected test host (${expectedHost}).`);
+  // 3. Enforce fixed local loopback hosts only (no EXPECTED_TEST_DB_HOST override)
+  if (!ALLOWED_LOOPBACK_HOSTS.includes(dbUrl.host)) {
+    throw new Error(`SAFETY HALT: DATABASE_URL host (${dbUrl.host}) must be 127.0.0.1 or localhost.`);
   }
-  if (!allowedHosts.includes(directUrl.host)) {
-    throw new Error(`SAFETY HALT: DIRECT_URL host (${directUrl.host}) does not match expected test host (${expectedHost}).`);
-  }
-
-  // 4. Verify target databases
-  if (dbUrl.database !== expectedDb) {
-    throw new Error(`SAFETY HALT: DATABASE_URL target database (${dbUrl.database}) is NOT ${expectedDb}.`);
-  }
-  if (directUrl.database !== expectedDb) {
-    throw new Error(`SAFETY HALT: DIRECT_URL target database (${directUrl.database}) is NOT ${expectedDb}.`);
+  if (!ALLOWED_LOOPBACK_HOSTS.includes(directUrl.host)) {
+    throw new Error(`SAFETY HALT: DIRECT_URL host (${directUrl.host}) must be 127.0.0.1 or localhost.`);
   }
 
-  // 5. Enforce Strict Role Separation (Mandate Points 1 & 2)
+  // 4. Enforce fixed target database name nava_gateb_test (no EXPECTED_TEST_DB_NAME override)
+  if (dbUrl.database !== FIXED_TEST_DB_NAME) {
+    throw new Error(`SAFETY HALT: DATABASE_URL target database (${dbUrl.database}) is NOT ${FIXED_TEST_DB_NAME}.`);
+  }
+  if (directUrl.database !== FIXED_TEST_DB_NAME) {
+    throw new Error(`SAFETY HALT: DIRECT_URL target database (${directUrl.database}) is NOT ${FIXED_TEST_DB_NAME}.`);
+  }
+
+  // 5. Enforce Strict Role Separation
   if (dbUrl.user === 'postgres' || directUrl.user === 'postgres') {
     throw new Error('SAFETY HALT: The postgres superuser must NEVER be used in DATABASE_URL or DIRECT_URL. Use nava_app and nava_migrator.');
   }
@@ -95,14 +94,16 @@ function verifyTestDatabaseSafeguards() {
 
   return {
     status: 'VALID',
-    database: expectedDb,
-    host: expectedHost,
+    database: FIXED_TEST_DB_NAME,
+    host: dbUrl.host,
     runtimeRole: dbUrl.user,
     migrationRole: directUrl.user,
   };
 }
 
 module.exports = {
+  FIXED_TEST_DB_NAME,
+  ALLOWED_LOOPBACK_HOSTS,
   loadEnvTest,
   parseDbUrl,
   verifyTestDatabaseSafeguards,

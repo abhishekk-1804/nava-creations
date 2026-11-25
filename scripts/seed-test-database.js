@@ -219,10 +219,17 @@ async function seedDatabase() {
   console.log('NAVA CREATIONS — SEEDING TEST DATABASE');
   console.log('=============================================================');
 
+  // Never allow ambient shell DATABASE_URL/DIRECT_URL to leak into seeding
+  delete process.env.DATABASE_URL;
+  delete process.env.DIRECT_URL;
+
   const guard = verifyTestDatabaseSafeguards();
   console.log(`[PASS] Guard verified: Target DB "${guard.database}" on "${guard.host}".`);
 
   const env = loadEnvTest();
+  if (!env.DATABASE_URL || !env.DATABASE_URL.includes('/nava_gateb_test')) {
+    throw new Error('SAFETY HALT: Guard-approved .env.test DATABASE_URL must point to nava_gateb_test.');
+  }
   const prisma = new PrismaClient({ datasources: { db: { url: env.DATABASE_URL } } });
 
   try {

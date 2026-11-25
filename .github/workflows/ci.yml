@@ -30,12 +30,18 @@ jobs:
       NODE_ENV: test
       DATABASE_URL: "postgresql://nava_app:ci_test_app_password@127.0.0.1:5432/nava_gateb_test?schema=public"
       DIRECT_URL: "postgresql://nava_migrator:ci_test_migrator_password@127.0.0.1:5432/nava_gateb_test?schema=public"
-      ADMIN_AUTH_SECRET: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
-      CRON_SECRET: "c1d2e3f4a5b60718293a4b5c6d7e8f90c1d2e3f4a5b60718293a4b5c6d7e8f90"
       PORT: "3000"
       NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000"
+      NEXT_PUBLIC_SITE_URL: "https://navacreations.com"
 
     steps:
+      - name: Generate Ephemeral CI Test Secrets
+        run: |
+          echo "ADMIN_AUTH_SECRET=${{ secrets.CI_ADMIN_AUTH_SECRET != '' && secrets.CI_ADMIN_AUTH_SECRET || format('ci-ephemeral-{0}', github.run_id) }}$(openssl rand -hex 24)" >> $GITHUB_ENV
+          echo "SESSION_SIGNING_SECRET=$(openssl rand -hex 32)" >> $GITHUB_ENV
+          echo "CRON_SECRET=$(openssl rand -hex 32)" >> $GITHUB_ENV
+          echo "UPI_WEBHOOK_SECRET=$(openssl rand -hex 32)" >> $GITHUB_ENV
+
       - name: Checkout Repository
         uses: actions/checkout@v4
 
