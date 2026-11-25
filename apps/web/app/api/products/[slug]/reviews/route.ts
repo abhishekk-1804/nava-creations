@@ -50,6 +50,7 @@ export async function POST(
       bangleSize: body.bangleSize,
       wristFit: body.wristFit,
       orderNumber: body.orderNumber,
+      photos: Array.isArray(body.photos) ? body.photos : undefined,
       userId: customer?.userId,
     });
 

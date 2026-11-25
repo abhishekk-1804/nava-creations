@@ -55,7 +55,7 @@ test.describe('NAVA Creations — Amazon-Style Ratings, Wrist-Fit Sentiment & Ve
 
     const linkText = await ratingSummaryLink.textContent();
     expect(linkText).toMatch(/\d\.\d\s*★/);
-    expect(linkText).toContain('reviews');
+    expect(linkText).toMatch(/reviews?/i);
     expect(linkText).toContain('True to Size');
 
     // Click link to smooth-scroll to #reviews

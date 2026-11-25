@@ -104,16 +104,26 @@ export default function CustomerAccountPage() {
   const [referralMessage, setReferralMessage] = useState<string | null>(null);
   const [referralError, setReferralError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [whatsappOptedOut, setWhatsappOptedOut] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [prefMessage, setPrefMessage] = useState<string | null>(null);
 
   const fetchWallet = async () => {
     setWalletLoading(true);
     try {
-      const res = await fetch('/api/customer/wallet');
+      const [res, prefRes] = await Promise.all([
+        fetch('/api/customer/wallet'),
+        fetch('/api/customer/preferences'),
+      ]);
       if (res.ok) {
         const data = await res.json();
         if (data.wallet) {
           setWallet(data.wallet);
         }
+      }
+      if (prefRes.ok) {
+        const pData = await prefRes.json();
+        setWhatsappOptedOut(Boolean(pData?.preferences?.whatsappOptedOut));
       }
     } catch (err) {
       console.error('Failed to load wallet', err);
@@ -1295,6 +1305,56 @@ export default function CustomerAccountPage() {
                       })
                     : 'Recently Joined'}
                 </span>
+              </div>
+
+              <div className="pt-4 border-t border-stone-200 space-y-2">
+                <span className="text-xs text-stone-600 uppercase tracking-wider block">
+                  Communication Preferences
+                </span>
+                <label className="flex items-start gap-3 cursor-pointer p-3 rounded-xl border border-stone-200 bg-brand-ivory">
+                  <input
+                    type="checkbox"
+                    data-testid="whatsapp-opt-out-toggle"
+                    disabled={savingPrefs}
+                    checked={!whatsappOptedOut}
+                    onChange={async (e) => {
+                      const nextOptOut = !e.target.checked;
+                      setSavingPrefs(true);
+                      setPrefMessage(null);
+                      try {
+                        const res = await fetch('/api/customer/preferences', {
+                          method: 'PATCH',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ whatsappOptedOut: nextOptOut }),
+                        });
+                        if (res.ok) {
+                          setWhatsappOptedOut(nextOptOut);
+                          setPrefMessage(
+                            nextOptOut
+                              ? 'WhatsApp automated updates paused. Essential tracking remains on your order page.'
+                              : 'WhatsApp order & dispatch updates enabled.'
+                          );
+                        }
+                      } finally {
+                        setSavingPrefs(false);
+                      }
+                    }}
+                    className="mt-0.5 rounded border-stone-300 text-brand-maroon focus:ring-brand-maroon"
+                  />
+                  <div className="text-xs space-y-0.5">
+                    <span className="font-semibold text-stone-900 block">
+                      Receive WhatsApp order &amp; delivery updates
+                    </span>
+                    <span className="text-stone-600 block">
+                      Uncheck to opt out of automated WhatsApp messages while keeping live web order tracking.
+                    </span>
+                  </div>
+                </label>
+                {prefMessage && (
+                  <p data-testid="whatsapp-pref-feedback" className="text-xs text-emerald-800 font-medium">
+                    {prefMessage}
+                  </p>
+                )}
               </div>
             </div>
           </div>

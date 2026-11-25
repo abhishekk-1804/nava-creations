@@ -3,7 +3,11 @@ import nodemailer from 'nodemailer';
 import { formatWhatsAppNumber, formatPaiseToRupees } from './format-utils';
 
 export type NotificationChannel = 'SMS' | 'WHATSAPP' | 'EMAIL';
-export type NotificationEventType = 'ORDER_CONFIRMED' | 'SHIPMENT_DISPATCHED' | 'ORDER_CANCELLED';
+export type NotificationEventType =
+  | 'ORDER_CONFIRMED'
+  | 'SHIPMENT_DISPATCHED'
+  | 'ORDER_CANCELLED'
+  | 'DELIVERY_CARE_REVIEW';
 export type NotificationStatus = 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED';
 
 export interface OrderNotificationRecord {
@@ -58,6 +62,54 @@ export class NotificationService {
 
   private static cleanPhone(phone?: string | null): string {
     return formatWhatsAppNumber(phone);
+  }
+
+  /**
+   * Returns a genuine customer email only when supplied. Never synthesizes placeholder emails.
+   */
+  private static resolveRealEmail(order: NotificationOrderPayload): string | null {
+    const raw = (order.customer?.email || order.shippingAddress?.email || '').trim();
+    if (!raw || !raw.includes('@')) return null;
+    const lower = raw.toLowerCase();
+    if (lower.endsWith('@customer.nava-creations.com') || lower === 'patron@nava-creations.com') {
+      return null;
+    }
+    return raw;
+  }
+
+  static async isWhatsAppOptedOut(phone: string): Promise<boolean> {
+    const clean = this.cleanPhone(phone);
+    if (!clean) return false;
+    try {
+      const pref = await prisma.auditLog.findFirst({
+        where: {
+          entity: 'NOTIFICATION_PREFERENCE',
+          entityId: clean,
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      const nv = (pref?.newValues as Record<string, unknown> | null) || null;
+      return Boolean(nv?.whatsappOptedOut);
+    } catch {
+      return false;
+    }
+  }
+
+  static async setWhatsAppOptOut(phone: string, optedOut: boolean): Promise<void> {
+    const clean = this.cleanPhone(phone);
+    if (!clean) return;
+    await prisma.auditLog.create({
+      data: {
+        action: optedOut ? 'WHATSAPP_OPT_OUT' : 'WHATSAPP_OPT_IN',
+        entity: 'NOTIFICATION_PREFERENCE',
+        entityId: clean,
+        newValues: {
+          phone: clean,
+          whatsappOptedOut: Boolean(optedOut),
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    });
   }
 
   /**
@@ -137,10 +189,8 @@ export class NotificationService {
     const origin = this.getBaseUrl();
     const recipientPhone = order.customer?.phone || order.shippingAddress?.phone || '';
     const cleanPhone = this.cleanPhone(recipientPhone);
-    const recipientEmail =
-      order.customer?.email ||
-      order.shippingAddress?.email ||
-      (cleanPhone ? `${cleanPhone.slice(-10)}@customer.nava-creations.com` : 'patron@nava-creations.com');
+    const recipientEmail = this.resolveRealEmail(order);
+    const optedOutWa = cleanPhone ? await this.isWhatsAppOptedOut(cleanPhone) : false;
     const customerName = order.customer?.name || order.shippingAddress?.name || 'Valued Patron';
     const amountStr = this.formatRupees(order.totalPaise);
     const amountRupees = (order.totalPaise / 100).toFixed(2);
@@ -189,8 +239,12 @@ export class NotificationService {
       const waText = `*NAVA CREATIONS — Order Confirmed* ✨\n\nDear ${customerName},\nThank you for choosing NAVA Creations. Your royal artisanal order *${order.orderNumber}* for *${amountStr}* has been successfully verified and confirmed!\n\n📦 *Live Tracking:* ${trackingUrl}\n\nOur Bengaluru master karigars are now preparing your handcrafted bangle ensemble.\n\n✨ *Atelier Bangle Care Tip:* Keep Kundan, Lac & Silk Thread bangles strictly away from direct perfumes, water, and heat. Store flat in your velvet keepsake box to preserve gemstone luster for generations.`;
       const waShareUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(waText)}`;
       let waStatus: NotificationStatus = 'QUEUED';
+      let waPreview = waText.slice(0, 140) + '...';
 
-      if (process.env.WHATSAPP_CLOUD_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
+      if (optedOutWa) {
+        waStatus = 'QUEUED';
+        waPreview = 'Skipped per customer WhatsApp opt-out preference';
+      } else if (process.env.WHATSAPP_CLOUD_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
         try {
           const res = await fetch(`https://graph.facebook.com/v21.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
             method: 'POST',
@@ -216,7 +270,7 @@ export class NotificationService {
         eventType: 'ORDER_CONFIRMED',
         recipient: recipientPhone,
         status: waStatus,
-        messagePreview: waText.slice(0, 140) + '...',
+        messagePreview: waPreview,
         whatsappShareUrl: waShareUrl,
         sentAt: new Date().toISOString(),
       });
@@ -256,7 +310,7 @@ export class NotificationService {
                     </tr>
                     <tr>
                       <td style="color: #78716C;">Payment Method:</td>
-                      <td style="text-align: right; color: #1C1917;">${order.paymentMethod === 'COD' ? 'Cash on Delivery (COD)' : 'BharatPe UPI QR (Zero-Fee)'}</td>
+                      <td style="text-align: right; color: #1C1917;">${order.paymentMethod === 'COD' ? 'Cash on Delivery (COD)' : 'Direct UPI Payment'}</td>
                     </tr>
                   </table>
                 </div>
@@ -271,8 +325,8 @@ export class NotificationService {
                     Track Order Live &rarr;
                   </a>
                 </div>
-                <p style="font-size: 11px; color: #A8A29E; text-align: center; margin-top: 24px; border-top: 1px solid #F5F5F4; padding-top: 16px;">
-                  NAVA Creations Atelier &bull; Commercial Street / Indiranagar, Bengaluru &bull; +91 72046 28513
+                <p style="font-size: 12px; color: #57534E; text-align: center; margin-top: 24px; border-top: 1px solid #F5F5F4; padding-top: 16px;">
+                  NAVA Creations Atelier &bull; Bengaluru, Karnataka &bull; +91 72046 28513
                 </p>
               </td>
             </tr>
@@ -349,10 +403,8 @@ export class NotificationService {
     const origin = this.getBaseUrl();
     const recipientPhone = order.customer?.phone || order.shippingAddress?.phone || '';
     const cleanPhone = this.cleanPhone(recipientPhone);
-    const recipientEmail =
-      order.customer?.email ||
-      order.shippingAddress?.email ||
-      (cleanPhone ? `${cleanPhone.slice(-10)}@customer.nava-creations.com` : 'patron@nava-creations.com');
+    const recipientEmail = this.resolveRealEmail(order);
+    const optedOutWa = cleanPhone ? await this.isWhatsAppOptedOut(cleanPhone) : false;
     const customerName = order.customer?.name || order.shippingAddress?.name || 'Valued Patron';
     const courierName = order.courierName || 'BlueDart Express';
     const awb = order.trackingNumber || 'AWB-PENDING';
@@ -376,13 +428,16 @@ export class NotificationService {
     if (recipientPhone && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'SHIPMENT_DISPATCHED', 'WHATSAPP'))) {
       const waText = `*NAVA CREATIONS — Order Dispatched* 🚚\n\nDear ${customerName},\nYour bespoke bangle order *${order.orderNumber}* has been dispatched via *${courierName}*!\n\n🏷️ *AWB Tracking:* ${awb}\n📦 *Track Live:* ${trackingUrl}\n\nYour luxury keepsake box is carefully packed and en route to your doorstep.`;
       const waShareUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(waText)}`;
+      const waPreview = optedOutWa
+        ? 'Skipped per customer WhatsApp opt-out preference'
+        : waText.slice(0, 140) + '...';
 
       const waLog = await this.logNotification(order, {
         channel: 'WHATSAPP',
         eventType: 'SHIPMENT_DISPATCHED',
         recipient: recipientPhone,
         status: 'QUEUED',
-        messagePreview: waText.slice(0, 140) + '...',
+        messagePreview: waPreview,
         whatsappShareUrl: waShareUrl,
         sentAt: new Date().toISOString(),
       });
@@ -416,10 +471,8 @@ export class NotificationService {
     const origin = this.getBaseUrl();
     const recipientPhone = order.customer?.phone || order.shippingAddress?.phone || '';
     const cleanPhone = this.cleanPhone(recipientPhone);
-    const recipientEmail =
-      order.customer?.email ||
-      order.shippingAddress?.email ||
-      (cleanPhone ? `${cleanPhone.slice(-10)}@customer.nava-creations.com` : 'patron@nava-creations.com');
+    const recipientEmail = this.resolveRealEmail(order);
+    const optedOutWa = cleanPhone ? await this.isWhatsAppOptedOut(cleanPhone) : false;
     const customerName = order.customer?.name || order.shippingAddress?.name || 'Valued Patron';
     const amountStr = this.formatRupees(order.totalPaise);
     const orderUrl = `${origin}/orders/${order.orderNumber}`;
@@ -442,13 +495,14 @@ export class NotificationService {
     if (cleanPhone && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'ORDER_CANCELLED', 'WHATSAPP'))) {
       const waText = `Hi ${customerName}, your NAVA Creations Order *${order.orderNumber}* (${amountStr}) has been successfully cancelled.${reason ? ` Reason: ${reason}.` : ''} Review details: ${orderUrl}`;
       const waShareUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(waText)}`;
+      const waPreview = optedOutWa ? 'Skipped per customer WhatsApp opt-out preference' : waText;
 
       const waLog = await this.logNotification(order, {
         channel: 'WHATSAPP',
         eventType: 'ORDER_CANCELLED',
         recipient: `+${cleanPhone}`,
         status: 'QUEUED',
-        messagePreview: waText,
+        messagePreview: waPreview,
         whatsappShareUrl: waShareUrl,
         sentAt: new Date().toISOString(),
       });
@@ -463,6 +517,52 @@ export class NotificationService {
         recipient: recipientEmail,
         status: 'QUEUED',
         messagePreview: `Order ${order.orderNumber} cancellation confirmed for ${recipientEmail}`,
+        sentAt: new Date().toISOString(),
+      });
+      results.push(emailLog);
+    }
+
+    return results;
+  }
+
+  /**
+   * Queues or dispatches Day+7 post-delivery care guide + verified review request.
+   * Email sends ONLY if customer supplied a genuine email; WhatsApp respects opt-out and Cloud credentials.
+   */
+  static async sendDeliveryCareAndReviewReminder(
+    order: NotificationOrderPayload,
+    productSlug = 'regal-kundan-bridal-chuda-kada-set'
+  ): Promise<OrderNotificationRecord[]> {
+    const results: OrderNotificationRecord[] = [];
+    const origin = this.getBaseUrl();
+    const recipientPhone = order.customer?.phone || order.shippingAddress?.phone || '';
+    const cleanPhone = this.cleanPhone(recipientPhone);
+    const recipientEmail = this.resolveRealEmail(order);
+    const optedOutWa = cleanPhone ? await this.isWhatsAppOptedOut(cleanPhone) : false;
+    const customerName = order.customer?.name || order.shippingAddress?.name || 'Valued Patron';
+    const reviewUrl = `${origin}/products/${productSlug}?verified=1&orderNumber=${encodeURIComponent(order.orderNumber)}#reviews`;
+
+    if (cleanPhone && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'DELIVERY_CARE_REVIEW', 'WHATSAPP'))) {
+      const waText = `Namaste ${customerName}, we hope your NAVA CREATIONS bangles from order ${order.orderNumber} arrived safely! Store flat in your velvet box away from moisture & perfume. Share your wrist fit review here: ${reviewUrl}`;
+      const waLog = await this.logNotification(order, {
+        channel: 'WHATSAPP',
+        eventType: 'DELIVERY_CARE_REVIEW',
+        recipient: `+${cleanPhone}`,
+        status: 'QUEUED',
+        messagePreview: optedOutWa ? 'Skipped per customer WhatsApp opt-out preference' : waText,
+        whatsappShareUrl: `https://wa.me/${cleanPhone}?text=${encodeURIComponent(waText)}`,
+        sentAt: new Date().toISOString(),
+      });
+      results.push(waLog);
+    }
+
+    if (recipientEmail && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'DELIVERY_CARE_REVIEW', 'EMAIL'))) {
+      const emailLog = await this.logNotification(order, {
+        channel: 'EMAIL',
+        eventType: 'DELIVERY_CARE_REVIEW',
+        recipient: recipientEmail,
+        status: 'QUEUED',
+        messagePreview: `Care Guide & Day+7 Verified Review invitation queued for ${recipientEmail} (${reviewUrl})`,
         sentAt: new Date().toISOString(),
       });
       results.push(emailLog);

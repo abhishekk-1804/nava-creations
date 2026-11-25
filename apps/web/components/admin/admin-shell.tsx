@@ -38,6 +38,7 @@ export function AdminShell({
     { label: 'Collections', href: '/admin/collections', icon: TagIcon },
     { label: 'Inventory Stock', href: '/admin/inventory', icon: RefreshCwIcon },
     { label: 'Orders Queue', href: '/admin/orders', icon: ShoppingBagIcon },
+    { label: 'Reviews Queue', href: '/admin/reviews', icon: ShieldCheckIcon },
     { label: 'Promotions', href: '/admin/promotions', icon: TagIcon },
     { label: 'Enquiries', href: '/admin/enquiries', icon: TagIcon },
     { label: 'Studio Settings', href: '/admin/settings', icon: RefreshCwIcon },

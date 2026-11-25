@@ -17,6 +17,8 @@ import { CatalogService, isDatabaseAvailable } from './catalog-service';
 import { compareIndianPhones } from './format-utils';
 import { ValidationError } from '@nava/shared';
 
+export type ModerationStatus = 'PUBLISHED' | 'HIDDEN' | 'REJECTED';
+
 export interface ReviewDto {
   id: string;
   productId: string;
@@ -30,6 +32,8 @@ export interface ReviewDto {
   wristFit?: 'True to Size' | 'Slightly Snug' | 'Slightly Loose' | null;
   verifiedPurchase: boolean;
   orderNumber?: string | null;
+  photos?: string[];
+  moderationStatus?: ModerationStatus;
   helpfulVotes: number;
   createdAt: string; // ISO 8601 string
 }
@@ -72,7 +76,30 @@ export interface SubmitReviewInput {
   bangleSize?: string;
   wristFit?: 'True to Size' | 'Slightly Snug' | 'Slightly Loose';
   orderNumber?: string;
+  photos?: string[];
   userId?: string;
+}
+
+function sanitizeReviewPhotos(raw?: string[]): string[] {
+  if (!Array.isArray(raw)) return [];
+  const safe: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    if (
+      trimmed.startsWith('/') ||
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('http://') ||
+      /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)
+    ) {
+      if (trimmed.length <= 2_100_000) {
+        safe.push(trimmed);
+      }
+    }
+    if (safe.length >= 3) break;
+  }
+  return safe;
 }
 
 // In-memory fallback review storage for testing/development environments
@@ -165,6 +192,8 @@ export class ReviewService {
               wristFit: nv.wristFit || null,
               verifiedPurchase: Boolean(nv.verifiedPurchase),
               orderNumber: nv.orderNumber || null,
+              photos: Array.isArray(nv.photos) ? nv.photos : [],
+              moderationStatus: (nv.moderationStatus as ModerationStatus) || 'PUBLISHED',
               helpfulVotes: Number(nv.helpfulVotes) || 0,
               createdAt: nv.createdAt || log.createdAt.toISOString(),
             } as ReviewDto;
@@ -407,6 +436,8 @@ export class ReviewService {
       wristFit: wristFit || null,
       verifiedPurchase: isVerified,
       orderNumber: orderNumber?.trim() || null,
+      photos: sanitizeReviewPhotos(input.photos),
+      moderationStatus: 'PUBLISHED',
       helpfulVotes: 0,
       createdAt: new Date().toISOString(),
     };
@@ -497,5 +528,122 @@ export class ReviewService {
     }
 
     return { helpfulVotes: updatedVotes };
+  }
+
+  /**
+   * Lists all submitted product reviews for Admin moderation across all moderation states.
+   */
+  static async listAllReviewsForAdmin(statusFilter?: string): Promise<Array<ReviewDto & { moderationStatus: ModerationStatus }>> {
+    if (!isDatabaseAvailable()) return [];
+    const logs = await prisma.auditLog.findMany({
+      where: {
+        entity: 'PRODUCT_REVIEW',
+        action: { in: ['SUBMIT_REVIEW', 'REVIEW'] },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 150,
+    });
+
+    const rows = logs
+      .map((log) => {
+        const nv = (log.newValues as Record<string, any>) || {};
+        if (!nv.rating || !nv.reviewerName) return null;
+        const moderationStatus: ModerationStatus =
+          nv.moderationStatus === 'REJECTED' || nv.moderationStatus === 'HIDDEN'
+            ? nv.moderationStatus
+            : 'PUBLISHED';
+        return {
+          id: log.id,
+          productId: String(nv.productId || log.entityId || ''),
+          productSlug: String(nv.productSlug || ''),
+          rating: Number(nv.rating) || 5,
+          title: String(nv.title || 'Customer Review'),
+          comment: String(nv.comment || ''),
+          reviewerName: String(nv.reviewerName || 'Verified Patron'),
+          reviewerLocation: String(nv.reviewerLocation || 'India'),
+          bangleSize: nv.bangleSize || null,
+          wristFit: nv.wristFit || null,
+          verifiedPurchase: Boolean(nv.verifiedPurchase),
+          orderNumber: nv.orderNumber || null,
+          photos: Array.isArray(nv.photos) ? nv.photos : [],
+          moderationStatus,
+          helpfulVotes: Number(nv.helpfulVotes) || 0,
+          createdAt: String(nv.createdAt || log.createdAt.toISOString()),
+        } as ReviewDto & { moderationStatus: ModerationStatus };
+      })
+      .filter((r): r is ReviewDto & { moderationStatus: ModerationStatus } => Boolean(r));
+
+    if (statusFilter && ['PUBLISHED', 'HIDDEN', 'REJECTED'].includes(statusFilter.toUpperCase())) {
+      return rows.filter((r) => r.moderationStatus === statusFilter.toUpperCase());
+    }
+    return rows;
+  }
+
+  /**
+   * Updates moderation status (PUBLISHED | HIDDEN | REJECTED) on an existing customer review.
+   */
+  static async moderateReview(
+    reviewId: string,
+    status: ModerationStatus,
+    moderatorId?: string,
+    reason?: string
+  ): Promise<{ id: string; productSlug: string; moderationStatus: ModerationStatus }> {
+    const log = await prisma.auditLog.findUnique({ where: { id: reviewId } });
+    if (!log || log.entity !== 'PRODUCT_REVIEW') {
+      throw new ValidationError('Review record not found.');
+    }
+
+    const nv = (log.newValues as Record<string, any>) || {};
+    const productSlug = String(nv.productSlug || '');
+    const productId = String(nv.productId || log.entityId || '');
+
+    await prisma.auditLog.update({
+      where: { id: reviewId },
+      data: {
+        newValues: {
+          ...nv,
+          moderationStatus: status,
+          moderatedAt: new Date().toISOString(),
+          moderatedBy: moderatorId || 'admin',
+          moderationReason: reason || null,
+        },
+      },
+    });
+
+    // Sync in-memory review cache so immediate re-reads reflect updated visibility
+    for (const key of [productSlug, productId]) {
+      if (!key) continue;
+      const list = memoryReviews.get(key) || [];
+      if (status === 'PUBLISHED') {
+        if (!list.some((r) => r.id === reviewId) && nv.rating && nv.reviewerName) {
+          list.unshift({
+            id: log.id,
+            productId,
+            productSlug,
+            rating: Number(nv.rating) || 5,
+            title: String(nv.title || 'Customer Review'),
+            comment: String(nv.comment || ''),
+            reviewerName: String(nv.reviewerName || 'Verified Patron'),
+            reviewerLocation: String(nv.reviewerLocation || 'India'),
+            bangleSize: nv.bangleSize || null,
+            wristFit: nv.wristFit || null,
+            verifiedPurchase: Boolean(nv.verifiedPurchase),
+            orderNumber: nv.orderNumber || null,
+            photos: Array.isArray(nv.photos) ? nv.photos : [],
+            moderationStatus: 'PUBLISHED',
+            helpfulVotes: Number(nv.helpfulVotes) || 0,
+            createdAt: String(nv.createdAt || log.createdAt.toISOString()),
+          });
+          memoryReviews.set(key, list);
+        }
+      } else {
+        memoryReviews.set(
+          key,
+          list.filter((r) => r.id !== reviewId)
+        );
+      }
+    }
+
+    return { id: reviewId, productSlug, moderationStatus: status };
   }
 }

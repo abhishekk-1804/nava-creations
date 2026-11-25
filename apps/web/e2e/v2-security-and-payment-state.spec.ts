@@ -1036,4 +1036,80 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
       });
     }
   });
+
+  test('17. Phase 8: Photo reviews + admin hide/publish moderation, WhatsApp opt-out & zero-fake-email policy', async ({ page, request }) => {
+    // 17a. Verify guest order without email logs 0 synthetic EMAIL notifications
+    const noEmailPayload = makeOrderPayload(`${Date.now()}17`, 'COD');
+    delete (noEmailPayload.customer as { email?: string }).email;
+    delete (noEmailPayload.shippingAddress as { email?: string }).email;
+    const noEmailRes = await request.post('/api/orders', {
+      data: noEmailPayload,
+    });
+    expect(noEmailRes.status()).toBe(201);
+    const noEmailNum = (await noEmailRes.json()).order.orderNumber;
+    const emailLogs = await prisma.auditLog.findMany({
+      where: { entity: 'ORDER_NOTIFICATION', entityId: noEmailNum, action: { endsWith: '_EMAIL' } },
+    });
+    expect(emailLogs.length).toBe(0);
+
+    // 17b. Customer submits photo review on PDP -> photo displays -> Admin hides it -> hidden from PDP -> Admin republishes
+    await page.goto('/products/ruby-jadau-bridal-chuda');
+    await page.click('[data-testid="toggle-write-review-btn"]');
+    const reviewTitle = `Phase 8 Photo Fit Check ${Date.now()}`;
+    await page.fill('[data-testid="review-name-input"]', 'Meera Nair');
+    await page.fill('[data-testid="review-title-input"]', reviewTitle);
+    await page.fill('[data-testid="review-comment-input"]', 'Perfect 2.4 fit and antique finish.');
+    await page.fill('[data-testid="review-photo-url-input"]', '/branding/sample-chuda-1.jpg');
+    await page.click('[data-testid="submit-review-btn"]');
+    await expect(page.locator('[data-testid="review-form-success"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="review-photos-strip"]').first()).toBeVisible();
+
+    const recentRevLogs = await prisma.auditLog.findMany({
+      where: { entity: 'PRODUCT_REVIEW', action: { in: ['SUBMIT_REVIEW', 'REVIEW'] } },
+      orderBy: { createdAt: 'desc' },
+      take: 15,
+    });
+    const revLog = recentRevLogs.find((l: any) => l.newValues?.title === reviewTitle);
+    expect(revLog).toBeTruthy();
+
+    const adminCookie = await getAdminCookie(request);
+    try {
+      await page.context().addCookies([
+        { name: 'nava_admin_session', value: adminCookie, domain: '127.0.0.1', path: '/' },
+      ]);
+      await page.goto('/admin/reviews');
+      await expect(page.locator(`[data-testid="admin-review-row-${revLog!.id}"]`)).toBeVisible({ timeout: 10000 });
+      await page.click(`[data-testid="hide-review-btn-${revLog!.id}"]`);
+      await expect(page.locator(`[data-testid="publish-review-btn-${revLog!.id}"]`)).toBeVisible({ timeout: 10000 });
+
+      await page.goto('/products/ruby-jadau-bridal-chuda');
+      await expect(page.locator(`text=${reviewTitle}`)).toHaveCount(0);
+
+      await page.goto('/admin/reviews');
+      await page.click(`[data-testid="publish-review-btn-${revLog!.id}"]`);
+      await expect(page.locator(`[data-testid="hide-review-btn-${revLog!.id}"]`)).toBeVisible({ timeout: 10000 });
+
+      // 17c. Customer logs in via /login, toggles WhatsApp opt-out in /account Profile tab -> persisted
+      await page.goto('/login');
+      await page.fill('input[name="identifier"]', 'customer@nava-creations.in');
+      await page.fill('input[name="password"]', 'Password123!');
+      await page.click('button[type="submit"]:has-text("Sign In")');
+      await expect(page).toHaveURL(/\/account/, { timeout: 10000 });
+      await page.getByRole('button', { name: /Profile/i }).first().click();
+      await expect(page.locator('[data-testid="whatsapp-opt-out-toggle"]')).toBeVisible({ timeout: 10000 });
+      await page.click('[data-testid="whatsapp-opt-out-toggle"]');
+      await expect(page.locator('[data-testid="whatsapp-pref-feedback"]')).toContainText('paused');
+      // Restore WhatsApp opt-in cleanly
+      await page.click('[data-testid="whatsapp-opt-out-toggle"]');
+      await expect(page.locator('[data-testid="whatsapp-pref-feedback"]')).toContainText('enabled');
+    } finally {
+      // Clean up test review so baseline rating stays clean if re-used
+      if (revLog?.id) {
+        await request.patch('/api/admin/reviews', {
+          headers: { Cookie: `nava_admin_session=${adminCookie}` },
+          data: { reviewId: revLog.id, status: 'REJECTED' },
+        });
+      }
+    }
+  });
 });

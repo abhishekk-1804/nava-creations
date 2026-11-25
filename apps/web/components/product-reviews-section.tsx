@@ -45,6 +45,8 @@ export function ProductReviewsSection({
   const [wristFit, setWristFit] = useState<'True to Size' | 'Slightly Snug' | 'Slightly Loose'>('True to Size');
   const [title, setTitle] = useState('');
   const [comment, setComment] = useState('');
+  const [photoUrlsText, setPhotoUrlsText] = useState('');
+  const [uploadedDataUrls, setUploadedDataUrls] = useState<string[]>([]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -101,6 +103,13 @@ export function ProductReviewsSection({
           wristFit,
           title: title.trim(),
           comment: comment.trim(),
+          photos: [
+            ...uploadedDataUrls,
+            ...photoUrlsText
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean),
+          ].slice(0, 3),
         }),
       });
 
@@ -120,6 +129,8 @@ export function ProductReviewsSection({
       // Reset Form fields
       setTitle('');
       setComment('');
+      setPhotoUrlsText('');
+      setUploadedDataUrls([]);
       setRating(5);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Error submitting review');
@@ -401,6 +412,44 @@ export function ProductReviewsSection({
                   placeholder="Share details about the gold polish, weight on the wrist, stone setting, packaging box, or how it complemented your wedding attire..."
                   className="w-full text-xs border border-stone-300 rounded-lg p-3 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-stone-700 mb-1">
+                    Upload Wrist Photo <span className="text-xs text-stone-600">(Optional, max 3)</span>
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    data-testid="review-photo-file-input"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file || file.size > 1_500_000) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === 'string') {
+                          setUploadedDataUrls((prev) => [...prev.slice(0, 2), reader.result as string]);
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                    className="w-full text-xs border border-stone-300 rounded-lg px-3 py-2 bg-white text-stone-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-700 mb-1">
+                    Or Photo URL <span className="text-xs text-stone-600">(Optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="review-photo-url-input"
+                    value={photoUrlsText}
+                    onChange={(e) => setPhotoUrlsText(e.target.value)}
+                    placeholder="/branding/sample-chuda-1.jpg"
+                    className="w-full text-xs border border-stone-300 rounded-lg px-3 py-2 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">
@@ -727,6 +776,20 @@ export function ProductReviewsSection({
                       <p className="text-xs text-stone-700 leading-relaxed">
                         {rev.comment}
                       </p>
+
+                      {Array.isArray(rev.photos) && rev.photos.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-1" data-testid="review-photos-strip">
+                          {rev.photos.map((photoUrl, pIdx) => (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              key={pIdx}
+                              src={photoUrl}
+                              alt={`Verified customer wrist photo ${pIdx + 1}`}
+                              className="w-16 h-16 rounded-lg object-cover border border-stone-200"
+                            />
+                          ))}
+                        </div>
+                      )}
 
                       {/* Helpful Button & Verification Footer */}
                       <div className="pt-2 border-t border-stone-100 flex items-center justify-between text-xs">
