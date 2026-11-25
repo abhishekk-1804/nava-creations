@@ -568,11 +568,14 @@ export class WalletService {
       }
     }
 
+    const settings = await SettingsService.getSettings();
+    const rewardPaise = settings.referralFriendRewardPaise ?? 20000;
+
     await this.creditWallet({
       customerId: cleanCustomerId,
-      amountPaise: 20000,
+      amountPaise: rewardPaise,
       reason: 'REFERRAL_REWARD',
-      description: `Referral Reward applied (${cleanCode}) — ₹200.00`,
+      description: `Referral Reward applied (${cleanCode}) — ${formatPaiseToRupees(rewardPaise)}`,
       idempotencyKey: `ref_claimed_${cleanCustomerId}`,
     });
 

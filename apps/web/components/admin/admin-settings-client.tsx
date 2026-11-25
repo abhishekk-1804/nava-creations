@@ -42,6 +42,8 @@ export default function AdminSettingsPage() {
   const [minReviewsForBadge, setMinReviewsForBadge] = useState('3');
   const [paymentWindowMinutes, setPaymentWindowMinutes] = useState('10');
   const [alreadyPaidDelaySeconds, setAlreadyPaidDelaySeconds] = useState('120');
+  const [referralFriendRewardRupees, setReferralFriendRewardRupees] = useState('200');
+  const [referralAdvocateRewardRupees, setReferralAdvocateRewardRupees] = useState('200');
   const [underReviewEtaText, setUnderReviewEtaText] = useState('2 to 4 business hours');
   const [gstStatus, setGstStatus] = useState<'none' | 'composition' | 'regular'>('none');
   const [paymentApproverRoles, setPaymentApproverRoles] = useState<string[]>(['SUPER_ADMIN', 'STORE_MANAGER']);
@@ -78,6 +80,8 @@ export default function AdminSettingsPage() {
         setMinReviewsForBadge((s.minReviewsForBadge ?? 3).toString());
         setPaymentWindowMinutes((s.paymentWindowMinutes ?? 10).toString());
         setAlreadyPaidDelaySeconds((s.alreadyPaidDelaySeconds ?? 120).toString());
+        setReferralFriendRewardRupees(((s.referralFriendRewardPaise ?? 20000) / 100).toString());
+        setReferralAdvocateRewardRupees(((s.referralAdvocateRewardPaise ?? 20000) / 100).toString());
         setUnderReviewEtaText(s.underReviewEtaText || '2 to 4 business hours');
         setGstStatus(s.gstStatus || 'none');
         setPaymentApproverRoles(
@@ -133,6 +137,8 @@ export default function AdminSettingsPage() {
         alreadyPaidDelaySeconds: Number.isFinite(parseInt(alreadyPaidDelaySeconds, 10))
           ? parseInt(alreadyPaidDelaySeconds, 10)
           : 120,
+        referralFriendRewardPaise: Math.round((parseFloat(referralFriendRewardRupees) || 200) * 100),
+        referralAdvocateRewardPaise: Math.round((parseFloat(referralAdvocateRewardRupees) || 200) * 100),
         underReviewEtaText: underReviewEtaText.trim() || '2 to 4 business hours',
         gstStatus,
         paymentApproverRoles,
@@ -658,6 +664,36 @@ export default function AdminSettingsPage() {
                   data-testid="settings-already-paid-delay-input"
                   value={alreadyPaidDelaySeconds}
                   onChange={(e) => setAlreadyPaidDelaySeconds(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  Referral Friend Discount (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="5000"
+                  data-testid="settings-referral-friend-input"
+                  value={referralFriendRewardRupees}
+                  onChange={(e) => setReferralFriendRewardRupees(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  Referral Advocate Reward (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="5000"
+                  data-testid="settings-referral-advocate-input"
+                  value={referralAdvocateRewardRupees}
+                  onChange={(e) => setReferralAdvocateRewardRupees(e.target.value)}
                   className="w-full text-xs border border-stone-300 rounded px-3 py-2"
                 />
               </div>

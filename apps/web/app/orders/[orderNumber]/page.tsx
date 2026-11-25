@@ -50,6 +50,8 @@ export default async function OrderTrackingPage({ params, searchParams }: OrderP
         gstStatus: settings.gstStatus,
         paymentWindowMinutes: settings.paymentWindowMinutes,
         alreadyPaidDelaySeconds: settings.alreadyPaidDelaySeconds,
+        referralFriendRewardPaise: settings.referralFriendRewardPaise,
+        referralAdvocateRewardPaise: settings.referralAdvocateRewardPaise,
       }}
     />
   );

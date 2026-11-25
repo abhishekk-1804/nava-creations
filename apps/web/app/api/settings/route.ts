@@ -33,6 +33,8 @@ export async function GET() {
           underReviewEtaText: settings.underReviewEtaText,
           gstStatus: settings.gstStatus,
           analyticsConsentRequired: settings.analyticsConsentRequired,
+          referralFriendRewardPaise: settings.referralFriendRewardPaise,
+          referralAdvocateRewardPaise: settings.referralAdvocateRewardPaise,
           isMerchantConfirmed: settings.isMerchantConfirmed,
           upiVpa: settings.upiVpa,
           merchantName: settings.merchantName,

@@ -27,6 +27,8 @@ interface StudioSettingsSummary {
   gstStatus: 'none' | 'composition' | 'regular';
   paymentWindowMinutes?: number;
   alreadyPaidDelaySeconds?: number;
+  referralFriendRewardPaise?: number;
+  referralAdvocateRewardPaise?: number;
 }
 
 interface OrderDetailClientProps {
@@ -104,9 +106,19 @@ export function OrderDetailClient({
     }
   }, []);
 
+  const friendRewardLabel = new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format((studioSettings.referralFriendRewardPaise ?? 20000) / 100);
+  const advocateRewardLabel = new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format((studioSettings.referralAdvocateRewardPaise ?? 20000) / 100);
   const referralUrl = `${origin}/shop?ref=${referralCode}`;
   const whatsappReferralShareUrl = `https://wa.me/?text=${encodeURIComponent(
-    `Hey! Discover NAVA Creations for bespoke handcrafted bangles from Bengaluru. Use my invite code "${referralCode}" to get ₹200 off your first bridal or festive order: ${referralUrl}`
+    `Hey! Discover NAVA Creations for bespoke handcrafted bangles from Bengaluru. Use my invite code "${referralCode}" to get ${friendRewardLabel} off your first bridal or festive order: ${referralUrl}`
   )}`;
 
   const handleCopyReferral = () => {
@@ -1674,10 +1686,10 @@ export function OrderDetailClient({
             </div>
             <div>
               <h3 className="font-serif text-lg font-bold text-stone-900">
-                Share the Glow &bull; Gift ₹200, Get ₹200
+                Share the Glow &bull; Gift {friendRewardLabel}, Get {advocateRewardLabel}
               </h3>
               <p className="text-xs text-stone-600">
-                Give friends ₹200 off their first order. Earn ₹200 wallet credit after their order is delivered.
+                Invite a friend: they get {friendRewardLabel} off their first order, and you earn {advocateRewardLabel} wallet credit after their order is delivered.
               </p>
             </div>
           </div>

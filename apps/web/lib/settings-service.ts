@@ -22,6 +22,8 @@ export interface StudioSettingsDto {
   minReviewsForBadge: number;
   paymentWindowMinutes: number;
   alreadyPaidDelaySeconds: number;
+  referralFriendRewardPaise: number;
+  referralAdvocateRewardPaise: number;
   underReviewEtaText: string;
   paymentApproverRoles: string[];
   gstStatus: 'none' | 'composition' | 'regular';
@@ -62,6 +64,8 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   minReviewsForBadge: 3,
   paymentWindowMinutes: 10,
   alreadyPaidDelaySeconds: 120,
+  referralFriendRewardPaise: 20000,
+  referralAdvocateRewardPaise: 20000,
   underReviewEtaText: '2 to 4 business hours',
   paymentApproverRoles: ['SUPER_ADMIN', 'STORE_MANAGER'],
   gstStatus: 'none',
@@ -272,6 +276,20 @@ export class SettingsService {
         throw new ValidationError('Manual UTR prompt delay must be between 0 and 600 seconds.');
       }
       draft.alreadyPaidDelaySeconds = Math.round(updates.alreadyPaidDelaySeconds);
+    }
+
+    if (updates.referralFriendRewardPaise !== undefined) {
+      if (updates.referralFriendRewardPaise < 0 || updates.referralFriendRewardPaise > 500000) {
+        throw new ValidationError('Referral friend reward must be between ₹0 and ₹5,000.');
+      }
+      draft.referralFriendRewardPaise = Math.round(updates.referralFriendRewardPaise);
+    }
+
+    if (updates.referralAdvocateRewardPaise !== undefined) {
+      if (updates.referralAdvocateRewardPaise < 0 || updates.referralAdvocateRewardPaise > 500000) {
+        throw new ValidationError('Referral advocate reward must be between ₹0 and ₹5,000.');
+      }
+      draft.referralAdvocateRewardPaise = Math.round(updates.referralAdvocateRewardPaise);
     }
 
     if (updates.underReviewEtaText !== undefined) {
