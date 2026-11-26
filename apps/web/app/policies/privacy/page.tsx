@@ -3,8 +3,12 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy | NAVA CREATIONS',
-  description: 'Privacy statement and data handling disclosures for NAVA CREATIONS Bengaluru.',
+  title: 'Privacy Policy | NAVA CREATIONS Bengaluru',
+  description:
+    'DPDP Act 2023 data handling, cookie consent choices, retention schedule, WhatsApp opt-out, and customer data erasure rights at NAVA CREATIONS Bengaluru.',
+  alternates: {
+    canonical: '/policies/privacy',
+  },
 };
 
 export default function PrivacyPolicyPage() {
@@ -16,20 +20,10 @@ export default function PrivacyPolicyPage() {
             &larr; Return to Storefront
           </Link>
           <h1 className="font-serif text-3xl sm:text-4xl text-[#722F37] mt-3 font-semibold">
-            Privacy Policy
+            Privacy Policy &amp; Data Handling
           </h1>
           <p className="text-xs text-stone-500 mt-2">
-            Last Reviewed: November 2026 &bull; Data Handling Statement for NAVA CREATIONS Bengaluru
-          </p>
-        </div>
-
-        {/* Status Notice */}
-        <div className="bg-amber-50 border-l-4 border-amber-500 p-4 mb-8 text-xs text-amber-900 rounded-r space-y-1">
-          <p className="font-semibold uppercase tracking-wider text-[11px] text-amber-800">
-            Privacy Notice &bull; Review Draft
-          </p>
-          <p>
-            This statement describes the actual data collection and handling practices of <strong>NAVA CREATIONS</strong> based on our current technical architecture. Formal governance designations under emerging data protection frameworks are subject to final owner approval and legal review.
+            Last Updated: November 2026 &bull; NAVA CREATIONS Bengaluru &bull; Aligned with India DPDP Act 2023 Principles
           </p>
         </div>
 
@@ -37,84 +31,68 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2 className="font-serif text-lg text-stone-900 font-semibold mb-2">1. Data Minimization &amp; Information We Collect</h2>
             <p>
-              At <strong>NAVA CREATIONS</strong>, we collect only the personal information strictly necessary to process, assemble, and deliver your orders or assist with bridal enquiries:
+              <strong>NAVA CREATIONS</strong> collects only the details required to craft, customize, and deliver your bangle orders or corporate gifting enquiries:
             </p>
             <ul className="list-disc pl-5 mt-2 space-y-1">
               <li>
-                <strong>Customer Contact Identifiers:</strong> Name, 10-digit mobile phone number (used for delivery coordination and order updates), and optional email address.
+                <strong>Customer Contact Identifiers:</strong> Name, 10-digit mobile number (delivery coordination &amp; optional WhatsApp order updates), and optional email address.
               </li>
               <li>
-                <strong>Delivery Destination:</strong> Street address, apartment/suite number, landmark, city, state, and 6-digit postal PIN code.
+                <strong>Delivery Destination:</strong> Street address, city, state, and 6-digit Indian PIN code.
               </li>
               <li>
-                <strong>Payment Identifiers:</strong> For UPI payments, the 12-digit UPI Transaction ID / UTR reference submitted by the customer, and the matching bank credit reference. We do <em>not</em> collect, store, or process debit/credit card numbers, CVVs, net banking passwords, or UPI PINs.
+                <strong>Payment Identifiers:</strong> Customer-submitted 12-digit UPI UTR / bank transfer reference and matched verification status. We do <em>not</em> store card numbers, CVVs, net-banking passwords, or UPI PINs.
               </li>
               <li>
-                <strong>Guest Checkout:</strong> Orders may be placed as a guest without creating an account or permanent password.
+                <strong>Custom Saree Colour-Match Photographs:</strong> Private uploads on our Corporate &amp; Event Gifting page have camera EXIF/GPS metadata stripped on upload and are accessible only to authorized NAVA atelier designers.
               </li>
             </ul>
           </section>
 
           <section>
-            <h2 className="font-serif text-lg text-stone-900 font-semibold mb-2">2. Purpose of Data Processing</h2>
-            <p>
-              Your personal information is used solely for legitimate business operations:
-            </p>
-            <ul className="list-disc pl-5 mt-2 space-y-1">
-              <li>Processing, handcrafting, and packaging your bangle and accessory orders.</li>
-              <li>Printing courier delivery address labels for physical package dispatch.</li>
-              <li>Providing order status, payment verification, and dispatch updates via WhatsApp or email.</li>
-              <li>Responding to bespoke sizing and bridal styling queries initiated by you.</li>
-            </ul>
-            <p className="mt-2 text-xs text-stone-600">
-              We never sell, rent, monetize, or trade your personal information with third-party advertisers, brokers, or data analytics firms.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="font-serif text-lg text-stone-900 font-semibold mb-2">3. Cookies &amp; Browser Session Security</h2>
-            <p>
-              We deploy only strictly necessary, order-scoped session cookies:
-            </p>
+            <h2 className="font-serif text-lg text-stone-900 font-semibold mb-2">2. Cookie Consent &amp; Communication Opt-Out</h2>
             <ul className="list-disc pl-5 mt-2 space-y-1">
               <li>
-                <code>nava_order_[orderNumber]</code>: A secure, HttpOnly, SameSite=Lax cookie scoped strictly to your order path. This allows you to check order progress and submit your UPI reference without exposing sensitive tokens in the browser URL.
+                <strong>Essential Session Cookies:</strong> Strictly necessary HttpOnly cookies (<code>nava_order_*</code>, <code>nava_customer_session</code>) protect order lookup, cart state, and account sign-in without exposing tokens in browser URLs.
               </li>
               <li>
-                <code>nava_admin_session</code>: An encrypted, HttpOnly session cookie restricted to authenticated workshop administrators.
-              </li>
-            </ul>
-            <p className="mt-2 text-xs text-stone-600">
-              We do not deploy third-party advertising cookies, cross-site trackers, or behavioral profiling scripts.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="font-serif text-lg text-stone-900 font-semibold mb-2">4. Third-Party Sharing</h2>
-            <p>
-              Customer data is shared strictly on a need-to-know operational basis:
-            </p>
-            <ul className="list-disc pl-5 mt-2 space-y-1">
-              <li>
-                <strong>Domestic Couriers:</strong> Delivery destination details (name, address, phone number) are provided on the physical parcel label and manifest to the courier service assigned for package delivery.
+                <strong>Optional Analytics:</strong> Storefront analytics respects your browser choice (<code>nava_analytics_consent</code>) and never records phone numbers, emails, street addresses, or UTR references.
               </li>
               <li>
-                <strong>Direct Communications:</strong> Customer service conversations are conducted directly through standard WhatsApp or email channels.
+                <strong>One-Click WhatsApp &amp; Message Opt-Out:</strong> Signed-in customers can pause automated WhatsApp updates anytime under{' '}
+                <Link href="/account" className="text-[#722F37] font-semibold underline">
+                  My Account &rarr; Profile Preferences
+                </Link>
+                , while keeping live tracking available on the order page.
               </li>
             </ul>
           </section>
 
           <section>
-            <h2 className="font-serif text-lg text-stone-900 font-semibold mb-2">5. Data Retention &amp; Inquiries</h2>
+            <h2 className="font-serif text-lg text-stone-900 font-semibold mb-2">3. Data Retention Schedule</h2>
+            <ul className="list-disc pl-5 mt-2 space-y-1">
+              <li>
+                <strong>Orders &amp; Accounting Records:</strong> Retained for the studio&apos;s configured retention period (default 365 days, subject to statutory GST and accounting retention obligations).
+              </li>
+              <li>
+                <strong>Private Saree Swatch Photographs:</strong> Automatically expired and deleted from server storage after 90 days (or the configured session/upload retention period).
+              </li>
+              <li>
+                <strong>Temporary Login Sessions, OTPs &amp; Stock Holds:</strong> Expired sessions, verification OTPs, and uncompleted checkout reservations are swept automatically by our scheduled cleanup job.
+              </li>
+            </ul>
+          </section>
+
+          <section>
+            <h2 className="font-serif text-lg text-stone-900 font-semibold mb-2">4. Your Rights, Erasure &amp; Grievance Officer (DPDP Act 2023)</h2>
             <p>
-              Order records, customer shipping details, and transaction references are retained in our database for order fulfillment, customer service history, and basic internal accounting.
+              You may request correction or anonymization/erasure of your personal account profile and saved addresses at any time (subject to lawful tax/order ledger retention).
             </p>
             <div className="bg-stone-50 border border-stone-200 p-4 rounded-lg mt-3 text-xs space-y-1">
-              <p><strong>Customer Privacy Inquiries &amp; Address Updates:</strong></p>
+              <p><strong>Grievance Officer / Privacy Desk (Placeholder Pending Statutory Naming):</strong></p>
+              <p>Designation: Studio Privacy &amp; Grievance Contact, NAVA CREATIONS Bengaluru</p>
               <p>Email: <span className="font-mono text-stone-900">support@navacreations.com</span></p>
-              <p className="text-stone-500 pt-1">
-                Formal statutory Data Protection Officer (DPO) designations will be published following corporate entity structuring and legal review.
-              </p>
+              <p>Response Target: Within 7 business days of verifiable request receipt.</p>
             </div>
           </section>
         </div>

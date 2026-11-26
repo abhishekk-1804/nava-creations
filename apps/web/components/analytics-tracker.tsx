@@ -99,7 +99,10 @@ export function AnalyticsTracker() {
           className="fixed bottom-24 left-4 right-4 sm:bottom-4 sm:left-auto sm:right-6 sm:max-w-sm z-40 bg-stone-900 text-stone-100 rounded-2xl p-4 shadow-2xl border border-brand-gold/40 space-y-3 print:hidden"
         >
           <p className="text-xs leading-relaxed text-stone-200">
-            We use essential session cookies for your shopping bag and optional analytics to improve bangle sizing &amp; storefront experience.
+            We use essential session cookies for your bag &amp; checkout, and ask before enabling optional storefront analytics. You can manage preferences anytime in our{' '}
+            <a href="/policies/privacy" className="underline text-brand-lightGold hover:text-white">
+              Privacy Policy
+            </a>.
           </p>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button

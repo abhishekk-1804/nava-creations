@@ -38,6 +38,8 @@ export interface StudioSettingsDto {
   studioCity: string;
   studioState: string;
   originStateCode: string;
+  retainedOrderDays: number;
+  retainedSessionDays: number;
   updatedAt: string;
 }
 
@@ -86,6 +88,8 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   studioCity: CONFIG.studio.city,
   studioState: CONFIG.studio.state,
   originStateCode: CONFIG.studio.originStateCode,
+  retainedOrderDays: 365,
+  retainedSessionDays: 90,
   updatedAt: new Date().toISOString(),
 };
 
@@ -365,6 +369,20 @@ export class SettingsService {
     }
     if (updates.bankTransferBankName !== undefined) {
       draft.bankTransferBankName = updates.bankTransferBankName.trim();
+    }
+    if (updates.retainedOrderDays !== undefined) {
+      const days = Math.round(Number(updates.retainedOrderDays));
+      if (!Number.isFinite(days) || days < 90 || days > 3650) {
+        throw new ValidationError('Order retention period must be between 90 and 3650 days.');
+      }
+      draft.retainedOrderDays = days;
+    }
+    if (updates.retainedSessionDays !== undefined) {
+      const days = Math.round(Number(updates.retainedSessionDays));
+      if (!Number.isFinite(days) || days < 7 || days > 365) {
+        throw new ValidationError('Session and temporary upload retention must be between 7 and 365 days.');
+      }
+      draft.retainedSessionDays = days;
     }
 
     draft.updatedAt = new Date().toISOString();

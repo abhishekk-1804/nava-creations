@@ -122,6 +122,20 @@ export class NotificationService {
     });
   }
 
+  private static maskAuditRecipient(recipient: string): string {
+    const val = (recipient || '').trim();
+    if (!val) return '';
+    if (val.includes('@')) {
+      const [local, domain] = val.split('@');
+      return `${(local || '').slice(0, 1)}***@${domain || ''}`;
+    }
+    const digits = val.replace(/\D/g, '');
+    if (digits.length >= 6) {
+      return `******${digits.slice(-4)}`;
+    }
+    return '***';
+  }
+
   /**
    * Persists a notification dispatch entry into the audit_logs table for traceability.
    */
@@ -130,7 +144,11 @@ export class NotificationService {
     record: Omit<OrderNotificationRecord, 'id'>
   ): Promise<OrderNotificationRecord> {
     const id = `notif_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const fullRecord: OrderNotificationRecord = { id, ...record };
+    const maskedRecord: OrderNotificationRecord = {
+      id,
+      ...record,
+      recipient: this.maskAuditRecipient(record.recipient),
+    };
 
     try {
       await prisma.auditLog.create({
@@ -139,7 +157,7 @@ export class NotificationService {
           entity: 'ORDER_NOTIFICATION',
           entityId: order.id,
           newValues: {
-            ...fullRecord,
+            ...maskedRecord,
             orderNumber: order.orderNumber,
           },
         },
@@ -153,7 +171,7 @@ export class NotificationService {
             entity: 'ORDER_NOTIFICATION',
             entityId: order.orderNumber,
             newValues: {
-              ...fullRecord,
+              ...maskedRecord,
               orderId: order.id,
             },
           },
@@ -163,7 +181,7 @@ export class NotificationService {
       // In-memory or safe fallback if DB write is unavailable
     }
 
-    return fullRecord;
+    return maskedRecord;
   }
 
   /**
@@ -336,7 +354,8 @@ export class NotificationService {
                   </a>
                 </div>
                 <p style="font-size: 12px; color: #57534E; text-align: center; margin-top: 24px; border-top: 1px solid #F5F5F4; padding-top: 16px;">
-                  NAVA Creations Atelier &bull; Bengaluru, Karnataka &bull; +91 72046 28513
+                  NAVA Creations Atelier &bull; Bengaluru, Karnataka &bull; +91 72046 28513<br/>
+                  <a href="${origin}/account" style="color: #4A1525; text-decoration: underline;">Manage WhatsApp &amp; notification preferences</a> &bull; <a href="${origin}/policies/privacy" style="color: #57534E; text-decoration: underline;">Privacy Policy</a>
                 </p>
               </td>
             </tr>

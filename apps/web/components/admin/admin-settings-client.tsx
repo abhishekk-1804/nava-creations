@@ -54,6 +54,12 @@ export default function AdminSettingsPage() {
   const [bankTransferBankName, setBankTransferBankName] = useState('');
   const [bankTransferAccountNumber, setBankTransferAccountNumber] = useState('');
   const [bankTransferIfsc, setBankTransferIfsc] = useState('');
+  const [retainedOrderDays, setRetainedOrderDays] = useState('365');
+  const [retainedSessionDays, setRetainedSessionDays] = useState('90');
+  const [anonymizeCustomerKey, setAnonymizeCustomerKey] = useState('');
+  const [anonymizeReason, setAnonymizeReason] = useState('Customer erasure request (DPDP Act 2023)');
+  const [anonymizing, setAnonymizing] = useState(false);
+  const [anonymizeResult, setAnonymizeResult] = useState<string | null>(null);
 
   const fetchSettings = async () => {
     setLoading(true);
@@ -102,6 +108,8 @@ export default function AdminSettingsPage() {
         setBankTransferBankName(s.bankTransferBankName || '');
         setBankTransferAccountNumber(s.bankTransferAccountNumber || '');
         setBankTransferIfsc(s.bankTransferIfsc || '');
+        setRetainedOrderDays((s.retainedOrderDays ?? 365).toString());
+        setRetainedSessionDays((s.retainedSessionDays ?? 90).toString());
       } else {
         setErrorMessage('Failed to load studio settings.');
       }
@@ -161,6 +169,8 @@ export default function AdminSettingsPage() {
         bankTransferBankName: bankTransferBankName.trim(),
         bankTransferAccountNumber: bankTransferAccountNumber.trim(),
         bankTransferIfsc: bankTransferIfsc.trim().toUpperCase(),
+        retainedOrderDays: parseInt(retainedOrderDays, 10) || 365,
+        retainedSessionDays: parseInt(retainedSessionDays, 10) || 90,
       };
 
       const res = await fetch('/api/admin/settings', {
@@ -879,6 +889,37 @@ export default function AdminSettingsPage() {
                 />
               </div>
             </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  Order Retention Period (Days)
+                </label>
+                <input
+                  type="number"
+                  min={90}
+                  max={3650}
+                  data-testid="settings-retained-order-days"
+                  value={retainedOrderDays}
+                  onChange={(e) => setRetainedOrderDays(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                  Session &amp; Private Swatch Retention (Days)
+                </label>
+                <input
+                  type="number"
+                  min={7}
+                  max={365}
+                  data-testid="settings-retained-session-days"
+                  value={retainedSessionDays}
+                  onChange={(e) => setRetainedSessionDays(e.target.value)}
+                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+            </div>
           </div>
         </div>
 
@@ -901,6 +942,90 @@ export default function AdminSettingsPage() {
           </button>
         </div>
       </form>
+
+      {/* Section 9: Audited Customer Data Anonymization (DPDP Act 2023) */}
+      <div className="bg-white rounded-xl border border-rose-200 shadow-sm overflow-hidden">
+        <div className="px-6 py-4 bg-rose-50/70 border-b border-rose-200">
+          <h2 className="font-serif text-base font-semibold text-stone-900">
+            Customer Data Privacy &amp; Erasure Requests (DPDP Act 2023)
+          </h2>
+          <p className="text-xs text-stone-600 mt-0.5">
+            Anonymizes a customer&apos;s personal profile, saved addresses, and active sessions while keeping anonymized accounting totals. Action is permanently logged in the Audit Log.
+          </p>
+        </div>
+        <div className="p-6 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                Customer Email or User UUID
+              </label>
+              <input
+                type="text"
+                data-testid="admin-anonymize-input"
+                value={anonymizeCustomerKey}
+                onChange={(e) => setAnonymizeCustomerKey(e.target.value)}
+                placeholder="customer@example.com or UUID"
+                className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                Audit Reason
+              </label>
+              <input
+                type="text"
+                data-testid="admin-anonymize-reason"
+                value={anonymizeReason}
+                onChange={(e) => setAnonymizeReason(e.target.value)}
+                className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              data-testid="admin-anonymize-btn"
+              disabled={anonymizing || !anonymizeCustomerKey.trim()}
+              onClick={async () => {
+                setAnonymizing(true);
+                setErrorMessage(null);
+                setAnonymizeResult(null);
+                try {
+                  const res = await fetch(
+                    `/api/admin/customers/${encodeURIComponent(anonymizeCustomerKey.trim())}/anonymize`,
+                    {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ reason: anonymizeReason.trim() }),
+                    }
+                  );
+                  const data = await res.json();
+                  if (!res.ok) {
+                    setErrorMessage(data.error || 'Could not anonymize customer.');
+                  } else {
+                    setAnonymizeResult(data.message || 'Customer anonymized successfully.');
+                    setAnonymizeCustomerKey('');
+                  }
+                } catch {
+                  setErrorMessage('Network error during customer anonymization.');
+                } finally {
+                  setAnonymizing(false);
+                }
+              }}
+              className="px-4 py-2 bg-rose-800 hover:bg-rose-900 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors"
+            >
+              {anonymizing ? 'Anonymizing...' : 'Anonymize Customer Data'}
+            </button>
+
+            {anonymizeResult && (
+              <span data-testid="admin-anonymize-result" className="text-xs font-semibold text-emerald-800">
+                {anonymizeResult}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

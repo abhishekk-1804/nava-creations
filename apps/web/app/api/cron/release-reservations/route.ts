@@ -5,6 +5,8 @@ import { InventoryReservationService } from '@/lib/inventory-reservation-service
 import { assertProductionSecrets } from '@/lib/env-validator';
 import { WalletService } from '@/lib/wallet-service';
 import { isDatabaseAvailable } from '@/lib/catalog-service';
+import { SareeUploadService } from '@/lib/saree-upload-service';
+import { SettingsService } from '@/lib/settings-service';
 
 function isAuthorized(request: NextRequest): boolean {
   const isProd = process.env.NODE_ENV === 'production';
@@ -65,6 +67,37 @@ async function handleRelease(request: NextRequest) {
       cashbacksCredited: 0,
       referralsCredited: 0,
     }));
+    const settings = await SettingsService.getSettings().catch(() => null);
+    const sessionRetentionDays = settings?.retainedSessionDays ?? 90;
+    const purgedUploadsCount = isDatabaseAvailable()
+      ? await SareeUploadService.purgeExpiredUploads(sessionRetentionDays).catch(() => 0)
+      : 0;
+
+    let purgedSessionsCount = 0;
+    if (isDatabaseAvailable()) {
+      try {
+        const now = new Date();
+        const sessionCutoff = new Date(now.getTime() - sessionRetentionDays * 24 * 60 * 60 * 1000);
+        const [custDel, adminDel, otpDel, resetDel] = await Promise.all([
+          prisma.customerSession.deleteMany({
+            where: { OR: [{ expiresAt: { lt: now } }, { createdAt: { lt: sessionCutoff } }] },
+          }),
+          prisma.adminSession.deleteMany({
+            where: { OR: [{ expiresAt: { lt: now } }, { createdAt: { lt: sessionCutoff } }] },
+          }),
+          prisma.otpVerification.deleteMany({
+            where: { OR: [{ expiresAt: { lt: now } }, { createdAt: { lt: sessionCutoff } }] },
+          }),
+          prisma.passwordResetToken.deleteMany({
+            where: { OR: [{ expiresAt: { lt: now } }, { createdAt: { lt: sessionCutoff } }] },
+          }),
+        ]);
+        purgedSessionsCount = custDel.count + adminDel.count + otpDel.count + resetDel.count;
+      } catch {
+        // Non-blocking session retention sweep
+      }
+    }
+
     const runAtIso = new Date().toISOString();
 
     if (isDatabaseAvailable()) {
@@ -77,6 +110,8 @@ async function handleRelease(request: NextRequest) {
               lastRunAt: runAtIso,
               releasedCount,
               rewardsCredited: rewardSweep,
+              purgedUploadsCount,
+              purgedSessionsCount,
             }),
           },
           update: {
@@ -84,6 +119,8 @@ async function handleRelease(request: NextRequest) {
               lastRunAt: runAtIso,
               releasedCount,
               rewardsCredited: rewardSweep,
+              purgedUploadsCount,
+              purgedSessionsCount,
             }),
           },
         });
@@ -97,6 +134,8 @@ async function handleRelease(request: NextRequest) {
               lastRunAt: runAtIso,
               releasedCount,
               rewardsCredited: rewardSweep,
+              purgedUploadsCount,
+              purgedSessionsCount,
             },
           },
         });
@@ -110,6 +149,8 @@ async function handleRelease(request: NextRequest) {
         success: true,
         releasedCount,
         rewardsCredited: rewardSweep,
+        purgedUploadsCount,
+        purgedSessionsCount,
         timestamp: runAtIso,
         message: `Successfully released ${releasedCount} expired inventory reservation(s).`,
       },

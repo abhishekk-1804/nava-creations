@@ -318,4 +318,39 @@ export class SareeUploadService {
     const buffer = fs.readFileSync(fullPath);
     return { buffer, mimeType: record.mimeType };
   }
+
+  static async purgeExpiredUploads(retentionDaysOverride?: number): Promise<number> {
+    const now = new Date();
+    const cutoff = retentionDaysOverride
+      ? new Date(now.getTime() - retentionDaysOverride * 24 * 60 * 60 * 1000)
+      : null;
+
+    const expiredRows = await prisma.sareeUpload.findMany({
+      where: cutoff
+        ? { OR: [{ expiresAt: { lt: now } }, { createdAt: { lt: cutoff } }] }
+        : { expiresAt: { lt: now } },
+      select: { id: true, storageKey: true },
+    });
+
+    if (expiredRows.length === 0) return 0;
+
+    const rootDir = resolvePrivateUploadRoot();
+    for (const row of expiredRows) {
+      if (/^[a-f0-9-]+\.(jpg|png|webp)$/i.test(row.storageKey)) {
+        const fullPath = path.join(rootDir, row.storageKey);
+        try {
+          if (fs.existsSync(fullPath)) {
+            fs.unlinkSync(fullPath);
+          }
+        } catch {
+          // Ignore already-removed file on disk
+        }
+      }
+    }
+
+    const result = await prisma.sareeUpload.deleteMany({
+      where: { id: { in: expiredRows.map((r) => r.id) } },
+    });
+    return result.count;
+  }
 }
