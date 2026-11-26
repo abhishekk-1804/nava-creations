@@ -1,8 +1,16 @@
 import { CONFIG } from './config';
 import { ValidationError } from '@nava/shared';
 import { prisma } from '@nava/db';
+import {
+  DEFAULT_STOREFRONT_CONTENT,
+  CONTENT_FIELD_LIMITS,
+  validatePlainTextContent,
+  validateContentLinkPath,
+  validateOptionalIsoDate,
+  type StorefrontContentSettings,
+} from './content-settings';
 
-export interface StudioSettingsDto {
+export interface StudioSettingsDto extends StorefrontContentSettings {
   whatsappNumber: string;
   whatsappDisplay: string;
   supportPhone?: string;
@@ -90,6 +98,7 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   originStateCode: CONFIG.studio.originStateCode,
   retainedOrderDays: 365,
   retainedSessionDays: 90,
+  ...DEFAULT_STOREFRONT_CONTENT,
   updatedAt: new Date().toISOString(),
 };
 
@@ -385,6 +394,107 @@ export class SettingsService {
       draft.retainedSessionDays = days;
     }
 
+    // Storefront Content & Appearance fields (Section 2)
+    if (updates.announcementEnabled !== undefined) {
+      draft.announcementEnabled = Boolean(updates.announcementEnabled);
+    }
+    if (updates.announcementText !== undefined) {
+      draft.announcementText = validatePlainTextContent(
+        updates.announcementText,
+        'Announcement text',
+        CONTENT_FIELD_LIMITS.announcementText,
+        DEFAULT_STOREFRONT_CONTENT.announcementText
+      );
+    }
+    if (updates.announcementLinkPath !== undefined) {
+      draft.announcementLinkPath = validateContentLinkPath(
+        updates.announcementLinkPath,
+        'Announcement link',
+        { allowHttps: true, allowEmpty: true, fallbackValue: '' }
+      );
+    }
+    if (updates.announcementStartsAt !== undefined) {
+      draft.announcementStartsAt = validateOptionalIsoDate(
+        updates.announcementStartsAt,
+        'Announcement start time'
+      );
+    }
+    if (updates.announcementEndsAt !== undefined) {
+      draft.announcementEndsAt = validateOptionalIsoDate(
+        updates.announcementEndsAt,
+        'Announcement end time'
+      );
+    }
+    if (draft.announcementStartsAt && draft.announcementEndsAt) {
+      if (new Date(draft.announcementEndsAt).getTime() <= new Date(draft.announcementStartsAt).getTime()) {
+        throw new ValidationError('Announcement end date/time must be after start date/time.');
+      }
+    }
+    if (updates.heroHeading !== undefined) {
+      draft.heroHeading = validatePlainTextContent(
+        updates.heroHeading,
+        'Hero heading',
+        CONTENT_FIELD_LIMITS.heroHeading,
+        DEFAULT_STOREFRONT_CONTENT.heroHeading
+      );
+    }
+    if (updates.heroSubheading !== undefined) {
+      draft.heroSubheading = validatePlainTextContent(
+        updates.heroSubheading,
+        'Hero subheading',
+        CONTENT_FIELD_LIMITS.heroSubheading,
+        DEFAULT_STOREFRONT_CONTENT.heroSubheading
+      );
+    }
+    if (updates.heroPrimaryCtaLabel !== undefined) {
+      draft.heroPrimaryCtaLabel = validatePlainTextContent(
+        updates.heroPrimaryCtaLabel,
+        'Hero primary button label',
+        CONTENT_FIELD_LIMITS.heroPrimaryCtaLabel,
+        DEFAULT_STOREFRONT_CONTENT.heroPrimaryCtaLabel
+      );
+    }
+    if (updates.heroPrimaryCtaPath !== undefined) {
+      draft.heroPrimaryCtaPath = validateContentLinkPath(
+        updates.heroPrimaryCtaPath,
+        'Hero primary button path',
+        {
+          allowHttps: false,
+          allowEmpty: false,
+          fallbackValue: DEFAULT_STOREFRONT_CONTENT.heroPrimaryCtaPath,
+        }
+      );
+    }
+    if (updates.heroSecondaryCtaLabel !== undefined) {
+      draft.heroSecondaryCtaLabel = validatePlainTextContent(
+        updates.heroSecondaryCtaLabel,
+        'Hero secondary button label',
+        CONTENT_FIELD_LIMITS.heroSecondaryCtaLabel,
+        DEFAULT_STOREFRONT_CONTENT.heroSecondaryCtaLabel
+      );
+    }
+    if (updates.heroSecondaryCtaPath !== undefined) {
+      draft.heroSecondaryCtaPath = validateContentLinkPath(
+        updates.heroSecondaryCtaPath,
+        'Hero secondary button path',
+        {
+          allowHttps: false,
+          allowEmpty: false,
+          fallbackValue: DEFAULT_STOREFRONT_CONTENT.heroSecondaryCtaPath,
+        }
+      );
+    }
+    if (updates.contentEditorRoles !== undefined) {
+      const allowedCandidates = ['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR', 'CATALOG_EDITOR'];
+      const cleaned = Array.isArray(updates.contentEditorRoles)
+        ? updates.contentEditorRoles.filter((r) => allowedCandidates.includes(r))
+        : [];
+      if (cleaned.length === 0) {
+        throw new ValidationError('At least one valid content editor role is required.');
+      }
+      draft.contentEditorRoles = Array.from(new Set(cleaned));
+    }
+
     draft.updatedAt = new Date().toISOString();
 
     if (isDatabaseAvailable()) {
@@ -449,5 +559,110 @@ export class SettingsService {
       return 0;
     }
     return active.standardShippingFeePaise;
+  }
+
+  /**
+   * Updates storefront content settings with role enforcement and per-field audit logging.
+   */
+  static async updateContentSettings(
+    updates: Partial<StorefrontContentSettings>,
+    actor: { userId: string; role: string; action?: 'CONTENT_UPDATED' | 'CONTENT_RESTORED' }
+  ): Promise<{ settings: StudioSettingsDto; changedFields: string[] }> {
+    const before = await this.getSettings();
+    const allowedRoles = before.contentEditorRoles || DEFAULT_STOREFRONT_CONTENT.contentEditorRoles;
+    if (!allowedRoles.includes(actor.role)) {
+      const err = new Error(`Role "${actor.role}" is not permitted to edit storefront content.`);
+      (err as Error & { status?: number }).status = 403;
+      throw err;
+    }
+
+    const updated = await this.updateSettings(updates);
+    const trackedFields: Array<keyof StorefrontContentSettings> = [
+      'announcementEnabled',
+      'announcementText',
+      'announcementLinkPath',
+      'announcementStartsAt',
+      'announcementEndsAt',
+      'heroHeading',
+      'heroSubheading',
+      'heroPrimaryCtaLabel',
+      'heroPrimaryCtaPath',
+      'heroSecondaryCtaLabel',
+      'heroSecondaryCtaPath',
+      'contentEditorRoles',
+    ];
+
+    const changedFields: string[] = [];
+    for (const field of trackedFields) {
+      if (updates[field] === undefined) continue;
+      const oldVal = before[field];
+      const newVal = updated[field];
+      if (JSON.stringify(oldVal) === JSON.stringify(newVal)) continue;
+      changedFields.push(field);
+
+      if (isDatabaseAvailable()) {
+        try {
+          await prisma.auditLog.create({
+            data: {
+              userId: actor.userId && actor.userId !== 'dev-store-manager' ? actor.userId : null,
+              action: actor.action || 'CONTENT_UPDATED',
+              entity: 'STOREFRONT_CONTENT',
+              entityId: 'studio_settings',
+              oldValues: { field, value: oldVal as never },
+              newValues: { field, value: newVal as never, actorRole: actor.role },
+            },
+          });
+        } catch {
+          // Non-fatal if audit log write fails in degraded mode
+        }
+      }
+    }
+
+    return { settings: updated, changedFields };
+  }
+
+  /**
+   * Returns recent storefront content audit log entries for one-click restore.
+   */
+  static async getRecentContentChanges(limit = 20): Promise<
+    Array<{
+      id: string;
+      action: string;
+      field: string;
+      oldValue: unknown;
+      newValue: unknown;
+      actorRole: string;
+      actorName: string;
+      createdAt: string;
+    }>
+  > {
+    if (!isDatabaseAvailable()) return [];
+    try {
+      const logs = await prisma.auditLog.findMany({
+        where: { entity: 'STOREFRONT_CONTENT' },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        include: {
+          user: { select: { name: true, email: true, role: true } },
+        },
+      });
+
+      return logs.map((l) => {
+        const oldObj = (l.oldValues && typeof l.oldValues === 'object' ? l.oldValues : {}) as Record<string, unknown>;
+        const newObj = (l.newValues && typeof l.newValues === 'object' ? l.newValues : {}) as Record<string, unknown>;
+        return {
+          id: l.id,
+          action: l.action,
+          field: String(newObj.field || oldObj.field || ''),
+          oldValue: oldObj.value,
+          newValue: newObj.value,
+          actorRole: String(newObj.actorRole || l.user?.role || 'ADMIN'),
+          actorName: l.user?.name || l.user?.email || String(newObj.actorRole || 'Studio Admin'),
+          createdAt: l.createdAt.toISOString(),
+        };
+      });
+    } catch {
+      return [];
+    }
   }
 }
