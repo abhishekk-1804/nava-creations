@@ -17,8 +17,8 @@ test.describe('Sprint 2H Phase I: Complete Customer & Admin End-to-End Journeys'
     await expect(page).toHaveURL(/\/shop/, { timeout: 15000 });
     await expect(page.locator('h1').first()).toContainText('Handcrafted');
 
-    // 3. Search for a product
-    const searchInput = page.getByRole('textbox', { name: 'Search accessories by name or keyword' });
+    // 3. Search for a product (role searchbox for type="search", fallback to textbox)
+    const searchInput = page.getByRole('searchbox', { name: 'Search accessories by name or keyword' }).or(page.getByRole('textbox', { name: 'Search accessories by name or keyword' }));
     await expect(searchInput).toBeVisible();
     await searchInput.fill('Kundan');
     await page.getByRole('button', { name: 'Filter' }).click();

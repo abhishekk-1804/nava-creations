@@ -2,7 +2,7 @@ import React from 'react';
 
 export default function AdminLoading() {
   return (
-    <div className="space-y-8 animate-pulse" aria-busy="true" aria-label="Loading Studio Administration">
+    <div role="status" className="space-y-8 animate-pulse" aria-busy="true" aria-label="Loading Studio Administration">
       {/* Admin Header Skeleton */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">

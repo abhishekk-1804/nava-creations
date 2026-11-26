@@ -25,14 +25,14 @@ export const RECOMMENDED_RANKING_WEIGHTS = {
 } as const;
 
 export const INDIAN_SEARCH_SYNONYM_GROUPS: ReadonlyArray<ReadonlyArray<string>> = [
-  ['chuda', 'chooda', 'chura', 'bridal bangles', 'bridal set', 'bridal'],
-  ['kada', 'kadas', 'kangan', 'kangans', 'bangle', 'bangles'],
-  ['churi', 'churiya', 'chudiyan', 'chooriyan', 'bangle', 'bangles'],
-  ['return gifts', 'return gift', 'tamboolam', 'thamboolam', 'favours', 'favors', 'gift'],
+  ['chuda', 'chooda', 'chura', 'chuda set', 'bridal bangles', 'bridal set', 'bridal'],
+  ['kada', 'kadas', 'kangan', 'kangans', 'kara', 'karas', 'bangle', 'bangles'],
+  ['churi', 'churiya', 'chudiyan', 'chooriyan', 'chudi', 'choori', 'bangle', 'bangles'],
+  ['return gifts', 'return gift', 'tamboolam', 'thamboolam', 'tambulam', 'thambulam', 'favours', 'favors', 'gift'],
   ['haldi', 'mehendi', 'mehndi', 'sangeet', 'festive'],
   ['kundan', 'jadau'],
   ['lac', 'laakh', 'lakh'],
-  ['silk thread', 'silk-thread', 'resham', 'thread'],
+  ['silk thread', 'silk-thread', 'silk', 'resham', 'thread'],
 ];
 
 export interface RankableCatalogProduct {

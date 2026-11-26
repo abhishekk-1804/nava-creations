@@ -8,11 +8,15 @@ import { trackFunnelEvent } from '@/lib/analytics';
 interface BridalEditBannerProps {
   collectionSlug?: string;
   collectionName?: string;
+  hasLookbookPdf?: boolean;
+  leadTimeDays?: number;
 }
 
 export function BridalEditBanner({
   collectionSlug = 'bridal-edit-2026',
   collectionName = 'Bridal Edit 2026',
+  hasLookbookPdf = true,
+  leadTimeDays = 4,
 }: BridalEditBannerProps) {
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -77,22 +81,25 @@ export function BridalEditBanner({
           <div className="pt-4 flex flex-wrap items-center gap-4">
             <Link
               href={`/collections/${collectionSlug}`}
-              className="inline-flex items-center gap-2 px-7 py-3.5 bg-brand-gold text-stone-900 rounded-xl text-sm font-bold hover:bg-brand-lightGold transition-all shadow-md group"
+              className="inline-flex items-center gap-2 px-7 py-3.5 bg-brand-gold text-stone-900 rounded-xl text-sm font-bold hover:bg-brand-lightGold transition-all shadow-md group min-h-[44px]"
             >
               <span>Explore Bridal Trousseau</span>
               <ArrowRightIcon className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </Link>
 
-            <a
-              href="/nava-bridal-edit-2026.pdf"
-              download="nava-bridal-edit-2026.pdf"
-              data-testid="banner-download-lookbook-pdf"
-              onClick={() => trackFunnelEvent('lookbook_downloaded', { source: 'home_banner' })}
-              className="inline-flex items-center gap-2 px-6 py-3.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-sm font-semibold border border-brand-gold/50 transition-all backdrop-blur-sm min-h-[44px]"
-            >
-              <SparklesIcon className="w-4 h-4 text-brand-gold" />
-              <span>Download 2026 Lookbook (PDF)</span>
-            </a>
+            {hasLookbookPdf && (
+              <a
+                href="/nava-bridal-edit-2026.pdf"
+                download="nava-bridal-edit-2026.pdf"
+                data-testid="banner-download-lookbook-pdf"
+                onClick={() => trackFunnelEvent('lookbook_downloaded', { source: 'home_banner' })}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full border-2 border-brand-gold text-brand-lightGold hover:text-white hover:bg-brand-gold/15 text-xs font-semibold uppercase tracking-wider transition-all min-h-[44px] group"
+              >
+                <SparklesIcon className="w-4 h-4 text-brand-gold" />
+                <span>Download 2026 Lookbook (PDF)</span>
+                <ArrowRightIcon className="w-3.5 h-3.5 transition-transform motion-safe:group-hover:translate-x-1 motion-reduce:transform-none" />
+              </a>
+            )}
 
             <Link
               href="/lookbook/bridal-edit-2026"
@@ -137,13 +144,16 @@ export function BridalEditBanner({
             </div>
 
             {/* Bottom Atelier Guarantee Pill */}
-            <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-brand-gold/30 flex items-center justify-between text-xs text-stone-200">
+            <div
+              data-testid="banner-timelines-box"
+              className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-brand-gold/30 flex items-center justify-between text-xs text-stone-200"
+            >
               <div className="flex items-center gap-2">
                 <CheckIcon className="w-4 h-4 text-brand-gold shrink-0" />
                 <span>100% Insured Delivery Across India</span>
               </div>
               <span className="text-[10px] text-brand-lightGold font-semibold uppercase tracking-wider">
-                7&ndash;14 Days
+                {leadTimeDays} Days Dispatch
               </span>
             </div>
           </div>

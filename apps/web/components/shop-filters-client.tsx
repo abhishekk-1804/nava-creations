@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { SearchIcon, CloseIcon } from './icons';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
+import { SearchIcon, CloseIcon, ChevronDownIcon } from './icons';
 import { trackFunnelEvent } from '@/lib/analytics';
 
 interface ShopFiltersClientProps {
@@ -54,11 +55,11 @@ const COLOUR_OPTIONS = [
 ];
 const SORT_OPTIONS = [
   { label: 'Recommended', value: 'recommended' },
-  { label: 'Best Deals', value: 'best-deals' },
-  { label: 'Top Rated', value: 'top-rated' },
+  { label: 'Best deals', value: 'best-deals' },
+  { label: 'Top rated', value: 'top-rated' },
   { label: 'Price: Low to High', value: 'price-asc' },
   { label: 'Price: High to Low', value: 'price-desc' },
-  { label: 'Newest Arrivals', value: 'newest' },
+  { label: 'Newest', value: 'newest' },
 ];
 
 export function ShopFiltersClient({
@@ -68,9 +69,13 @@ export function ShopFiltersClient({
   totalCount,
   shownCount,
 }: ShopFiltersClientProps) {
+  const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [searchValue, setSearchValue] = useState(activeFilters.search || '');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const isTypingRef = useRef(false);
+  const isInitialMount = useRef(true);
 
   useEffect(() => {
     setHydrated(true);
@@ -89,43 +94,80 @@ export function ShopFiltersClient({
     }
   }, [totalCount, shownCount, activeFilters.category, activeFilters.size, activeFilters.sort, activeFilters.search]);
 
-  const buildUrl = (updates: Record<string, string | undefined>) => {
-    const currentParams = new URLSearchParams(
-      typeof window !== 'undefined' ? window.location.search : ''
-    );
-    const merged: Record<string, string | undefined> = {
-      search: currentParams.get('search') ?? activeFilters.search,
-      category: currentParams.get('category') ?? activeFilters.category,
-      collection: currentParams.get('collection') ?? activeFilters.collection,
-      size: currentParams.get('size') ?? activeFilters.size,
-      price: currentParams.get('price') ?? activeFilters.price,
-      occasion: currentParams.get('occasion') ?? activeFilters.occasion,
-      material: currentParams.get('material') ?? activeFilters.material,
-      colour: currentParams.get('colour') ?? activeFilters.colour,
-      sort: currentParams.get('sort') ?? activeFilters.sort,
-      ...updates,
-    };
+  // Keep input synchronized if activeFilters.search changes externally (chips, popstate)
+  useEffect(() => {
+    if (!isTypingRef.current) {
+      setSearchValue(activeFilters.search || '');
+    }
+  }, [activeFilters.search]);
 
-    const params = new URLSearchParams();
-    for (const [k, v] of Object.entries(merged)) {
-      if (v && v.trim() !== '') {
-        params.set(k, v.trim());
+  const buildUrl = useCallback(
+    (updates: Record<string, string | undefined>) => {
+      const currentParams = new URLSearchParams(
+        typeof window !== 'undefined' ? window.location.search : ''
+      );
+      const merged: Record<string, string | undefined> = {
+        search: currentParams.get('search') ?? activeFilters.search,
+        category: currentParams.get('category') ?? activeFilters.category,
+        collection: currentParams.get('collection') ?? activeFilters.collection,
+        size: currentParams.get('size') ?? activeFilters.size,
+        price: currentParams.get('price') ?? activeFilters.price,
+        occasion: currentParams.get('occasion') ?? activeFilters.occasion,
+        material: currentParams.get('material') ?? activeFilters.material,
+        colour: currentParams.get('colour') ?? activeFilters.colour,
+        sort: currentParams.get('sort') ?? activeFilters.sort,
+        ...updates,
+      };
+
+      const params = new URLSearchParams();
+      for (const [k, v] of Object.entries(merged)) {
+        if (v && v.trim() !== '') {
+          params.set(k, v.trim());
+        }
       }
-    }
-    const qs = params.toString();
-    return qs ? `/shop?${qs}` : '/shop';
-  };
+      const qs = params.toString();
+      return qs ? `/shop?${qs}` : '/shop';
+    },
+    [activeFilters]
+  );
 
-  const applyUpdate = (updates: Record<string, string | undefined>) => {
-    const nextUrl = buildUrl(updates);
-    if (typeof window !== 'undefined') {
-      window.location.assign(nextUrl);
+  const applyUpdate = useCallback(
+    (updates: Record<string, string | undefined>) => {
+      const nextUrl = buildUrl(updates);
+      router.replace(nextUrl, { scroll: false });
+    },
+    [buildUrl, router]
+  );
+
+  // 250ms debounced instant search
+  useEffect(() => {
+    if (isInitialMount.current) {
+      isInitialMount.current = false;
+      return;
     }
-  };
+
+    const trimmed = searchValue.trim();
+    const currentActive = (activeFilters.search || '').trim();
+    if (trimmed === currentActive) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      isTypingRef.current = false;
+      applyUpdate({
+        search: trimmed || undefined,
+        // Reset page back to 1 on new search query
+        page: undefined,
+      });
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [searchValue, activeFilters.search, applyUpdate]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    applyUpdate({ search: searchValue.trim() || undefined });
+    isTypingRef.current = false;
+    applyUpdate({ search: searchValue.trim() || undefined, page: undefined });
   };
 
   const activeChips: Array<{ key: string; label: string }> = [];
@@ -155,24 +197,59 @@ export function ShopFiltersClient({
 
   return (
     <div className="space-y-4">
+      {/* Live Result Count Announcement for Screen Readers */}
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+        data-testid="shop-search-aria-live"
+      >
+        {totalCount === 0
+          ? `No pieces matching “${activeFilters.search || searchValue}” found`
+          : `Showing ${shownCount} of ${totalCount} piece${totalCount === 1 ? '' : 's'}`}
+      </div>
+
       {/* Top Search + Mobile Drawer Button + Sort */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 flex-1 max-w-xl" role="search">
           <div className="relative flex-1">
             <input
-              type="text"
+              ref={searchInputRef}
+              type="search"
+              enterKeyHint="search"
               name="search"
               value={searchValue}
-              onChange={(e) => setSearchValue(e.target.value)}
+              onChange={(e) => {
+                isTypingRef.current = true;
+                setSearchValue(e.target.value);
+              }}
               placeholder="Search bangles, bridal chuda, Kundan..."
               aria-label="Search accessories by name or keyword"
-              className="w-full pl-9 pr-3 py-2 text-xs border border-stone-300 rounded-lg bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon min-h-[40px]"
+              data-testid="shop-search-input"
+              className="w-full pl-9 pr-10 py-2.5 text-xs border border-stone-300 rounded-lg bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon min-h-[44px]"
             />
             <SearchIcon className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            {searchValue.length > 0 && (
+              <button
+                type="button"
+                data-testid="shop-search-clear"
+                aria-label="Clear search query"
+                onClick={() => {
+                  setSearchValue('');
+                  isTypingRef.current = false;
+                  applyUpdate({ search: undefined, page: undefined });
+                  searchInputRef.current?.focus();
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-stone-400 hover:text-stone-700 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors"
+              >
+                <CloseIcon className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <button
             type="submit"
-            className="px-4 py-2 bg-brand-maroon text-white text-xs font-semibold rounded-lg hover:bg-brand-deepMaroon transition-colors min-h-[40px]"
+            aria-label="Filter"
+            className="px-4 py-2.5 bg-brand-maroon text-white text-xs font-semibold rounded-lg hover:bg-brand-deepMaroon transition-colors min-h-[44px]"
           >
             Filter
           </button>
@@ -183,7 +260,7 @@ export function ShopFiltersClient({
             type="button"
             data-testid="mobile-filters-toggle"
             onClick={() => setMobileFiltersOpen(!mobileFiltersOpen)}
-            className="lg:hidden px-3.5 py-2 bg-white border border-stone-300 text-stone-800 rounded-lg text-xs font-semibold min-h-[40px]"
+            className="lg:hidden px-3.5 py-2.5 bg-white border border-stone-300 text-stone-800 rounded-lg text-xs font-semibold min-h-[44px]"
           >
             {mobileFiltersOpen ? 'Hide Filters' : `Filters${activeChips.length ? ` (${activeChips.length})` : ''}`}
           </button>
@@ -192,23 +269,29 @@ export function ShopFiltersClient({
             <label htmlFor="shop-sort-select" className="text-xs text-stone-600 font-medium whitespace-nowrap">
               Sort:
             </label>
-            <select
-              id="shop-sort-select"
-              data-testid="shop-sort-select"
-              value={activeFilters.sort || 'recommended'}
-              onChange={(e) => {
-                const nextSort = e.target.value;
-                trackFunnelEvent('sort_applied', { sort: nextSort });
-                applyUpdate({ sort: nextSort === 'recommended' ? undefined : nextSort });
-              }}
-              className="text-xs border border-stone-300 rounded-lg px-2.5 py-2 bg-white text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[40px]"
-            >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <select
+                id="shop-sort-select"
+                data-testid="shop-sort-select"
+                value={activeFilters.sort || 'recommended'}
+                onChange={(e) => {
+                  const nextSort = e.target.value;
+                  trackFunnelEvent('sort_applied', { sort: nextSort });
+                  applyUpdate({ sort: nextSort === 'recommended' ? undefined : nextSort });
+                }}
+                aria-label="Sort products"
+                className="appearance-none pl-3 pr-8 py-2.5 text-xs font-medium border border-stone-300 rounded-lg bg-white text-stone-800 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon min-h-[44px] min-w-[155px] cursor-pointer"
+              >
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <div className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-500">
+                <ChevronDownIcon className="w-4 h-4" />
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -225,7 +308,7 @@ export function ShopFiltersClient({
           data-testid="filter-category-select"
           value={activeFilters.category || ''}
           onChange={(e) => applyUpdate({ category: e.target.value || undefined })}
-          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[40px]"
+          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
         >
           <option value="">All Categories</option>
           {categories.map((c) => (
@@ -240,7 +323,7 @@ export function ShopFiltersClient({
           data-testid="filter-size-select"
           value={activeFilters.size || ''}
           onChange={(e) => applyUpdate({ size: e.target.value || undefined })}
-          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[40px]"
+          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
         >
           <option value="">All Bangle Sizes</option>
           {SIZE_OPTIONS.map((sz) => (
@@ -255,7 +338,7 @@ export function ShopFiltersClient({
           data-testid="filter-price-select"
           value={activeFilters.price || ''}
           onChange={(e) => applyUpdate({ price: e.target.value || undefined })}
-          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[40px]"
+          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
         >
           {PRICE_OPTIONS.map((p) => (
             <option key={p.value} value={p.value}>
@@ -269,7 +352,7 @@ export function ShopFiltersClient({
           data-testid="filter-occasion-select"
           value={activeFilters.occasion || ''}
           onChange={(e) => applyUpdate({ occasion: e.target.value || undefined })}
-          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[40px]"
+          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
         >
           {OCCASION_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
@@ -283,7 +366,7 @@ export function ShopFiltersClient({
           data-testid="filter-material-select"
           value={activeFilters.material || ''}
           onChange={(e) => applyUpdate({ material: e.target.value || undefined })}
-          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[40px]"
+          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
         >
           {MATERIAL_OPTIONS.map((m) => (
             <option key={m.value} value={m.value}>
@@ -297,7 +380,7 @@ export function ShopFiltersClient({
           data-testid="filter-colour-select"
           value={activeFilters.colour || ''}
           onChange={(e) => applyUpdate({ colour: e.target.value || undefined })}
-          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[40px]"
+          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
         >
           {COLOUR_OPTIONS.map((col) => (
             <option key={col.value} value={col.value}>
@@ -319,7 +402,7 @@ export function ShopFiltersClient({
               key={chip.key}
               type="button"
               onClick={() => applyUpdate({ [chip.key]: undefined })}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-cream border border-brand-sand text-brand-maroon font-medium hover:bg-brand-sand transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-brand-cream border border-brand-sand text-brand-maroon font-medium hover:bg-brand-sand transition-colors min-h-[32px]"
             >
               <span>{chip.label}</span>
               <CloseIcon className="w-3 h-3" />
@@ -330,12 +413,10 @@ export function ShopFiltersClient({
             <button
               type="button"
               onClick={() => {
-                if (typeof window !== 'undefined') {
-                  window.location.assign('/shop');
-                }
+                router.replace('/shop', { scroll: false });
               }}
               data-testid="clear-all-filters-btn"
-              className="text-stone-600 hover:text-brand-maroon underline ml-1 font-medium py-1"
+              className="text-stone-600 hover:text-brand-maroon underline ml-1 font-medium py-2 min-h-[44px] flex items-center"
             >
               Clear all
             </button>

@@ -2,7 +2,7 @@ import React from 'react';
 
 export default function CollectionLoading() {
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16 space-y-12 animate-pulse" aria-busy="true" aria-label="Loading Collection">
+    <div role="status" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16 space-y-12 animate-pulse" aria-busy="true" aria-label="Loading Collection">
       {/* Breadcrumb Skeleton */}
       <div className="flex items-center gap-2">
         <div className="h-3 w-10 bg-brand-sand/60 rounded" />

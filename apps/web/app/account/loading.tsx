@@ -2,7 +2,7 @@ import React from 'react';
 
 export default function AccountLoading() {
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16 space-y-8 animate-pulse" aria-busy="true" aria-label="Loading Account">
+    <div role="status" className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16 space-y-8 animate-pulse" aria-busy="true" aria-label="Loading Account">
       {/* Header Profile Banner Skeleton */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-brand-sand gap-4">
         <div className="flex items-center gap-4">

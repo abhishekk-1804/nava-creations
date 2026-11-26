@@ -2,6 +2,8 @@ import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { CatalogService } from '@/lib/catalog-service';
+import { SettingsService } from '@/lib/settings-service';
+import { isLookbookPdfAvailable } from '@/lib/lookbook-utils';
 import { ProductCard } from '@/components/product-card';
 import { HeroShowcase } from '@/components/hero-showcase';
 import { HomeBangleSizingStrip } from '@/components/home-bangle-sizing-strip';
@@ -63,16 +65,19 @@ function resolveCategoryThumb(slug: string, products: Array<{ category?: { slug:
 }
 
 export default async function HomePage() {
-  const [featuredResult, allCatalogResult, categories, collections] = await Promise.all([
+  const [featuredResult, allCatalogResult, categories, collections, settings] = await Promise.all([
     CatalogService.getPublishedProducts({ isFeatured: true, limit: 4 }),
     CatalogService.getPublishedProducts({ limit: 50 }),
     CatalogService.getCategories(),
     CatalogService.getPublishedCollections(),
+    SettingsService.getSettings(),
   ]);
 
   const featuredProducts = featuredResult.items;
   const totalCatalogCount = allCatalogResult.total || featuredProducts.length;
   const bridalCollection = collections.length > 0 ? collections[0] : null;
+  const hasLookbookPdf = isLookbookPdfAvailable();
+  const leadTimeDays = settings.standardLeadTimeDays;
 
   return (
     <div className="space-y-14 sm:space-y-20 pb-0">
@@ -169,10 +174,12 @@ export default async function HomePage() {
       <BridalEditBanner
         collectionSlug={bridalCollection?.slug || 'bridal-edit-2026'}
         collectionName={bridalCollection?.name || 'Bridal Edit 2026'}
+        hasLookbookPdf={hasLookbookPdf}
+        leadTimeDays={leadTimeDays}
       />
 
       {/* Craftsmanship & Custom Sizing Section */}
-      <CraftsmanshipSection />
+      <CraftsmanshipSection leadTimeDays={leadTimeDays} />
 
       {/* Social / Workshop Section */}
       <section className="bg-[#FAF7F2] py-12 pb-12">

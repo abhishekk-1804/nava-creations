@@ -1,7 +1,7 @@
 import React from 'react';
-import { ShieldCheckIcon, SparklesIcon, RefreshCwIcon } from './icons';
+import { ShieldCheckIcon, SparklesIcon, RefreshCwIcon, TruckIcon } from './icons';
 
-export function CraftsmanshipSection() {
+export function CraftsmanshipSection({ leadTimeDays = 4 }: { leadTimeDays?: number }) {
   return (
     <section className="bg-brand-cream py-16 sm:py-20 border-y border-brand-sand">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -14,8 +14,8 @@ export function CraftsmanshipSection() {
           </h2>
         </div>
 
-        {/* 3 Static, Non-Interactive Trust Pillars */}
-        <div data-testid="home-trust-pillars" className="grid grid-cols-1 md:grid-cols-3 gap-8">
+        {/* 4 Static, Non-Interactive Trust Pillars */}
+        <div data-testid="home-trust-pillars" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
           <div className="bg-white p-8 rounded-2xl border border-stone-200/90 shadow-sm text-center">
             <div className="w-14 h-14 mx-auto rounded-full bg-brand-ivory flex items-center justify-center text-brand-maroon mb-4 border border-brand-gold/30">
               <ShieldCheckIcon className="w-7 h-7" />
@@ -49,6 +49,18 @@ export function CraftsmanshipSection() {
             </h3>
             <p className="text-xs text-stone-600 leading-relaxed">
               Traditional Jadau settings finished with 1-micron 22K gold plating and protective lacquer for lasting warm ceremonial lustre.
+            </p>
+          </div>
+
+          <div data-testid="trust-box-timelines" className="bg-white p-8 rounded-2xl border border-stone-200/90 shadow-sm text-center">
+            <div className="w-14 h-14 mx-auto rounded-full bg-brand-ivory flex items-center justify-center text-brand-maroon mb-4 border border-brand-gold/30">
+              <TruckIcon className="w-7 h-7" />
+            </div>
+            <h3 className="font-serif text-xl font-medium text-stone-900 mb-2">
+              Timelines
+            </h3>
+            <p className="text-xs text-stone-600 leading-relaxed">
+              Ready to dispatch in {leadTimeDays} business days from our Bengaluru atelier with insured delivery.
             </p>
           </div>
         </div>

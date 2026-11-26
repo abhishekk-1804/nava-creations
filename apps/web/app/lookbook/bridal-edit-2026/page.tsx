@@ -1,5 +1,3 @@
-'use client';
-
 import React from 'react';
 import Link from 'next/link';
 import {
@@ -7,14 +5,18 @@ import {
   WhatsAppIcon,
   ShieldCheckIcon,
   CheckIcon,
+  ArrowRightIcon,
 } from '@/components/icons';
 import { CONFIG, buildWhatsAppLink, buildPhoneCallLink } from '@/lib/config';
-import { BANGLE_SIZES } from '@/components/bangle-size-guide-modal';
+import { BANGLE_SIZES } from '@/lib/bangle-sizing';
+import { SettingsService } from '@/lib/settings-service';
+import { isLookbookPdfAvailable } from '@/lib/lookbook-utils';
+import { PrintGuideButton } from '@/components/print-guide-button';
 
-export default function BridalLookbookPage() {
-  const handlePrint = () => {
-    window.print();
-  };
+export default async function BridalLookbookPage() {
+  const settings = await SettingsService.getSettings();
+  const hasLookbookPdf = isLookbookPdfAvailable();
+  const leadTimeDays = settings.standardLeadTimeDays;
 
   const primaryWhatsAppUrl = buildWhatsAppLink(
     'Hello NAVA Creations Bengaluru, I am reviewing the Bridal Edit 2026 Lookbook & Trousseau Guide and would like to schedule a bridal consultation.'
@@ -39,23 +41,19 @@ export default function BridalLookbookPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <a
-              href="/nava-bridal-edit-2026.pdf"
-              download="nava-bridal-edit-2026.pdf"
-              data-testid="lookbook-download-pdf-link"
-              className="inline-flex items-center gap-2 px-4 py-2 bg-brand-maroon text-white hover:bg-brand-deepMaroon rounded-lg text-xs font-semibold transition-all shadow-sm min-h-[44px]"
-            >
-              <span>Download Lookbook (PDF)</span>
-            </a>
+            {hasLookbookPdf && (
+              <a
+                href="/nava-bridal-edit-2026.pdf"
+                download="nava-bridal-edit-2026.pdf"
+                data-testid="lookbook-download-pdf-link"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border-2 border-brand-maroon text-brand-maroon hover:bg-brand-maroon hover:text-white text-xs font-semibold uppercase tracking-wider transition-all min-h-[44px] group shadow-sm"
+              >
+                <span>Download Lookbook (PDF)</span>
+                <ArrowRightIcon className="w-3.5 h-3.5 transition-transform motion-safe:group-hover:translate-x-1 motion-reduce:transform-none" />
+              </a>
+            )}
 
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-stone-300 text-stone-800 hover:bg-stone-50 rounded-lg text-xs font-semibold transition-all min-h-[44px]"
-              title="Print Guide"
-            >
-              <span>Print Guide</span>
-            </button>
+            <PrintGuideButton />
 
             <a
               href={primaryWhatsAppUrl}
@@ -117,9 +115,9 @@ export default function BridalLookbookPage() {
                 <span className="block text-[10px] uppercase tracking-wider text-brand-lightGold font-bold">Fitment</span>
                 <span className="font-serif text-sm font-semibold text-white">Sizes 2.2 to 2.10</span>
               </div>
-              <div className="p-3 bg-white/5 rounded-xl border border-brand-gold/30">
+              <div data-testid="lookbook-timelines-box" className="p-3 bg-white/5 rounded-xl border border-brand-gold/30">
                 <span className="block text-[10px] uppercase tracking-wider text-brand-lightGold font-bold">Timelines</span>
-                <span className="font-serif text-sm font-semibold text-white">7&ndash;14 Days Handcraft</span>
+                <span className="font-serif text-sm font-semibold text-white">Ready in {leadTimeDays} business days</span>
               </div>
             </div>
           </div>
@@ -398,7 +396,7 @@ export default function BridalLookbookPage() {
         </section>
       </main>
 
-      <style jsx global>{`
+      <style>{`
         @media print {
           @page {
             size: A4;

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CatalogService } from '@/lib/catalog-service';
+import { isLookbookPdfAvailable } from '@/lib/lookbook-utils';
 import { ProductCard } from '@/components/product-card';
 import { ChevronRightIcon, ArrowRightIcon, WhatsAppIcon } from '@/components/icons';
 import { buildWhatsAppLink } from '@/lib/config';
@@ -45,6 +46,7 @@ export default async function CollectionPage({ params }: CollectionPageProps) {
   }
 
   const { collection, products } = result;
+  const hasLookbookPdf = isLookbookPdfAvailable();
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://navacreations.com';
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',
@@ -91,16 +93,16 @@ export default async function CollectionPage({ params }: CollectionPageProps) {
             </p>
           )}
           <div className="pt-2 flex flex-wrap gap-4 items-center">
-            {slug === 'bridal-edit-2026' && (
+            {slug === 'bridal-edit-2026' && hasLookbookPdf && (
               <>
                 <a
                   href="/nava-bridal-edit-2026.pdf"
                   download="nava-bridal-edit-2026.pdf"
                   data-testid="collection-download-lookbook-pdf"
-                  className="inline-flex items-center gap-2 px-6 py-3 bg-brand-gold text-stone-900 rounded-lg text-xs font-bold hover:bg-brand-lightGold transition-all shadow-md min-h-[44px]"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full border-2 border-brand-gold bg-brand-gold text-stone-900 hover:bg-brand-lightGold text-xs font-bold transition-all shadow-md min-h-[44px] group"
                 >
                   <span>Download 2026 Lookbook (PDF)</span>
-                  <ArrowRightIcon className="w-3.5 h-3.5" />
+                  <ArrowRightIcon className="w-3.5 h-3.5 transition-transform motion-safe:group-hover:translate-x-1 motion-reduce:transform-none" />
                 </a>
                 <Link
                   href="/lookbook/bridal-edit-2026"
