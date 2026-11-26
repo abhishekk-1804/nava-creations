@@ -5,13 +5,30 @@ import Link from 'next/link';
 import Image from 'next/image';
 import dynamic from 'next/dynamic';
 import { ArrowRightIcon, SparklesIcon, ShieldCheckIcon } from './icons';
+import { DEFAULT_STOREFRONT_CONTENT } from '@/lib/content-settings';
 
 const BangleSizeGuideModal = dynamic(
   () => import('./bangle-size-guide-modal').then((mod) => mod.BangleSizeGuideModal),
   { ssr: false }
 );
 
-export function HeroShowcase() {
+export interface HeroShowcaseContentProps {
+  heading?: string;
+  subheading?: string;
+  primaryCtaLabel?: string;
+  primaryCtaPath?: string;
+  secondaryCtaLabel?: string;
+  secondaryCtaPath?: string;
+}
+
+export function HeroShowcase({ content }: { content?: HeroShowcaseContentProps }) {
+  const heroHeading = content?.heading || DEFAULT_STOREFRONT_CONTENT.heroHeading;
+  const heroSubheading = content?.subheading || DEFAULT_STOREFRONT_CONTENT.heroSubheading;
+  const primaryLabel = content?.primaryCtaLabel || DEFAULT_STOREFRONT_CONTENT.heroPrimaryCtaLabel;
+  const primaryPath = content?.primaryCtaPath || DEFAULT_STOREFRONT_CONTENT.heroPrimaryCtaPath;
+  const secondaryLabel = content?.secondaryCtaLabel || DEFAULT_STOREFRONT_CONTENT.heroSecondaryCtaLabel;
+  const secondaryPath = content?.secondaryCtaPath || DEFAULT_STOREFRONT_CONTENT.heroSecondaryCtaPath;
+
   const [sizeModalOpen, setSizeModalOpen] = useState(false);
   const [initialSize, setInitialSize] = useState('2.6');
 
@@ -32,31 +49,39 @@ export function HeroShowcase() {
                 <span>✦ BENGALURU ATELIER &bull; BESPOKE BRIDAL &amp; FESTIVE</span>
               </div>
 
-              <h1 className="font-serif text-3xl sm:text-5xl lg:text-5xl xl:text-6xl font-normal text-stone-900 tracking-tight leading-[1.14]">
-                Heirloom Bangles, Crafted for Your Sacred Moments.
+              <h1
+                data-testid="hero-heading"
+                className="font-serif text-3xl sm:text-5xl lg:text-5xl xl:text-6xl font-normal text-stone-900 tracking-tight leading-[1.14]"
+              >
+                {heroHeading}
               </h1>
 
-              <p className="text-sm sm:text-base lg:text-lg text-stone-600 font-normal leading-relaxed max-w-xl">
-                Discover bespoke bridal chuda ensembles, regal Jadau Kundan kadas, and hand-finished festive sets tailored to your exact wrist size in our Bengaluru studio.
+              <p
+                data-testid="hero-subheading"
+                className="text-sm sm:text-base lg:text-lg text-stone-600 font-normal leading-relaxed max-w-xl"
+              >
+                {heroSubheading}
               </p>
 
               {/* Action Buttons */}
               <div className="pt-1 flex flex-wrap items-center gap-4">
                 <Link
-                  href="/shop"
+                  href={primaryPath}
                   prefetch={true}
+                  data-testid="hero-primary-cta"
                   className="px-7 py-3 bg-brand-maroon text-white rounded-lg text-sm font-semibold hover:bg-brand-deepMaroon transition-all shadow-sm hover:shadow-md inline-flex items-center gap-2 group min-h-[44px]"
                 >
-                  <span>Explore Atelier Pieces</span>
+                  <span>{primaryLabel}</span>
                   <ArrowRightIcon className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                 </Link>
 
                 <Link
-                  href="/collections/bridal-edit-2026"
+                  href={secondaryPath}
                   prefetch={true}
+                  data-testid="hero-secondary-cta"
                   className="px-6 py-3 bg-white border border-brand-darkGold/60 text-stone-900 rounded-lg text-sm font-semibold hover:border-brand-maroon hover:text-brand-maroon transition-all shadow-xs inline-flex items-center min-h-[44px]"
                 >
-                  Bridal Edit 2026
+                  {secondaryLabel}
                 </Link>
               </div>
 

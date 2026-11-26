@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { CatalogService } from '@/lib/catalog-service';
 import { SettingsService } from '@/lib/settings-service';
+import { DEFAULT_STOREFRONT_CONTENT, resolveContentTokens } from '@/lib/content-settings';
 import { isLookbookPdfAvailable } from '@/lib/lookbook-utils';
 import { ProductCard } from '@/components/product-card';
 import { HeroShowcase } from '@/components/hero-showcase';
@@ -78,11 +79,19 @@ export default async function HomePage() {
   const bridalCollection = collections.length > 0 ? collections[0] : null;
   const hasLookbookPdf = isLookbookPdfAvailable();
   const leadTimeDays = settings.standardLeadTimeDays;
+  const heroContent = {
+    heading: resolveContentTokens(settings.heroHeading, settings),
+    subheading: resolveContentTokens(settings.heroSubheading, settings),
+    primaryCtaLabel: resolveContentTokens(settings.heroPrimaryCtaLabel, settings),
+    primaryCtaPath: settings.heroPrimaryCtaPath || DEFAULT_STOREFRONT_CONTENT.heroPrimaryCtaPath,
+    secondaryCtaLabel: resolveContentTokens(settings.heroSecondaryCtaLabel, settings),
+    secondaryCtaPath: settings.heroSecondaryCtaPath || DEFAULT_STOREFRONT_CONTENT.heroSecondaryCtaPath,
+  };
 
   return (
     <div className="space-y-14 sm:space-y-20 pb-0">
       {/* Elevated Editorial Hero with Arched Luxury Showcase Card */}
-      <HeroShowcase />
+      <HeroShowcase content={heroContent} />
 
       {/* Interactive 30-Second Wrist Sizing Strip */}
       <HomeBangleSizingStrip />

@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { CartProvider } from '@/lib/cart-context';
 import { StorefrontShell } from '@/components/storefront-shell';
+import { SettingsService } from '@/lib/settings-service';
+import { isAnnouncementActiveAt, resolveContentTokens } from '@/lib/content-settings';
 
 function resolvePublicBaseUrl(): string {
   const candidate = (
@@ -66,11 +68,17 @@ export const metadata: Metadata = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const settings = await SettingsService.getSettings();
+  const announcementActive = isAnnouncementActiveAt(settings);
+  const resolvedAnnouncementText = announcementActive
+    ? resolveContentTokens(settings.announcementText, settings)
+    : '';
+
   const orgJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'JewelryStore',
@@ -99,7 +107,15 @@ export default function RootLayout({
       </head>
       <body className="min-h-dvh bg-brand-ivory text-brand-charcoal antialiased selection:bg-brand-gold/30">
         <CartProvider>
-          <StorefrontShell>{children}</StorefrontShell>
+          <StorefrontShell
+            announcement={{
+              enabled: announcementActive,
+              text: resolvedAnnouncementText,
+              linkPath: settings.announcementLinkPath,
+            }}
+          >
+            {children}
+          </StorefrontShell>
         </CartProvider>
       </body>
     </html>

@@ -3,7 +3,7 @@
 import React from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
-import { AnnouncementBar } from './announcement-bar';
+import { AnnouncementBar, type AnnouncementBarProps } from './announcement-bar';
 import { Header } from './header';
 import { Footer } from './footer';
 import { CartNotificationBar } from './cart-notification-bar';
@@ -17,7 +17,13 @@ const CartDrawer = dynamic(
   { ssr: false }
 );
 
-export function StorefrontShell({ children }: { children: React.ReactNode }) {
+export function StorefrontShell({
+  children,
+  announcement,
+}: {
+  children: React.ReactNode;
+  announcement?: AnnouncementBarProps;
+}) {
   const pathname = usePathname() || '/';
   const isAdmin = pathname.startsWith('/admin');
 
@@ -30,7 +36,7 @@ export function StorefrontShell({ children }: { children: React.ReactNode }) {
   return (
     <div className={`flex flex-col min-h-dvh ${showMobileNav ? 'pb-16 md:pb-0' : ''}`}>
       <AnalyticsTracker />
-      <AnnouncementBar />
+      <AnnouncementBar {...announcement} />
       <Header />
       <CartDrawer />
       <CartNotificationBar />

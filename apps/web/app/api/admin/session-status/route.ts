@@ -16,27 +16,35 @@ const NO_STORE_HEADERS = {
  * Never exposes userId, email, phone, or name.
  */
 export async function GET(request: NextRequest) {
+  const isProd = process.env.NODE_ENV === 'production';
   const ipResolution = resolveClientIp(request);
   const clientIp = ipResolution.clientIp;
-  const ipHash = crypto.createHash('sha256').update(clientIp).digest('hex').slice(0, 16);
-  const rateKey = `admin-session-status:${ipHash}`;
+  const isLoopbackDev =
+    !isProd &&
+    (clientIp === '127.0.0.1' || clientIp === '::1') &&
+    !request.headers.get('x-forwarded-for');
 
-  const limitCheck = sessionStatusRateLimiter.check(rateKey, 60, 60 * 1000);
-  if (!limitCheck.allowed) {
-    return NextResponse.json(
-      { error: 'Too many requests' },
-      {
-        status: 429,
-        headers: {
-          ...NO_STORE_HEADERS,
-          'Retry-After': String(limitCheck.resetInSeconds),
-          'X-RateLimit-Limit': '60',
-          'X-RateLimit-Remaining': '0',
-        },
-      }
-    );
+  if (!isLoopbackDev) {
+    const ipHash = crypto.createHash('sha256').update(clientIp).digest('hex').slice(0, 16);
+    const rateKey = `admin-session-status:${ipHash}`;
+
+    const limitCheck = sessionStatusRateLimiter.check(rateKey, 60, 60 * 1000);
+    if (!limitCheck.allowed) {
+      return NextResponse.json(
+        { error: 'Too many requests' },
+        {
+          status: 429,
+          headers: {
+            ...NO_STORE_HEADERS,
+            'Retry-After': String(limitCheck.resetInSeconds),
+            'X-RateLimit-Limit': '60',
+            'X-RateLimit-Remaining': '0',
+          },
+        }
+      );
+    }
+    sessionStatusRateLimiter.recordFailure(rateKey, 60 * 1000);
   }
-  sessionStatusRateLimiter.recordFailure(rateKey, 60 * 1000);
 
   const adminAuth = await verifyAdminSession(request);
   if (!adminAuth) {
