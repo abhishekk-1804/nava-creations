@@ -175,8 +175,23 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
           ))}
         </div>
 
-        {/* Multi-Format Export Buttons */}
+        {/* Multi-Format Export Buttons & Test Order Toggle */}
         <div className="flex items-center gap-2 flex-wrap" data-testid="export-buttons-group">
+          <a
+            href={analytics.includeTestOrders ? '/admin' : '/admin?includeTestOrders=1'}
+            data-testid="toggle-include-test-orders"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors shadow-sm ${
+              analytics.includeTestOrders
+                ? 'bg-amber-100 border-amber-400 text-amber-950'
+                : 'bg-white border-stone-300 text-stone-700 hover:bg-stone-100'
+            }`}
+          >
+            <span>
+              {analytics.includeTestOrders
+                ? `Showing Test Orders (${analytics.testOrdersExcludedCount ?? 0})`
+                : `Test Orders Excluded (${analytics.testOrdersExcludedCount ?? 0})`}
+            </span>
+          </a>
           <button
             onClick={() => handleExport('excel')}
             data-testid="export-csv-btn"

@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { ArrowRightIcon, SparklesIcon, CheckIcon } from './icons';
+import { trackFunnelEvent } from '@/lib/analytics';
 
 interface BridalEditBannerProps {
   collectionSlug?: string;
@@ -86,6 +87,7 @@ export function BridalEditBanner({
               href="/nava-bridal-edit-2026.pdf"
               download="nava-bridal-edit-2026.pdf"
               data-testid="banner-download-lookbook-pdf"
+              onClick={() => trackFunnelEvent('lookbook_downloaded', { source: 'home_banner' })}
               className="inline-flex items-center gap-2 px-6 py-3.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-sm font-semibold border border-brand-gold/50 transition-all backdrop-blur-sm min-h-[44px]"
             >
               <SparklesIcon className="w-4 h-4 text-brand-gold" />

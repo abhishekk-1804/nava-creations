@@ -38,12 +38,21 @@ export const metadata: Metadata = {
     title: 'NAVA CREATIONS Bengaluru | Bespoke Bridal Bangles & Kundan Jewellery',
     description:
       'Handcrafted bridal bangles, regal Kundan jewellery, bespoke bridal chudas, and wedding return gifts crafted in Bengaluru, Karnataka.',
+    images: [
+      {
+        url: '/branding/nava-og-default.png',
+        width: 1200,
+        height: 630,
+        alt: 'NAVA CREATIONS Bengaluru Atelier — Bespoke Bridal Bangles & Kundan Jewellery',
+      },
+    ],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'NAVA CREATIONS Bengaluru | Bespoke Bridal Bangles & Kundan Jewellery',
     description:
-      'Handcrafted bridal bangles, regal Kundan jewellery, and custom bridal chudas crafted in Bengaluru.',
+      'Handcrafted bridal bangles, regal Kundan jewellery, bespoke bridal chudas, and wedding return gifts crafted in Bengaluru, Karnataka.',
+    images: ['/branding/nava-og-default.png'],
   },
   keywords: [
     'Handmade Bangles Bengaluru',

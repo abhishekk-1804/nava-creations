@@ -1,35 +1,32 @@
-# NAVA CREATIONS — Analytics & Event Tracking Plan (`v2`)
+# NAVA Creations v3 — Analytics Tracking & Privacy Plan
 
-## 1. Architecture & Privacy-First Consent Gating
+All storefront conversion events run through `trackFunnelEvent()` in `apps/web/lib/analytics.ts` and persist via `/api/analytics/track` (`AuditLog` `FUNNEL_EVENT` / `REFERRAL_SHARE`).
 
-- **Dispatcher (`apps/web/lib/analytics.ts`):** All funnel events dispatch non-blocking via `navigator.sendBeacon` (fallback `fetch(..., { keepalive: true })`) to `/api/analytics/track`, storing structured records in PostgreSQL `AuditLog` (`entity: 'FUNNEL_EVENT' | 'REFERRAL_SHARE'`).
-- **Environment-Driven Providers (`apps/web/components/analytics-tracker.tsx`):**
-  - **Google Analytics 4:** Loaded via `next/script` (`afterInteractive`) ONLY when `NEXT_PUBLIC_GA4_ID` is configured.
-  - **Meta Pixel:** Loaded via `next/script` (`afterInteractive`) ONLY when `NEXT_PUBLIC_META_PIXEL_ID` is configured.
-  - **Zero Hard-Coded IDs:** When these environment variables are absent, zero third-party requests are made.
-- **Consent Gate (`analyticsConsentRequired`):** Controlled in `/admin/settings` and returned via `/api/settings`. When enabled, `AnalyticsTracker` displays a non-blocking cookie banner (`analytics-consent-banner`) and holds all third-party scripts and analytics beacons until the shopper clicks **Accept Analytics** (`nava_analytics_consent=granted`). Clicking **Essential Only** stores `denied` and suppresses analytics tracking cleanly.
+## Consent Gate & PII Rules
+- Events respect the studio `analyticsConsentRequired` toggle (`setConsentRequirementFlag`) and local storage/cookie key `nava_analytics_consent` (`granted` / `denied`). Denied events drop immediately without dispatching.
+- Both `analytics.ts` and `/api/analytics/track` strip sensitive PII keys (`phone`, `email`, `utr`, `claimedUtr`, `address`, `shippingAddress`, `billingAddress`, `password`, `token`, `secret`, `customerName`) and redact raw 10+ digit numbers or email patterns before writing to `audit_logs`.
 
----
+## Core & V3 Funnel Events
 
-## 2. Standard Funnel Event Map
+| Event Name | GA4 / Meta Mapping | Trigger Location | Safe Metadata Fields |
+| --- | --- | --- | --- |
+| `view_item_list` | `view_item_list` | `/shop` filter bar render | `totalCount`, `shownCount`, `category`, `size`, `sort` |
+| `sort_applied` | Custom | `#shop-sort-select` change | `sort` |
+| `search_zero_results` | Custom | `/shop` search with `totalCount === 0` | `queryLength`, `hasDigits` (no raw PII query stored) |
+| `view_product` | `view_item` / `ViewContent` | PDP initial load | `productId`, `slug`, `pricePaise` |
+| `select_size` | Custom | PDP size chip / bottom sheet | `productId`, `size`, `variantId` |
+| `add_to_bag` | `add_to_cart` / `AddToCart` | PDP / quick add | `productId`, `variantId`, `quantity`, `pricePaise` |
+| `start_checkout` | `begin_checkout` / `InitiateCheckout` | `/checkout` mount | `itemCount`, `subtotalPaise` |
+| `gift_options_added` | Custom | `/checkout` submit when gift options set | `giftWrap`, `hidePriceOnPackingSlip`, `hasGiftMessage` |
+| `add_payment_info` | `AddPaymentInfo` | `/checkout` order submit | `paymentMethod`, `selectedUpiApp`, `totalPayablePaise`, `itemCount` |
+| `upi_intent_clicked` | Custom | Pending order UPI app deep links | `app`, `orderNumber` |
+| `payment_return_verified` | Custom | Visibility/focus return poll sees paid | `orderNumber`, `method` |
+| `order_paid` | `purchase` / `Purchase` | `/checkout/success` once confirmed (`paymentState === 'paid'` or verified COD; guarded by `nava_order_paid_tracked_<orderNumber>`) | `orderNumber`, `totalPaise`, `paymentMethod` |
+| `quote_requested` | Custom | `/corporate-gifting` quote submission | `category`, `quantityEstimate`, `hasSareePhoto` |
+| `saree_photo_uploaded` | Custom | `/corporate-gifting` saree swatch upload | `mimeType`, `sizeBytes` |
+| `lookbook_downloaded` | Custom | Bridal Edit banner PDF download | `source` |
+| `referral_share` | Custom (`REFERRAL_SHARE`) | Order success copy/WhatsApp share | `orderNumber`, `referralCode`, `action` |
 
-| Storefront Action | Internal Event Key | GA4 Event Name | Meta Pixel Event | Key Properties Logged |
-| :--- | :--- | :--- | :--- | :--- |
-| Catalogue Browse (`/shop`) | `view_item_list` | `view_item_list` | `ViewItemList` (Custom) | `totalCount`, `shownCount`, `category`, `size`, `sort` |
-| Product Detail View (`/products/[slug]`) | `view_product` | `view_item` | `ViewContent` | `productId`, `slug`, `pricePaise` |
-| Bangle Size Selection | `select_size` | `select_size` | `select_size` (Custom) | `productId`, `size`, `diameterMm` |
-| Sizing Guide Opened | `size_guide_open` | `size_guide_open` | `SizeGuideOpen` (Custom) | `initialSize` |
-| Add to Bag CTA | `add_to_bag` | `add_to_cart` | `AddToCart` | `productId`, `variantId`, `quantity`, `pricePaise` |
-| Begin Checkout (`/cart` & `/checkout`) | `start_checkout` | `begin_checkout` | `InitiateCheckout` | `subtotalPaise`, `totalItems` |
-| Payment Method Submitted (`/checkout`) | `add_payment_info` | `add_payment_info` | `AddPaymentInfo` | `paymentMethod`, `selectedUpiApp`, `totalPayablePaise` |
-| Verified Purchase (`/checkout/success`) | `order_paid` | `purchase` | `Purchase` | `orderNumber`, `valueRupees`, `paymentMethod` (deduplicated once per order via `sessionStorage`) |
-| Payment Failed or Hold Expired (`/orders/[id]`) | `payment_failed` | `payment_failed` | `PaymentFailed` (Custom) | `orderNumber`, `paymentState` (deduplicated once per order via `sessionStorage`) |
-| WhatsApp Assistance Click | `whatsapp_click` | `whatsapp_click` | `WhatsAppClick` (Custom) | `source`, `orderNumber` |
-| Referral Link Shared / Copied | `referral_share` | `referral_share` | `referral_share` (Custom) | `orderNumber`, `referralCode`, `action` |
-
----
-
-## 3. Purchase Attribution Accuracy Rule
-
-- `order_paid` / `purchase` NEVER fires on form submit, UPI deep-link click, or client-entered UTR submission.
-- It fires strictly on `/checkout/success` **only after** server confirmation (`paymentState === 'paid'` or verified COD order) and records `nava_order_paid_tracked_<orderNumber>` in `sessionStorage` so page reloads do not double-count revenue.
+## Executive Analytics Test Order Isolation
+- `orders.is_test_order` (`Order.isTestOrder`, default `false`) lets studio staff mark smoke/test orders directly in `/admin/orders` (`PATCH /api/admin/orders/[id]`).
+- `AnalyticsService.getExecutiveAnalytics({ includeTestOrders })` excludes `isTestOrder = true` from revenue, order totals, payment split, and stockout analytics by default unless `/admin?includeTestOrders=1` is toggled.

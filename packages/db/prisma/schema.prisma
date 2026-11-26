@@ -405,6 +405,7 @@ model Order {
   companyName            String?       @map("company_name")
   gstin                  String?
   quoteId                String?       @map("quote_id")
+  isTestOrder            Boolean       @default(false) @map("is_test_order")
   createdAt              DateTime      @default(now()) @map("created_at")
   updatedAt              DateTime      @updatedAt @map("updated_at")
 
@@ -421,6 +422,7 @@ model Order {
   @@index([paymentMethod])
   @@index([couponId])
   @@index([quoteId])
+  @@index([isTestOrder])
   @@map("orders")
 }
 

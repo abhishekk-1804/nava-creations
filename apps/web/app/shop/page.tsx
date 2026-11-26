@@ -22,12 +22,21 @@ export const metadata: Metadata = {
     description:
       'Filter handmade bangles and bespoke bridal chudas by size, craft material, occasion, and colour.',
     type: 'website',
+    images: [
+      {
+        url: '/branding/nava-og-default.png',
+        width: 1200,
+        height: 630,
+        alt: 'NAVA CREATIONS Shop Bridal Bangles & Kundan Jewellery',
+      },
+    ],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Shop Bridal Bangles & Kundan Jewellery | NAVA CREATIONS Bengaluru',
     description:
       'Browse Bengaluru-crafted bridal chudas, Kundan kadas, and handmade bangles.',
+    images: ['/branding/nava-og-default.png'],
   },
 };
 

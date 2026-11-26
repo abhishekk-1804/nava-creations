@@ -215,6 +215,32 @@ export default function AdminOrdersPage() {
     } catch (_e) {}
   };
 
+  const handleToggleTestOrder = async (orderNumber: string, nextValue: boolean) => {
+    try {
+      const res = await fetch(`/api/admin/orders/${orderNumber}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isTestOrder: nextValue }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setActionMessage(
+          data.message ||
+            (nextValue
+              ? `Order ${orderNumber} marked as test order.`
+              : `Order ${orderNumber} unmarked as test order.`)
+        );
+        fetchOrders(statusFilter);
+        setTimeout(() => setActionMessage(null), 4000);
+      } else {
+        setErrorMessage(data.message || 'Could not update test order flag');
+        setTimeout(() => setErrorMessage(null), 4000);
+      }
+    } catch {
+      setErrorMessage('Network error updating test order flag');
+    }
+  };
+
   const handleConfirmShipping = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!shippingOrder) return;
@@ -576,7 +602,15 @@ export default function AdminOrdersPage() {
                 {orders.map((ord) => (
                   <tr key={ord.orderNumber} className="hover:bg-stone-50/70 transition-colors">
                     <td className="p-3.5 font-mono font-semibold text-brand-maroon whitespace-nowrap">
-                      {ord.orderNumber}
+                      <span>{ord.orderNumber}</span>
+                      {ord.isTestOrder && (
+                        <span
+                          data-testid="test-order-badge"
+                          className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-sans uppercase"
+                        >
+                          TEST
+                        </span>
+                      )}
                     </td>
                     <td className="p-3.5">
                       <span className="font-medium text-stone-900 block">{ord.shippingAddress.name}</span>
@@ -687,6 +721,20 @@ export default function AdminOrdersPage() {
                             Refund
                           </button>
                         )}
+
+                        {/* Toggle Test Order Flag */}
+                        <button
+                          type="button"
+                          data-testid="toggle-test-order-btn"
+                          onClick={() => handleToggleTestOrder(ord.orderNumber, !ord.isTestOrder)}
+                          className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+                            ord.isTestOrder
+                              ? 'bg-amber-100 text-amber-950 border-amber-300 hover:bg-amber-200'
+                              : 'bg-white text-stone-600 border-stone-300 hover:bg-stone-100'
+                          }`}
+                        >
+                          {ord.isTestOrder ? 'Unmark Test' : 'Mark Test'}
+                        </button>
 
                         {/* Cancel Pre-Dispatch */}
                         {ord.status !== 'SHIPPED' && ord.status !== 'DELIVERED' && ord.status !== 'CANCELLED' && (

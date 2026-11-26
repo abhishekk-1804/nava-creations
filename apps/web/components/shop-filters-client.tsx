@@ -81,7 +81,13 @@ export function ShopFiltersClient({
       size: activeFilters.size || null,
       sort: activeFilters.sort || 'recommended',
     });
-  }, [totalCount, shownCount, activeFilters.category, activeFilters.size, activeFilters.sort]);
+    if (activeFilters.search && totalCount === 0) {
+      trackFunnelEvent('search_zero_results', {
+        queryLength: activeFilters.search.trim().length,
+        hasDigits: /\d{4,}/.test(activeFilters.search),
+      });
+    }
+  }, [totalCount, shownCount, activeFilters.category, activeFilters.size, activeFilters.sort, activeFilters.search]);
 
   const buildUrl = (updates: Record<string, string | undefined>) => {
     const currentParams = new URLSearchParams(
@@ -190,7 +196,11 @@ export function ShopFiltersClient({
               id="shop-sort-select"
               data-testid="shop-sort-select"
               value={activeFilters.sort || 'recommended'}
-              onChange={(e) => applyUpdate({ sort: e.target.value === 'recommended' ? undefined : e.target.value })}
+              onChange={(e) => {
+                const nextSort = e.target.value;
+                trackFunnelEvent('sort_applied', { sort: nextSort });
+                applyUpdate({ sort: nextSort === 'recommended' ? undefined : nextSort });
+              }}
               className="text-xs border border-stone-300 rounded-lg px-2.5 py-2 bg-white text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[40px]"
             >
               {SORT_OPTIONS.map((opt) => (

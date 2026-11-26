@@ -11,11 +11,13 @@ import { CheckIcon, WhatsAppIcon, SparklesIcon, ShieldCheckIcon, ArrowRightIcon 
 interface CorporateGiftingClientProps {
   featuredProducts: ProductDto[];
   bankTransferThresholdPaise: number;
+  faqs?: Array<{ question: string; answer: string }>;
 }
 
 export function CorporateGiftingClient({
   featuredProducts,
   bankTransferThresholdPaise,
+  faqs = [],
 }: CorporateGiftingClientProps) {
   const [mountTimestamp] = useState<number>(() => Date.now());
   const [enquiryCategory, setEnquiryCategory] = useState<'CORPORATE' | 'EVENT'>('CORPORATE');
@@ -562,6 +564,39 @@ export function CorporateGiftingClient({
           </div>
         </aside>
       </section>
+
+      {faqs.length > 0 && (
+        <section
+          data-testid="corporate-gifting-faq"
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16"
+        >
+          <div className="bg-white rounded-2xl border border-brand-sand p-6 sm:p-8 shadow-sm space-y-5">
+            <div>
+              <span className="text-xs uppercase tracking-widest text-brand-darkGold font-semibold block mb-1">
+                Common Questions
+              </span>
+              <h2 className="font-serif text-2xl text-stone-900">
+                Corporate &amp; Return Gifting FAQs
+              </h2>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {faqs.map((faq) => (
+                <div
+                  key={faq.question}
+                  className="p-4 rounded-xl bg-brand-ivory border border-brand-sand/70 space-y-1.5"
+                >
+                  <h3 className="font-serif text-sm font-semibold text-stone-900">
+                    {faq.question}
+                  </h3>
+                  <p className="text-xs text-stone-600 leading-relaxed">
+                    {faq.answer}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

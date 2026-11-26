@@ -625,6 +625,13 @@ export default function CheckoutPage() {
       totalPayablePaise,
       itemCount: items.length,
     });
+    if (formData.giftWrap || formData.hidePriceOnPackingSlip || formData.giftMessage.trim()) {
+      trackFunnelEvent('gift_options_added', {
+        giftWrap: Boolean(formData.giftWrap),
+        hidePriceOnPackingSlip: Boolean(formData.hidePriceOnPackingSlip),
+        hasGiftMessage: Boolean(formData.giftMessage.trim()),
+      });
+    }
     const cleanPhone = formData.phone.replace(/[\s-]/g, '');
     const combinedAddressLine2 = [formData.addressLine2.trim(), formData.landmark.trim() ? `Landmark: ${formData.landmark.trim()}` : '']
       .filter(Boolean)

@@ -15,12 +15,20 @@ export type FunnelEventName =
   | 'begin_checkout'
   | 'add_payment_info'
   | 'upi_intent_open'
+  | 'upi_intent_clicked'
+  | 'payment_return_verified'
   | 'order_paid'
   | 'purchase'
   | 'payment_failed'
   | 'whatsapp_click'
   | 'size_guide_open'
-  | 'referral_share';
+  | 'referral_share'
+  | 'sort_applied'
+  | 'search_zero_results'
+  | 'gift_options_added'
+  | 'quote_requested'
+  | 'saree_photo_uploaded'
+  | 'lookbook_downloaded';
 
 export const ANALYTICS_CONSENT_STORAGE_KEY = 'nava_analytics_consent';
 

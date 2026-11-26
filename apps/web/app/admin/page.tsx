@@ -17,10 +17,18 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-export default async function AdminDashboardPage() {
+export default async function AdminDashboardPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ includeTestOrders?: string }>;
+}) {
   await requireAdminPageSession();
+  const params = searchParams ? await searchParams : {};
+  const includeTestOrders =
+    params.includeTestOrders === '1' || params.includeTestOrders === 'true';
+
   const [analytics, productsResult, categories, collections] = await Promise.all([
-    AnalyticsService.getExecutiveAnalytics(),
+    AnalyticsService.getExecutiveAnalytics({ includeTestOrders }),
     CatalogService.getPublishedProducts({ limit: 50 }),
     CatalogService.getCategories(),
     CatalogService.getPublishedCollections(),

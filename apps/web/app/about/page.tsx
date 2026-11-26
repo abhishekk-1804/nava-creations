@@ -13,11 +13,20 @@ export const metadata: Metadata = {
     title: 'About the Workshop | NAVA CREATIONS Bengaluru',
     description: 'Inside NAVA CREATIONS Bengaluru jewellery atelier — hand-assembled bangles, standard wrist sizing, and protective keepsake boxes.',
     type: 'website',
+    images: [
+      {
+        url: '/branding/nava-og-default.png',
+        width: 1200,
+        height: 630,
+        alt: 'NAVA CREATIONS Bengaluru Workshop',
+      },
+    ],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'About the Workshop | NAVA CREATIONS Bengaluru',
     description: 'Artisanal handmade bangles and bridal jewellery crafted in Bengaluru.',
+    images: ['/branding/nava-og-default.png'],
   },
 };
 

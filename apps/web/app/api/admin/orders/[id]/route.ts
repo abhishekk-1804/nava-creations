@@ -35,7 +35,7 @@ export async function PATCH(
     const { id } = await params;
     const body = await request.json();
 
-    if (!body.status && !body.courierAwb && !body.rtoAwb) {
+    if (!body.status && !body.courierAwb && !body.rtoAwb && typeof body.isTestOrder !== 'boolean') {
       return NextResponse.json(
         { error: 'No update fields provided' },
         { status: 400 }
@@ -45,6 +45,21 @@ export async function PATCH(
     const order = await OrderService.getAdminOrder(id);
     if (!order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+
+    if (typeof body.isTestOrder === 'boolean') {
+      const updated = await OrderService.setTestOrderFlag(
+        order.orderNumber,
+        body.isTestOrder,
+        session.userId
+      );
+      return NextResponse.json({
+        success: true,
+        order: OrderService.sanitizeOrder(updated),
+        message: body.isTestOrder
+          ? 'Order marked as test order (excluded from studio analytics).'
+          : 'Order unmarked as test order (included in studio analytics).',
+      });
     }
 
     const targetStatus = (body.status as OrderStatus) || order.status;

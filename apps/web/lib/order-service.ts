@@ -139,6 +139,7 @@ export interface OrderDto {
   companyName?: string | null;
   gstin?: string | null;
   quoteId?: string | null;
+  isTestOrder?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -1130,6 +1131,7 @@ export class OrderService {
             companyName: (order as any).companyName || null,
             gstin: (order as any).gstin || null,
             quoteId: (order as any).quoteId || null,
+            isTestOrder: Boolean((order as any).isTestOrder),
             items: order.items.map((i: any) => ({
               id: i.id,
               variantId: i.variantId,
@@ -1948,6 +1950,41 @@ export class OrderService {
   }
 
   /**
+   * Flags or unflags an order as a synthetic/smoke test order so studio analytics exclude it by default.
+   */
+  static async setTestOrderFlag(
+    orderNumber: string,
+    isTestOrder: boolean,
+    updatedBy?: string
+  ): Promise<OrderDto> {
+    const order = await this.getOrder(orderNumber);
+    if (!order) {
+      throw new NotFoundError(`Order ${orderNumber} not found.`);
+    }
+    order.isTestOrder = Boolean(isTestOrder);
+    order.updatedAt = new Date();
+
+    if (isDatabaseAvailable()) {
+      await prisma.order.update({
+        where: { orderNumber },
+        data: { isTestOrder: Boolean(isTestOrder) },
+      });
+      await prisma.auditLog.create({
+        data: {
+          userId: updatedBy || null,
+          action: isTestOrder ? 'ORDER_MARKED_TEST' : 'ORDER_UNMARKED_TEST',
+          entity: 'Order',
+          entityId: order.id,
+          newValues: { orderNumber: order.orderNumber, isTestOrder: Boolean(isTestOrder) },
+        },
+      }).catch(() => {});
+    }
+
+    memoryOrders.set(order.orderNumber, order);
+    return order;
+  }
+
+  /**
    * Lists orders for administrative oversight.
    * Authoritatively queries Prisma PostgreSQL when database is available,
    * falling back to in-memory store in offline/development mode.
@@ -1959,6 +1996,7 @@ export class OrderService {
     search?: string;
     dateFrom?: string;
     dateTo?: string;
+    excludeTestOrders?: boolean;
     limit?: number;
     page?: number;
   }): Promise<{ items: OrderDto[]; total: number }> {
@@ -1984,6 +2022,9 @@ export class OrderService {
         }
         if (filters?.paymentMethod) {
           where.paymentMethod = filters.paymentMethod;
+        }
+        if (filters?.excludeTestOrders) {
+          where.isTestOrder = false;
         }
         if (filters?.dateFrom || filters?.dateTo) {
           const createdRange: Record<string, Date> = {};
@@ -2056,6 +2097,7 @@ export class OrderService {
             companyName: (order as any).companyName || null,
             gstin: (order as any).gstin || null,
             quoteId: (order as any).quoteId || null,
+            isTestOrder: Boolean((order as any).isTestOrder),
             items: order.items.map((i) => ({
               id: i.id,
               variantId: i.variantId,

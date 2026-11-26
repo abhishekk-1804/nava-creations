@@ -210,7 +210,7 @@ export function OrderDetailClient({
     if (!order) return;
     const isOrderConfirmed = checkOrderPaymentVerified(order);
 
-    const fetchStatusAndNotifications = async () => {
+    const fetchStatusAndNotifications = async (fromReturn = false) => {
       try {
         const search = typeof window !== 'undefined' ? window.location.search : '';
         const res = await fetch(`/api/orders/${orderNumber}/payment-status${search}`, { cache: 'no-store' });
@@ -227,6 +227,12 @@ export function OrderDetailClient({
             if (orderRes.ok) {
               const orderData = await orderRes.json();
               if (orderData?.order) {
+                if (fromReturn && checkOrderPaymentVerified(orderData.order)) {
+                  trackFunnelEvent('payment_return_verified', {
+                    orderNumber: orderData.order.orderNumber,
+                    method: orderData.order.paymentMethod,
+                  });
+                }
                 setOrder(orderData.order);
               }
             }
@@ -257,7 +263,7 @@ export function OrderDetailClient({
       const handleVisibilityOrFocus = () => {
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         setUpiReturnChecking(true);
-        fetchStatusAndNotifications().finally(() => {
+        fetchStatusAndNotifications(true).finally(() => {
           setTimeout(() => setUpiReturnChecking(false), 2500);
         });
       };
@@ -1480,6 +1486,7 @@ export function OrderDetailClient({
                           <a
                             href={upiIntent?.appDeepLinks?.gpay || `tez://upi/pay?${npciQueryString}`}
                             data-testid="gpay-deep-link"
+                            onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'gpay', orderNumber: order.orderNumber })}
                             className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800"
                           >
                             Google Pay
@@ -1487,6 +1494,7 @@ export function OrderDetailClient({
                           <a
                             href={upiIntent?.appDeepLinks?.phonepe || `phonepe://pay?${npciQueryString}`}
                             data-testid="phonepe-deep-link"
+                            onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'phonepe', orderNumber: order.orderNumber })}
                             className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-purple-700 text-white rounded-lg text-xs font-semibold hover:bg-purple-800"
                           >
                             PhonePe
@@ -1494,6 +1502,7 @@ export function OrderDetailClient({
                           <a
                             href={upiIntent?.appDeepLinks?.paytm || `paytmmp://pay?${npciQueryString}`}
                             data-testid="paytm-deep-link"
+                            onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'paytm', orderNumber: order.orderNumber })}
                             className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700"
                           >
                             Paytm
@@ -1501,6 +1510,7 @@ export function OrderDetailClient({
                           <a
                             href={upiIntent?.appDeepLinks?.bhim || `upi://pay?${npciQueryString}`}
                             data-testid="bhim-deep-link"
+                            onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'bhim', orderNumber: order.orderNumber })}
                             className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-emerald-700 text-white rounded-lg text-xs font-semibold hover:bg-emerald-800"
                           >
                             Other UPI App

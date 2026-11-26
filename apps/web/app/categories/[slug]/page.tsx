@@ -29,8 +29,25 @@ export async function generateMetadata({ params }: CategoryPageProps): Promise<M
     title: `${name} | NAVA CREATIONS Bengaluru`,
     description,
     alternates: { canonical: `/categories/${slug}` },
-    openGraph: { title: `${name} | NAVA CREATIONS Bengaluru`, description, type: 'website' },
-    twitter: { card: 'summary_large_image', title: `${name} | NAVA CREATIONS`, description },
+    openGraph: {
+      title: `${name} | NAVA CREATIONS Bengaluru`,
+      description,
+      type: 'website',
+      images: [
+        {
+          url: '/branding/nava-og-default.png',
+          width: 1200,
+          height: 630,
+          alt: `${name} — NAVA CREATIONS Bengaluru`,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: `${name} | NAVA CREATIONS`,
+      description,
+      images: ['/branding/nava-og-default.png'],
+    },
   };
 }
 

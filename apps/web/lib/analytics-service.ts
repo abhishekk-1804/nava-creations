@@ -65,6 +65,8 @@ export interface ExecutiveAnalyticsDto {
   netMarginRupees: number;
   marketingConversionRate: number; // e.g. 3.85%
   marketingRoas: number; // e.g. 4.8x
+  includeTestOrders?: boolean;
+  testOrdersExcludedCount?: number;
   dailyTrends: DailyFinancialMetric[];
   categoryBreakdown: CategoryRevenueMetric[];
   sizeDistribution: SizeDistributionMetric[];
@@ -119,18 +121,27 @@ export class AnalyticsService {
    * Retrieves executive-level financial analytics and 30-day performance trends.
    * Pulls real order aggregates from PostgreSQL and supplements missing day windows.
    */
-  static async getExecutiveAnalytics(): Promise<ExecutiveAnalyticsDto> {
+  static async getExecutiveAnalytics(options?: {
+    includeTestOrders?: boolean;
+  }): Promise<ExecutiveAnalyticsDto> {
+    const includeTestOrders = Boolean(options?.includeTestOrders);
     try {
-      const orders = await prisma.order.findMany({
-        select: {
-          id: true,
-          totalPaise: true,
-          paymentMethod: true,
-          status: true,
-          createdAt: true,
-        },
-        orderBy: { createdAt: 'asc' },
-      });
+      const [orders, testOrdersExcludedCount] = await Promise.all([
+        prisma.order.findMany({
+          where: includeTestOrders ? undefined : { isTestOrder: false },
+          select: {
+            id: true,
+            totalPaise: true,
+            paymentMethod: true,
+            status: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: 'asc' },
+        }),
+        prisma.order.count({
+          where: { isTestOrder: true },
+        }),
+      ]);
 
       // Aggregate total gross revenue from all orders
       const totalPaise = orders.reduce((sum, o) => sum + (o.totalPaise || 0), 0);
@@ -314,6 +325,8 @@ export class AnalyticsService {
         netMarginRupees,
         marketingConversionRate,
         marketingRoas,
+        includeTestOrders,
+        testOrdersExcludedCount,
         dailyTrends,
         categoryBreakdown,
         sizeDistribution,
@@ -337,6 +350,8 @@ export class AnalyticsService {
         netMarginRupees: Math.round(grossRev * 0.242),
         marketingConversionRate: 3.85,
         marketingRoas: 4.8,
+        includeTestOrders,
+        testOrdersExcludedCount: 0,
         dailyTrends: synthetic,
         categoryBreakdown: [
           { name: 'Kundan Artistry', sharePercent: 42, revenueRupees: Math.round(grossRev * 0.42), color: '#4A1525' },

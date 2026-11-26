@@ -30,12 +30,21 @@ export const metadata: Metadata = {
       'Bespoke handcrafted bridal chudas, Kundan kadas, and wedding gift boxes from our Bengaluru atelier.',
     type: 'website',
     locale: 'en_IN',
+    images: [
+      {
+        url: '/branding/nava-og-default.png',
+        width: 1200,
+        height: 630,
+        alt: 'NAVA CREATIONS Bengaluru — Bespoke Bridal Bangles & Kundan Jewellery',
+      },
+    ],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'NAVA CREATIONS Bengaluru | Bespoke Bridal Bangles & Kundan Jewellery',
     description:
       'Bespoke handcrafted bridal chudas and Kundan kadas crafted in Bengaluru.',
+    images: ['/branding/nava-og-default.png'],
   },
 };
 
