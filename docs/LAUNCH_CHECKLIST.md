@@ -5,8 +5,8 @@ Use this checklist before promoting branch `feat/nava-v2` to production.
 ## 1. Database Backup, Migration & RLS Verification
 - [ ] Run an external `pg_dump` backup outside the repository folder (`../nava-db-backup/`) before applying any schema changes (`docs/APPLY_TO_REAL_DB.md`).
 - [ ] Verify the dump restores cleanly on a staging copy before touching the target database.
-- [ ] Run `npx prisma migrate deploy --schema=packages/db/prisma/schema.prisma` using `DIRECT_URL` (`nava_migrator` table owner) to apply `2026112501_v2_security_and_payment_state` and `2026112502_wallet_ledger_table`.
-- [ ] Apply/verify Row Level Security (`ENABLE ROW LEVEL SECURITY`, `nava_app_all` policy, and `anon`/`authenticated` restrictions) for all 31 tables including `otp_verifications` and `wallet_ledger`.
+- [ ] Run `npx prisma migrate deploy --schema=packages/db/prisma/schema.prisma` using `DIRECT_URL` (`nava_migrator` table owner) to apply `2026112501_v2_security_and_payment_state`, `2026112502_wallet_ledger_table`, `2026112601_v3_product_genuine_mrp`, `2026112602_v3_store_settings_no_default_vpa`, `2026112603_v3_b2b_corporate_gifting`, and `2026112604_v3_order_test_flag`.
+- [ ] Apply/verify Row Level Security (`ENABLE ROW LEVEL SECURITY`, `nava_app_all` policy, and `anon`/`authenticated` restrictions) for all **34** tables including `otp_verifications`, `wallet_ledger`, `saree_uploads`, `quotes`, and `quote_items`.
 - [ ] Verify unique database index `payments_verified_transaction_id_key` (`payments.verified_transaction_id`) and `wallet_ledger_idempotency_key_key` (`wallet_ledger.idempotency_key`).
 - [ ] Run sequential order-number backfill (`NAV-YYYY-XXXX` -> `legacy_order_number` + random 12-char `NAV-*` `order_number`) if legacy orders exist.
 - [ ] Audit `categories`, `collections`, and `products` for any leftover test fixtures (`Test Category*`, `Variants Cat *`, `Inv Cat *`, `Integration Test*`) and delete only after read-only `SELECT` verification.
@@ -45,7 +45,11 @@ Use this checklist before promoting branch `feat/nava-v2` to production.
   - `gstStatus` (`none` until CA signs off GSTIN, HSN codes, and sequential GST invoice series)
   - `paymentApproverRoles` (`SUPER_ADMIN`, `STORE_MANAGER`)
   - `analyticsConsentRequired` (enable `true` if requiring explicit visitor opt-in banner)
-- [ ] Owner confirms transit insurance coverage policy before re-introducing any `"100% Insured"` phrasing.
+  - `retainedOrderDays` (`365`) & `retainedSessionDays` (`90`)
+  - B2B Studio Current Account Details (`bankTransferThresholdPaise = 2500000`, beneficiary bank name, current account number, IFSC for `₹25,000+` NEFT quotes)
+- [ ] Replace the DPDP Act 2023 Grievance Officer placeholder in `apps/web/app/policies/privacy/page.tsx` (`docs/OPEN_QUESTIONS.md` #10) with the named officer's full details.
+- [ ] Configure `NAVA_PRIVATE_UPLOAD_DIR` persistent storage path outside `public/` if deploying multi-container/serverless (`data/saree-uploads/` default).
+- [ ] Owner confirms transit insurance coverage policy and `1-Micron 22K Gold Plating` supplier micron certificate (`docs/CLAIMS_AUDIT.md`, `docs/OPEN_QUESTIONS.md`).
 - [ ] Register & get Meta Business approval for the 4 utility templates in `docs/whatsapp-templates.md`.
 
 ## 5. Pre-Launch Build, Dependency Audit & Live ₹1–₹10 UPI Smoke Test

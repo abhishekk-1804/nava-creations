@@ -18,10 +18,14 @@ Execute `/api/cron/release-reservations` **every 1 to 5 minutes** using an exter
 
 ### What the Cron Job Performs
 
-1. Expires `awaiting_payment` inventory reservations older than the 15-minute checkout TTL, sets `payment_state = 'expired'`, and returns held stock to `available_qty`.
+1. Expires `awaiting_payment` inventory reservations older than the configured checkout TTL (default `10` minutes via `paymentWindowMinutes`), sets `payment_state = 'expired'`, and returns held stock to `available_qty`.
 2. Pauses expiry countdowns whenever `under_review` applies; emits an `ADMIN_ALERT_UNDER_REVIEW_OVERDUE` audit alert when an `under_review` order hits the 24-hour verification cap.
 3. Credits deferred cashback and friend-referral wallet rewards only for `DELIVERED` orders whose configurable `returnWindowDays` (default 7 days) has elapsed without return or cancellation.
-4. Records execution telemetry into `store_settings` (`last_cron_release_reservations`) and `audit_logs` (`SYSTEM_CRON / release-reservations`).
+4. Purges expired private saree swatch uploads (`saree_uploads` rows + unlinked files under `NAVA_PRIVATE_UPLOAD_DIR` / `data/saree-uploads/`) and sweeps expired `customer_sessions`, `admin_sessions`, `otp_verifications`, and `password_reset_tokens` past `retainedSessionDays` (`90` days default).
+5. Records execution telemetry into `store_settings` (`last_cron_release_reservations`) and `audit_logs` (`SYSTEM_CRON / release-reservations`).
+
+### Private Upload Storage (`data/saree-uploads/`)
+- Corporate & Event Gifting saree reference images are stripped of EXIF/XMP/comment chunks and stored outside `public/` under `NAVA_PRIVATE_UPLOAD_DIR` (defaults to `<repoRoot>/data/saree-uploads/`). Mount persistent private disk volume or object storage before multi-instance scaling.
 
 ### Monitoring Cron Health (Admin UI & API)
 

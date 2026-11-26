@@ -75,3 +75,35 @@ This guide walks through a complete end-to-end manual QA pass on a staging/local
    - Submit a customer wrist-photo review on a `DELIVERED` order's PDP (`verified purchase`) -> moderate `PUBLISHED` / `HIDDEN` in `/admin/reviews` -> verify PDP rating count and gallery strip update accordingly.
 6. Visit `/admin/settings` and `/admin/audit`:
    - Change `Standard Dispatch Lead Time (Days)` and `Analytics Consent Banner`, save, reload to verify persistence, restore original values, then filter `/admin/audit` by `ORDER_PAYMENT` to verify every action was logged cleanly.
+
+---
+
+## 6. V3 B2C Polish (`Shop Ranking`, `Payment Calm Timer`, `Success Ordering`, `Lookbook PDF`)
+1. **Honest Ranking & Genuine MRP (`/shop`, `/admin/products/[id]`):**
+   - Confirm seeded pieces with `isGenuineMrp = false` show **no** strike-through MRP or `"% Off"` badges.
+   - Search `"tamboolam"`, `"chooda"`, and `"resham"` -> verify synonym matches render cleanly.
+   - Search a non-existent keyword -> confirm empty state surfaces helpful category pills, WhatsApp inquiry link, and corporate gifting quote CTA.
+2. **Payment Screen Declutter & Calm Timer (`/orders/[orderNumber]`):**
+   - On an unpaid UPI order: confirm timer starts at 10 minutes, `Copy UPI ID` copies your real `MERCHANT_UPI_VPA`, payment details accordion starts collapsed, `"Already paid?"` stays hidden for the configured 120 seconds, and timeline/referral/WhatsApp notifications/care tips stay hidden until payment verification succeeds.
+3. **Success Screen Ordering (`/checkout/success`):**
+   - Confirm verified order header + total + `Track Your Order` / `Continue Shopping` appear **above** the Share card, celebration runs once per order, and referral amounts match `/admin/settings`.
+4. **Lookbook PDF (`/`, `/collections/bridal-edit-2026`, `/lookbook/bridal-edit-2026`):**
+   - Click `"Download 2026 Lookbook (PDF)"` -> confirm `/nava-bridal-edit-2026.pdf` downloads a multi-page PDF without error.
+
+## 7. V3 B2B, Event Gifting & Private Saree Swatch Uploads
+1. Visit `/corporate-gifting`:
+   - Upload a valid JPEG/PNG/WebP saree reference image (<= 5 MB) -> confirm upload succeeds; attempt uploading a non-image renamed `.jpg` -> confirm `422` rejection.
+   - Submit an event/corporate quote request (e.g., `25` sets, optional GSTIN) -> confirm `ENQ-*` reference renders cleanly alongside prefilled WhatsApp concierge link.
+2. In `/admin/enquiries`:
+   - Open the saree reference preview (`/api/admin/uploads/saree/[id]`) -> confirm image renders only for logged-in admin (unauthenticated access returns `401`).
+   - Build and send a formal quote (`>= ₹25,000`) -> copy generated `/quote/<token>` link.
+3. Open `/quote/<token>` as customer:
+   - Confirm NEFT/RTGS bank transfer option appears above `bankTransferThresholdPaise`, enable `Gift Wrap` + custom note + `Hide Price on Packing Slip`, and accept the quote.
+   - Open `/admin/orders/[orderNumber]/packing-slip` -> verify `"Gift Shipment"` formatting hides unit/total prices cleanly.
+
+## 8. V3 Mobile-First, Sharing SEO & Privacy Retention
+1. **Mobile (`360x640`, `390x844`, `393x851`):**
+   - Confirm zero horizontal scroll (`scrollWidth <= clientWidth`), bottom nav appears on `/` & `/shop` without overlapping WhatsApp CTA, bottom nav hides cleanly on `/products/*`, `/checkout`, `/orders/*`, and `/corporate-gifting`, PDP sticky bottom bar opens the bottom-sheet size picker, and zoom lightbox toggles `2x` cleanly.
+2. **Analytics Test Orders & Privacy (`/admin`, `/admin/orders`, `/admin/settings`, `/policies/privacy`):**
+   - Mark any smoke order as `Test Order` in `/admin/orders` -> confirm `/admin` excludes it by default (`Test Orders Excluded`) unless `?includeTestOrders=1` is toggled.
+   - Update retention days in `/admin/settings` (`retainedOrderDays`, `retainedSessionDays`), test anonymizing a disposable customer account (`POST /api/admin/customers/[id]/anonymize`), and confirm `audit_logs` records `CUSTOMER_DATA_ANONYMIZED` with zero raw PII.
