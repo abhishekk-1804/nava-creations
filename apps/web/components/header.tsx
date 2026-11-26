@@ -14,6 +14,7 @@ import {
   WhatsAppIcon,
   UserIcon,
 } from './icons';
+import { StudioAdminLink } from './studio-admin-link';
 
 export function Header() {
   const pathname = usePathname();
@@ -126,6 +127,9 @@ export function Header() {
                 <UserIcon className="w-5 h-5" />
               </Link>
 
+              {/* Studio Admin Link (Hydrated only for signed-in Admin sessions) */}
+              <StudioAdminLink variant="desktop" />
+
               {/* Shopping Bag Trigger */}
               <div className="relative">
                 <button
@@ -226,6 +230,10 @@ export function Header() {
                   </span>
                   <ChevronRightIcon className="w-4 h-4 text-brand-maroon" />
                 </Link>
+                <StudioAdminLink
+                  variant="mobile"
+                  onNavigate={() => setMobileMenuOpen(false)}
+                />
                 {navLinks.map((link) => (
                   <Link
                     key={link.href}

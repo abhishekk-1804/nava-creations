@@ -16,6 +16,7 @@ import {
   ArrowRightIcon,
 } from '@/components/icons';
 import { formatIndianDate } from '@/lib/format-utils';
+import { StudioAdminLink } from '@/components/studio-admin-link';
 
 interface CustomerUser {
   id: string;
@@ -377,10 +378,11 @@ export default function CustomerAccountPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 self-stretch sm:self-auto justify-end">
+          <div className="flex flex-wrap items-center gap-3 self-stretch sm:self-auto justify-end">
+            <StudioAdminLink variant="account" />
             <button
               onClick={handleLogout}
-              className="px-4 py-2 text-xs text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-lg transition-colors font-medium"
+              className="px-4 py-2 text-xs text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-lg transition-colors font-medium min-h-[44px]"
             >
               Log Out
             </button>
