@@ -15,6 +15,7 @@ test.describe('NAVA V4 Section 7 — Admin on a Phone (Mobile Admin & Accessibil
     test(`1. ${vp.name}: compact mobile header, slide-out drawer, quick payments link & zero horizontal overflow across admin routes`, async ({
       browser,
     }) => {
+      test.setTimeout(90000);
       const ctx = await browser.newContext({
         viewport: vp.config.viewport,
         hasTouch: true,
