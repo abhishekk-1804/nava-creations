@@ -211,3 +211,6 @@
 ## V4 Section 8 — Security, Mutation Check & Regression
 - **V4 Mutation Audit (`docs/MUTATION_CHECK_V4.md`):** Executed and killed all **6** V4 security/content/audit mutations (`#18` content editor role check, `#19` HTML/script rejection, `#20` `javascript:`/`//` link rejection, `#21` `session-status` admin check, `#22` `STOREFRONT_CONTENT` audit logging, `#23` token whitelist), bringing combined mutation coverage to **23 / 23**. Strengthened `e2e/v4-content-settings.spec.ts` to assert a unique `heroHeading` value in `recentChanges` so stale audit rows cannot mask missing audit writes.
 - **Dependency & Bundle Security:** Re-verified `pnpm audit --prod` (`0` vulnerabilities), `verify-no-test-bypass-in-build.js`, and `verify-gateb-roles-and-rls.js`.
+
+## V4 Section 9 & 10 — Documentation & Final Certification
+- **Handover Documentation (`docs/MANUAL_TEST_PLAN.md`, `docs/LAUNCH_CHECKLIST.md`, `docs/FINAL_REPORT_4.md`):** Added V4 manual QA walkthroughs (Studio Admin link, `/admin/content`, gifting/bulk controls, Owner Dashboard, and mobile `/admin/payments` bottom-sheet flow), V4 launch checklist items, and compiled `FINAL_REPORT_4.md` with commit hashes, `23 / 23` mutation results, updated test notes, and pre-launch owner actions.

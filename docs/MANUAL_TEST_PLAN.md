@@ -107,3 +107,18 @@ This guide walks through a complete end-to-end manual QA pass on a staging/local
 2. **Analytics Test Orders & Privacy (`/admin`, `/admin/orders`, `/admin/settings`, `/policies/privacy`):**
    - Mark any smoke order as `Test Order` in `/admin/orders` -> confirm `/admin` excludes it by default (`Test Orders Excluded`) unless `?includeTestOrders=1` is toggled.
    - Update retention days in `/admin/settings` (`retainedOrderDays`, `retainedSessionDays`), test anonymizing a disposable customer account (`POST /api/admin/customers/[id]/anonymize`), and confirm `audit_logs` records `CUSTOMER_DATA_ANONYMIZED` with zero raw PII.
+
+## 9. V4 Studio Admin Access, Content Control, Owner Dashboard & Mobile Admin
+1. **Studio Admin Link on Storefront (`/`, `/account`, `/checkout`):**
+   - Visit `/` in Incognito (not signed in as admin) -> view page source (`Ctrl+U`) and confirm `"Studio Admin"` does **not** appear in raw HTML or header.
+   - Sign in at `/admin/login` (any of the 4 admin roles) -> visit `/` -> confirm `"Studio Admin"` link appears in desktop header, mobile menu drawer (never as a 6th tab on the 5-tab mobile bottom nav), and `/account`; confirm it stays hidden on `/checkout`, `/checkout/success`, `/orders/*`, and `/quote/*`.
+   - Click `"Studio Admin"` -> confirm `/admin` opens; click `"Back to store"` to return to `/` and `"End Session"` to sign out cleanly.
+2. **Content & Appearance (`/admin/content`):**
+   - Edit Announcement Bar text using `{freeShippingThreshold}` or `{leadTimeDays}` and Homepage Hero heading -> verify live Desktop & `360px` Mobile preview updates immediately -> save -> reload `/` and confirm live storefront reflects the change without server restart.
+   - Test schedule dates (past/future) and disabling Announcement Bar -> confirm it hides cleanly on `/` with zero layout shift.
+   - Test `Reset to default` and one-click `Restore` from `Recent Content Changes`; test an `ORDER_OPERATOR` login -> confirm `/admin/content` is read-only and API `PATCH` returns `403`.
+3. **Gifting & Bulk Controls (`/admin/settings`):**
+   - In the `"Gifting and Bulk Orders"` card, adjust bulk tier minimums/discounts, gifting minimum order value, or quote validity days -> save -> verify `/corporate-gifting` and PDPs reflect the updated tiers immediately.
+4. **Owner Dashboard & Mobile Admin (`/admin`, `/admin/payments` at `390px`):**
+   - On `/admin`, verify `Needs Attention Now` counts match live queues, `Quick Actions` route cleanly, `Today's Snapshot (IST)` excludes test orders unless toggled, and `ORDER_OPERATOR` / `CATALOG_EDITOR` see only role-permitted cards.
+   - On a `390px` phone viewport, open `/admin` -> verify compact mobile header, slide-out drawer menu, and quick `Payments` button -> open `/admin/payments` -> copy UTR, tap `Approve` -> verify bottom sheet requires bank statement reference before confirming.

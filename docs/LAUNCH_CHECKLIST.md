@@ -58,3 +58,8 @@ Use this checklist before promoting branch `feat/nava-v2` to production.
 - [ ] Bootstrap real studio admin accounts (`SUPER_ADMIN`, `STORE_MANAGER`, `ORDER_OPERATOR`) via `node scripts/create-admin.js` (never use seeded demo logins).
 - [ ] **Live ₹1–₹10 UPI Production Smoke Test (Mandatory Before Traffic):**
   - Place a real `₹1–₹10` test order on your live domain -> scan your verified `MERCHANT_UPI_VPA` QR -> complete actual UPI transfer -> submit the 12-digit UTR -> confirm `under_review` UI + masked `••••XXXX` -> approve in `/admin/payments` with real bank reference -> verify `ORDER RECEIPT` unlocks -> rehearse cancel/refund (`refund_pending` -> record settlement -> `refunded`).
+
+## 6. V4 Admin Access, Content Control & Mobile Admin Sign-Off
+- [ ] Review `/admin/content` after launch: confirm live Announcement Bar copy/schedule, Homepage Hero heading/CTAs, and `contentEditorRoles` (`SUPER_ADMIN`, `STORE_MANAGER` by default).
+- [ ] Review `"Gifting and Bulk Orders"` settings on `/admin/settings`: confirm `bulkMinQty`, tier discounts, `giftingMinOrderPaise`, `quoteValidityDays`, and `upiLimitThresholdPaise`.
+- [ ] Verify `/admin` Owner Dashboard `Needs Attention Now` counts, `Today's Snapshot (IST)`, and mobile `/admin/payments` bottom-sheet approval flow on a real phone before opening traffic.
