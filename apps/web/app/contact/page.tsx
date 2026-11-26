@@ -158,8 +158,8 @@ export default function ContactPage() {
                 <WhatsAppIcon className="w-5 h-5 text-emerald-600 flex-shrink-0" />
                 <div>
                   <span className="block font-semibold">Primary WhatsApp Concierge</span>
-                  <span className="text-[11px] text-emerald-700 font-bold">{CONFIG.whatsapp.displayNumber}</span>
-                  <span className="text-[10px] text-emerald-600 block">Orders &bull; Sizing Verification</span>
+                  <span className="text-xs text-emerald-800 font-bold">{CONFIG.whatsapp.displayNumber}</span>
+                  <span className="text-xs text-emerald-800 block">Orders &bull; Sizing Verification</span>
                 </div>
               </a>
 
@@ -173,8 +173,8 @@ export default function ContactPage() {
                 </div>
                 <div>
                   <span className="block font-semibold">Studio &bull; Bridal Appointments</span>
-                  <span className="text-[11px] text-amber-900 font-bold">{CONFIG.studioDesk.displayNumber}</span>
-                  <span className="text-[10px] text-amber-700 block">Direct Atelier Phone Consultation</span>
+                  <span className="text-xs text-amber-900 font-bold">{CONFIG.studioDesk.displayNumber}</span>
+                  <span className="text-xs text-amber-900 block">Direct Atelier Phone Consultation</span>
                 </div>
               </a>
 

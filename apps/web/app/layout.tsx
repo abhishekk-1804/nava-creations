@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { CartProvider } from '@/lib/cart-context';
 import { StorefrontShell } from '@/components/storefront-shell';
@@ -16,6 +16,12 @@ function resolvePublicBaseUrl(): string {
   }
   return candidate;
 }
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(resolvePublicBaseUrl()),
@@ -82,7 +88,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
         />
       </head>
-      <body className="min-h-screen bg-brand-ivory text-brand-charcoal antialiased selection:bg-brand-gold/30">
+      <body className="min-h-dvh bg-brand-ivory text-brand-charcoal antialiased selection:bg-brand-gold/30">
         <CartProvider>
           <StorefrontShell>{children}</StorefrontShell>
         </CartProvider>

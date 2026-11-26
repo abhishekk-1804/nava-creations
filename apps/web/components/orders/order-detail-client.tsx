@@ -83,6 +83,7 @@ export function OrderDetailClient({
   const [clientQrDataUrl, setClientQrDataUrl] = useState<string>('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [polledExpiryIso, setPolledExpiryIso] = useState<string | null>(null);
+  const [upiReturnChecking, setUpiReturnChecking] = useState(false);
 
   const [origin, setOrigin] = useState<string>(() => {
     const configured = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
@@ -255,7 +256,10 @@ export function OrderDetailClient({
 
       const handleVisibilityOrFocus = () => {
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-        fetchStatusAndNotifications();
+        setUpiReturnChecking(true);
+        fetchStatusAndNotifications().finally(() => {
+          setTimeout(() => setUpiReturnChecking(false), 2500);
+        });
       };
 
       const interval = setInterval(fetchStatusAndNotifications, 2000);
@@ -1394,6 +1398,15 @@ export function OrderDetailClient({
                     </div>
                   )}
 
+                  {upiReturnChecking && (
+                    <div
+                      data-testid="upi-return-banner"
+                      className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 font-medium"
+                    >
+                      Checking with your bank for UPI confirmation...
+                    </div>
+                  )}
+
                   {/* Bank Transfer (NEFT / RTGS) Panel OR Desktop QR + Mobile UPI App Buttons */}
                   {order.paymentMethod === 'NET_BANKING_DIRECT' ? (
                     <div
@@ -1605,13 +1618,15 @@ export function OrderDetailClient({
                           <div className="flex flex-col sm:flex-row gap-2">
                             <input
                               type="text"
+                              inputMode="numeric"
+                              autoComplete="one-time-code"
                               required
                               maxLength={22}
                               value={utrInput}
                               onChange={(e) => setUtrInput(e.target.value)}
                               placeholder="e.g. 431289110099 (12 digits)"
                               data-testid="modal-utr-input"
-                              className="flex-1 text-xs font-mono border border-stone-300 rounded px-3 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon min-h-[44px]"
+                              className="flex-1 text-base sm:text-xs font-mono border border-stone-300 rounded px-3 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon min-h-[44px]"
                             />
                             <button
                               type="submit"

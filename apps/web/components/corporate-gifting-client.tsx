@@ -464,15 +464,17 @@ export function CorporateGiftingClient({
               {/* Saree Color-Match Photo Upload */}
               <div className="p-4 bg-brand-cream/50 border border-brand-sand rounded-xl space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-stone-900">
+                  <label htmlFor="saree-photo-input" className="text-xs font-semibold text-stone-900">
                     Optional: Upload Saree / Outfit Photo for Colour Matching
-                  </span>
+                  </label>
                   <span className="text-[11px] text-stone-600">Private atelier view only &bull; Max 5 MB</span>
                 </div>
                 <input
+                  id="saree-photo-input"
                   ref={fileInputRef}
                   type="file"
                   data-testid="saree-photo-input"
+                  aria-label="Optional: Upload Saree or Outfit Photo for Colour Matching"
                   accept="image/jpeg,image/png,image/webp"
                   onChange={handleSareeFileChange}
                   className="block w-full text-xs text-stone-700 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-brand-maroon file:text-white hover:file:bg-brand-deepMaroon"

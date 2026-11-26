@@ -272,9 +272,17 @@ export function Header() {
                   href="/collections/festive-return-gifts"
                   prefetch={true}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block text-sm text-stone-700 hover:text-brand-maroon py-1.5"
+                  className="block text-sm text-stone-700 hover:text-brand-maroon py-2 min-h-[44px]"
                 >
                   &bull; Festive Return Gifts
+                </Link>
+                <Link
+                  href="/corporate-gifting"
+                  prefetch={true}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="block text-sm font-semibold text-brand-maroon hover:underline py-2 min-h-[44px]"
+                >
+                  &bull; Corporate &amp; Event Gifting
                 </Link>
               </div>
             </div>

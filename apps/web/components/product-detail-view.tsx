@@ -65,6 +65,8 @@ export function ProductDetailView({
   const DEFAULT_PLACEHOLDER = '/branding/nava-product-placeholder.jpg';
   const [mainImgSrc, setMainImgSrc] = useState<string>(activeImage?.url || DEFAULT_PLACEHOLDER);
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [zoomScale, setZoomScale] = useState<1 | 2>(1);
+  const [mobileSizeSheetOpen, setMobileSizeSheetOpen] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
 
   const targetUrl = product.images?.[activeImageIndex]?.url;
@@ -793,43 +795,136 @@ export function ProductDetailView({
         </div>
       )}
 
-      {/* Image Zoom Lightbox Modal */}
+      {/* Image Zoom Lightbox Modal with Pinch/Double-Tap Zoom & Touch Swipe */}
       {zoomOpen && (
         <div
           data-testid="pdp-zoom-modal"
-          className="fixed inset-0 z-50 bg-stone-950/90 flex items-center justify-center p-4"
-          onClick={() => setZoomOpen(false)}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          className="fixed inset-0 z-50 bg-stone-950/90 flex flex-col items-center justify-center p-4"
+          onClick={() => {
+            setZoomScale(1);
+            setZoomOpen(false);
+          }}
         >
-          <button
-            type="button"
-            aria-label="Close zoom modal"
-            onClick={() => setZoomOpen(false)}
-            className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white text-stone-900 flex items-center justify-center shadow-lg"
-          >
-            <CloseIcon className="w-5 h-5" />
-          </button>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={mainImgSrc}
-            alt={product.name}
-            className="max-w-full max-h-[85vh] rounded-xl object-contain"
+          <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
+            <button
+              type="button"
+              data-testid="pdp-zoom-toggle-btn"
+              aria-label={zoomScale === 1 ? 'Zoom in 2x' : 'Reset zoom'}
+              onClick={(e) => {
+                e.stopPropagation();
+                setZoomScale((s) => (s === 1 ? 2 : 1));
+              }}
+              className="min-h-[44px] px-3.5 rounded-full bg-white text-stone-900 text-xs font-semibold shadow-lg"
+            >
+              {zoomScale === 1 ? '2x Zoom' : '1x Fit'}
+            </button>
+            <button
+              type="button"
+              aria-label="Close zoom modal"
+              onClick={() => {
+                setZoomScale(1);
+                setZoomOpen(false);
+              }}
+              className="w-11 h-11 rounded-full bg-white text-stone-900 flex items-center justify-center shadow-lg"
+            >
+              <CloseIcon className="w-5 h-5" />
+            </button>
+          </div>
+          <div
+            className="overflow-auto max-w-full max-h-[82vh] flex items-center justify-center touch-pan-x touch-pan-y"
             onClick={(e) => e.stopPropagation()}
-          />
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={mainImgSrc}
+              alt={product.name}
+              onDoubleClick={() => setZoomScale((s) => (s === 1 ? 2 : 1))}
+              style={{ transform: `scale(${zoomScale})`, transformOrigin: 'center center' }}
+              className="max-w-full max-h-[80vh] rounded-xl object-contain transition-transform duration-200"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Bottom Sheet Bangle Size Selector */}
+      {mobileSizeSheetOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-50 bg-stone-950/60 flex items-end"
+          data-testid="pdp-mobile-size-sheet"
+          onClick={() => setMobileSizeSheetOpen(false)}
+        >
+          <div
+            className="w-full bg-white rounded-t-2xl p-5 safe-area-pb space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-brand-sand pb-3">
+              <div>
+                <h3 className="font-serif text-lg font-medium text-stone-900">Select Bangle Size</h3>
+                <p className="text-xs text-stone-600">Free 7-day size exchange on unworn bangles</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close size selector"
+                onClick={() => setMobileSizeSheetOpen(false)}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-stone-600"
+              >
+                <CloseIcon className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {variants.map((v) => {
+                const vStock = v.availableStock ?? 5;
+                const isSelected = selectedVariant?.id === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    disabled={vStock <= 0}
+                    onClick={() => {
+                      setSelectedVariantId(v.id);
+                      setMobileSizeSheetOpen(false);
+                    }}
+                    className={`min-h-[48px] p-3 text-left rounded-xl border text-xs ${
+                      isSelected
+                        ? 'border-brand-maroon bg-brand-cream ring-1 ring-brand-maroon font-semibold'
+                        : 'border-stone-200 bg-white'
+                    }`}
+                  >
+                    <span className="block text-stone-900">{v.size ? `Size ${v.size}` : v.title}</span>
+                    <span className="text-stone-600">
+                      {v.size && SIZE_MM_LABELS[v.size] ? SIZE_MM_LABELS[v.size] : `${vStock} left`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
 
       {/* Mobile Sticky Add to Bag Bar */}
       <div
         data-testid="pdp-mobile-sticky-bar"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-stone-200 px-4 py-3 shadow-lg flex items-center justify-between gap-3"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-stone-200 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg flex items-center justify-between gap-2.5"
       >
         <div>
           <span className="font-serif text-lg font-bold text-brand-maroon block leading-tight">
             {formatPrice(currentPricePaise)}
           </span>
-          <span className="text-xs text-stone-600">
-            {selectedVariant?.size ? `Size ${selectedVariant.size}` : 'Standard fit'}
-          </span>
+          {variants.length > 0 ? (
+            <button
+              type="button"
+              data-testid="pdp-mobile-size-sheet-btn"
+              onClick={() => setMobileSizeSheetOpen(true)}
+              className="text-xs font-semibold text-brand-maroon underline py-0.5"
+            >
+              {selectedVariant?.size ? `Size ${selectedVariant.size}` : 'Select size'} ▾
+            </button>
+          ) : (
+            <span className="text-xs text-stone-600">Standard fit</span>
+          )}
         </div>
         <button
           type="button"

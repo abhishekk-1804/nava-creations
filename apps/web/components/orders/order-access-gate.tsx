@@ -158,11 +158,12 @@ export function OrderAccessGate({ orderNumber }: OrderAccessGateProps) {
                 id="order-otp-code"
                 type="text"
                 inputMode="numeric"
+                autoComplete="one-time-code"
                 maxLength={6}
                 value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="Enter 6-digit OTP"
-                className="w-full px-3 py-2.5 text-sm font-mono tracking-widest border border-stone-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-brand-maroon"
+                className="w-full min-h-[44px] px-3 py-2.5 text-base sm:text-sm font-mono tracking-widest border border-stone-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-brand-maroon"
               />
             </div>
             <button

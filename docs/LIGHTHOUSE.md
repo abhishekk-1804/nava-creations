@@ -1,10 +1,19 @@
-# NAVA Creations v2 — Mobile Lighthouse Report
+# NAVA Creations v3 — Mobile Lighthouse Report
 
-Audits executed against the production Next.js build (`next start -p 3020`, `NODE_ENV=production`) on isolated DB `nava_gateb_test` using headless Chromium via Lighthouse CLI (`3` consecutive runs per route; median reported). Note: single-machine localhost CPU variability affects cold hydration `TBT`/`LCP` compared to edge-cached production CDN delivery.
+Audits executed against the production Next.js build (`next start -p 3020`, `NODE_ENV=production`) on isolated DB `nava_gateb_test` using headless Chrome via Lighthouse CLI (`3` consecutive runs per route; median reported). Note: single-machine localhost CPU variability affects cold hydration `TBT`/`LCP` compared to edge-cached production CDN delivery.
 
 ---
 
-## 1. Median Scores Summary (`3x Runs per Route`, Section 9)
+## 1. V3 Section 7 Median Scores Summary (`3x Runs per Route`)
+
+| Route | Perf Runs | Perf Median | Accessibility | Best Practices | SEO | FCP Median | LCP Median | TBT Median | CLS Median |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `/` | `73, 78, 87` | **`78`** | **`98`** | **`100`** | **`100`** | `1,361 ms` | `1,361 ms` | `984 ms` | `0` |
+| `/shop` | `79, 79, 82` | **`79`** | **`98`** | **`100`** | **`100`** | `1,205 ms` | `3,291 ms` | `532 ms` | `0` |
+| `/products/ruby-jadau-bridal-chuda` | `71, 68, 69` | **`69`** | **`98`** | **`100`** | **`100`** | `1,094 ms` | `3,986 ms` | `789 ms` | `0` |
+| `/corporate-gifting` | `100, 99, 98` | **`99`** | **`100`** | **`100`** | **`100`** | `828 ms` | `828 ms` | `148 ms` | `0` |
+
+### V2 Baseline Comparison (Before V3 Section 7 Mobile Bottom Nav & PDP Enhancements)
 
 | Route | Perf Runs | Perf Median | Accessibility | Best Practices | SEO | FCP Median | LCP Median | TBT Median | CLS Median |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

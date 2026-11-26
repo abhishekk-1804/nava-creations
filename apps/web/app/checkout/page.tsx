@@ -1661,7 +1661,7 @@ export default function CheckoutPage() {
       {/* Sticky Mobile Bottom Checkout Bar */}
       <div
         data-testid="checkout-mobile-sticky-bar"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-stone-200 px-4 py-3 shadow-lg flex items-center justify-between gap-3"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-stone-200 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg flex items-center justify-between gap-3"
       >
         <div>
           <span className="text-xs text-stone-600 block">Total</span>
