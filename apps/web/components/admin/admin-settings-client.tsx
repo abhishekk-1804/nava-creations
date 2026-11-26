@@ -56,6 +56,15 @@ export default function AdminSettingsPage() {
   const [bankTransferIfsc, setBankTransferIfsc] = useState('');
   const [retainedOrderDays, setRetainedOrderDays] = useState('365');
   const [retainedSessionDays, setRetainedSessionDays] = useState('90');
+  const [bulkMinQty, setBulkMinQty] = useState('10');
+  const [bulkTier1DiscountPct, setBulkTier1DiscountPct] = useState('10');
+  const [bulkTier2MinQty, setBulkTier2MinQty] = useState('25');
+  const [bulkTier2DiscountPct, setBulkTier2DiscountPct] = useState('15');
+  const [bulkTier3MinQty, setBulkTier3MinQty] = useState('50');
+  const [bulkTier3DiscountPct, setBulkTier3DiscountPct] = useState('20');
+  const [giftingMinOrderRupees, setGiftingMinOrderRupees] = useState('5000');
+  const [quoteValidityDays, setQuoteValidityDays] = useState('14');
+  const [upiLimitThresholdRupees, setUpiLimitThresholdRupees] = useState('100000');
   const [anonymizeCustomerKey, setAnonymizeCustomerKey] = useState('');
   const [anonymizeReason, setAnonymizeReason] = useState('Customer erasure request (DPDP Act 2023)');
   const [anonymizing, setAnonymizing] = useState(false);
@@ -110,6 +119,15 @@ export default function AdminSettingsPage() {
         setBankTransferIfsc(s.bankTransferIfsc || '');
         setRetainedOrderDays((s.retainedOrderDays ?? 365).toString());
         setRetainedSessionDays((s.retainedSessionDays ?? 90).toString());
+        setBulkMinQty((s.bulkMinQty ?? 10).toString());
+        setBulkTier1DiscountPct((s.bulkTier1DiscountPct ?? 10).toString());
+        setBulkTier2MinQty((s.bulkTier2MinQty ?? 25).toString());
+        setBulkTier2DiscountPct((s.bulkTier2DiscountPct ?? 15).toString());
+        setBulkTier3MinQty((s.bulkTier3MinQty ?? 50).toString());
+        setBulkTier3DiscountPct((s.bulkTier3DiscountPct ?? 20).toString());
+        setGiftingMinOrderRupees(((s.giftingMinOrderPaise ?? 500000) / 100).toString());
+        setQuoteValidityDays((s.quoteValidityDays ?? 14).toString());
+        setUpiLimitThresholdRupees(((s.upiLimitThresholdPaise ?? 10000000) / 100).toString());
       } else {
         setErrorMessage('Failed to load studio settings.');
       }
@@ -171,6 +189,15 @@ export default function AdminSettingsPage() {
         bankTransferIfsc: bankTransferIfsc.trim().toUpperCase(),
         retainedOrderDays: parseInt(retainedOrderDays, 10) || 365,
         retainedSessionDays: parseInt(retainedSessionDays, 10) || 90,
+        bulkMinQty: parseInt(bulkMinQty, 10) || 10,
+        bulkTier1DiscountPct: parseInt(bulkTier1DiscountPct, 10) || 10,
+        bulkTier2MinQty: parseInt(bulkTier2MinQty, 10) || 25,
+        bulkTier2DiscountPct: parseInt(bulkTier2DiscountPct, 10) || 15,
+        bulkTier3MinQty: parseInt(bulkTier3MinQty, 10) || 50,
+        bulkTier3DiscountPct: parseInt(bulkTier3DiscountPct, 10) || 20,
+        giftingMinOrderPaise: Math.round((parseFloat(giftingMinOrderRupees) || 0) * 100),
+        quoteValidityDays: parseInt(quoteValidityDays, 10) || 14,
+        upiLimitThresholdPaise: Math.round((parseFloat(upiLimitThresholdRupees) || 100000) * 100),
       };
 
       const res = await fetch('/api/admin/settings', {
@@ -806,6 +833,174 @@ export default function AdminSettingsPage() {
                   placeholder="HDFC000..."
                   className="w-full text-xs font-mono border border-stone-300 rounded px-2.5 py-2 bg-white"
                 />
+              </div>
+            </div>
+
+            {/* Gifting and Bulk Orders Card (Section 5) */}
+            <div
+              data-testid="admin-gifting-bulk-card"
+              className="p-5 bg-brand-cream/40 rounded-xl border border-brand-sand space-y-4"
+            >
+              <div className="border-b border-brand-sand/80 pb-3">
+                <h3 className="font-serif text-base font-bold text-stone-900">
+                  Gifting and Bulk Orders
+                </h3>
+                <p className="text-xs text-stone-600 mt-0.5">
+                  Configure corporate/event gifting minimums, volume discount tiers, quote expiry, and payment thresholds. Changes reflect immediately on /corporate-gifting and product pages.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label htmlFor="settings-bulk-min-qty" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Bulk Programme Minimum (sets)
+                  </label>
+                  <input
+                    id="settings-bulk-min-qty"
+                    data-testid="settings-bulk-min-qty-input"
+                    type="number"
+                    min="2"
+                    max="100"
+                    value={bulkMinQty}
+                    onChange={(e) => setBulkMinQty(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                  <span className="text-xs text-stone-600">Bounds: 2 – 100 sets</span>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-bulk-t1-pct" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Tier 1 Discount (%)
+                  </label>
+                  <input
+                    id="settings-bulk-t1-pct"
+                    data-testid="settings-bulk-t1-pct-input"
+                    type="number"
+                    min="1"
+                    max="40"
+                    value={bulkTier1DiscountPct}
+                    onChange={(e) => setBulkTier1DiscountPct(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                  <span className="text-xs text-stone-600">Bounds: 1% – 40%</span>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-bulk-t2-qty" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Tier 2 Minimum (sets)
+                  </label>
+                  <input
+                    id="settings-bulk-t2-qty"
+                    type="number"
+                    min="3"
+                    max="250"
+                    value={bulkTier2MinQty}
+                    onChange={(e) => setBulkTier2MinQty(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                  <span className="text-xs text-stone-600">Bounds: &gt; Tier 1 – 250 sets</span>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-bulk-t2-pct" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Tier 2 Discount (%)
+                  </label>
+                  <input
+                    id="settings-bulk-t2-pct"
+                    type="number"
+                    min="1"
+                    max="50"
+                    value={bulkTier2DiscountPct}
+                    onChange={(e) => setBulkTier2DiscountPct(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                  <span className="text-xs text-stone-600">Bounds: &ge; Tier 1 – 50%</span>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-bulk-t3-qty" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Tier 3 Minimum (sets)
+                  </label>
+                  <input
+                    id="settings-bulk-t3-qty"
+                    type="number"
+                    min="4"
+                    max="500"
+                    value={bulkTier3MinQty}
+                    onChange={(e) => setBulkTier3MinQty(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                  <span className="text-xs text-stone-600">Bounds: &gt; Tier 2 – 500 sets</span>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-bulk-t3-pct" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Tier 3 Discount (%)
+                  </label>
+                  <input
+                    id="settings-bulk-t3-pct"
+                    type="number"
+                    min="1"
+                    max="60"
+                    value={bulkTier3DiscountPct}
+                    onChange={(e) => setBulkTier3DiscountPct(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                  <span className="text-xs text-stone-600">Bounds: &ge; Tier 2 – 60%</span>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-gifting-min-order" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Min Gifting Order Value (₹)
+                  </label>
+                  <input
+                    id="settings-gifting-min-order"
+                    data-testid="settings-gifting-min-order-input"
+                    type="number"
+                    min="0"
+                    max="100000"
+                    step="500"
+                    value={giftingMinOrderRupees}
+                    onChange={(e) => setGiftingMinOrderRupees(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                  <span className="text-xs text-stone-600">Bounds: ₹0 – ₹1,00,000</span>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-quote-validity" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Quote Validity (days)
+                  </label>
+                  <input
+                    id="settings-quote-validity"
+                    data-testid="settings-quote-validity-input"
+                    type="number"
+                    min="1"
+                    max="60"
+                    value={quoteValidityDays}
+                    onChange={(e) => setQuoteValidityDays(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                  <span className="text-xs text-stone-600">Bounds: 1 – 60 days</span>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-upi-limit" className="block text-xs font-semibold text-stone-700 mb-1">
+                    UPI Limit Threshold (₹)
+                  </label>
+                  <input
+                    id="settings-upi-limit"
+                    data-testid="settings-upi-limit-input"
+                    type="number"
+                    min="1000"
+                    max="200000"
+                    step="1000"
+                    value={upiLimitThresholdRupees}
+                    onChange={(e) => setUpiLimitThresholdRupees(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                  <span className="text-xs text-stone-600">Bounds: ₹1,000 – ₹2,00,000</span>
+                </div>
               </div>
             </div>
 

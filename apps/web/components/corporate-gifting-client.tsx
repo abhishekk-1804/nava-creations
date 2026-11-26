@@ -3,7 +3,7 @@
 import React, { useState, useRef } from 'react';
 import Link from 'next/link';
 import { ProductDto } from '@nava/domain';
-import { DEFAULT_BULK_PRICE_TIERS, isValidGstin } from '@/lib/bulk-pricing';
+import { DEFAULT_BULK_PRICE_TIERS, isValidGstin, type BulkPriceTier } from '@/lib/bulk-pricing';
 import { buildWhatsAppLink } from '@/lib/config';
 import { trackFunnelEvent } from '@/lib/analytics';
 import { CheckIcon, WhatsAppIcon, SparklesIcon, ShieldCheckIcon, ArrowRightIcon } from '@/components/icons';
@@ -11,12 +11,20 @@ import { CheckIcon, WhatsAppIcon, SparklesIcon, ShieldCheckIcon, ArrowRightIcon 
 interface CorporateGiftingClientProps {
   featuredProducts: ProductDto[];
   bankTransferThresholdPaise: number;
+  bulkMinQty?: number;
+  giftingMinOrderPaise?: number;
+  quoteValidityDays?: number;
+  bulkTiers?: BulkPriceTier[];
   faqs?: Array<{ question: string; answer: string }>;
 }
 
 export function CorporateGiftingClient({
   featuredProducts,
   bankTransferThresholdPaise,
+  bulkMinQty = 10,
+  giftingMinOrderPaise = 500000,
+  quoteValidityDays = 14,
+  bulkTiers = DEFAULT_BULK_PRICE_TIERS,
   faqs = [],
 }: CorporateGiftingClientProps) {
   const [mountTimestamp] = useState<number>(() => Date.now());
@@ -197,7 +205,7 @@ export function CorporateGiftingClient({
               Volume Savings Tiers
             </h2>
             <div className="space-y-2.5">
-              {DEFAULT_BULK_PRICE_TIERS.map((tier) => (
+              {bulkTiers.map((tier) => (
                 <div
                   key={tier.minQty}
                   className="flex items-center justify-between bg-stone-950/35 border border-white/10 rounded-xl px-4 py-3 text-xs"
@@ -207,8 +215,8 @@ export function CorporateGiftingClient({
                 </div>
               ))}
             </div>
-            <p className="text-xs text-stone-200 leading-relaxed">
-              Pay accepted quotes via UPI, Cash on Delivery (within cap), or direct NEFT/RTGS bank transfer for orders of ₹{(bankTransferThresholdPaise / 100).toLocaleString('en-IN')}+.
+            <p data-testid="gifting-programme-minimums" className="text-xs text-stone-200 leading-relaxed">
+              Bulk programme starts at {bulkMinQty} sets (min gifting order ₹{(giftingMinOrderPaise / 100).toLocaleString('en-IN')}). Formal studio quotes remain valid for {quoteValidityDays} days. Direct NEFT/RTGS bank transfer for orders of ₹{(bankTransferThresholdPaise / 100).toLocaleString('en-IN')}+.
             </p>
           </div>
         </div>

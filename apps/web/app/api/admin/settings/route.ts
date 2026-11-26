@@ -1,11 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { verifyAdminSession } from '@/lib/auth';
-import { SettingsService } from '@/lib/settings-service';
+import { SettingsService, type StudioSettingsDto } from '@/lib/settings-service';
 import { DEFAULT_STOREFRONT_CONTENT } from '@/lib/content-settings';
 import { ValidationError } from '@nava/shared';
+import { prisma } from '@nava/db';
 
-const CONTENT_SETTING_KEYS = new Set(Object.keys(DEFAULT_STOREFRONT_CONTENT));
+const RESTRICTED_SETTING_KEYS = new Set([
+  ...Object.keys(DEFAULT_STOREFRONT_CONTENT),
+  'bulkMinQty',
+  'bulkTier1DiscountPct',
+  'bulkTier2MinQty',
+  'bulkTier2DiscountPct',
+  'bulkTier3MinQty',
+  'bulkTier3DiscountPct',
+  'giftingMinOrderPaise',
+  'quoteValidityDays',
+  'upiLimitThresholdPaise',
+  'maxDirectQtyPerLine',
+  'bankTransferThresholdPaise',
+  'freeShippingThresholdPaise',
+  'standardLeadTimeDays',
+]);
 
 export async function GET(request: NextRequest) {
   const session = await verifyAdminSession(request);
@@ -25,24 +41,53 @@ export async function PATCH(request: NextRequest) {
 
   try {
     const body = (await request.json()) as Record<string, unknown>;
-    const hasContentKeys = Object.keys(body).some((k) => CONTENT_SETTING_KEYS.has(k));
-    if (hasContentKeys) {
-      const current = await SettingsService.getSettings();
-      const allowed = current.contentEditorRoles || DEFAULT_STOREFRONT_CONTENT.contentEditorRoles;
+    const before = await SettingsService.getSettings();
+    const hasRestrictedKeys = Object.keys(body).some((k) => RESTRICTED_SETTING_KEYS.has(k));
+    if (hasRestrictedKeys) {
+      const allowed = before.contentEditorRoles || DEFAULT_STOREFRONT_CONTENT.contentEditorRoles;
       if (!allowed.includes(session.role)) {
         return NextResponse.json(
-          { error: 'Forbidden', message: `Role "${session.role}" is not permitted to edit storefront content.` },
+          { error: 'Forbidden', message: `Role "${session.role}" is not permitted to edit studio policy or gifting settings.` },
           { status: 403 }
         );
       }
     }
 
-    const updated = await SettingsService.updateSettings(body);
+    const updated = await SettingsService.updateSettings(body as Partial<StudioSettingsDto>);
+
+    // Audit changed settings keys
+    const diffOld: Record<string, unknown> = {};
+    const diffNew: Record<string, unknown> = {};
+    for (const key of Object.keys(body)) {
+      const k = key as keyof StudioSettingsDto;
+      if (JSON.stringify(before[k]) !== JSON.stringify(updated[k])) {
+        diffOld[key] = before[k];
+        diffNew[key] = updated[k];
+      }
+    }
+    if (Object.keys(diffNew).length > 0) {
+      try {
+        await prisma.auditLog.create({
+          data: {
+            userId: session.userId && session.userId !== 'dev-store-manager' ? session.userId : null,
+            action: 'SETTINGS_UPDATED',
+            entity: 'STUDIO_SETTINGS',
+            entityId: 'studio_settings',
+            oldValues: diffOld as never,
+            newValues: { ...diffNew, actorRole: session.role } as never,
+          },
+        });
+      } catch {
+        // Non-fatal if audit log write fails
+      }
+    }
+
     try {
       revalidatePath('/', 'layout');
       revalidatePath('/');
       revalidatePath('/shop');
       revalidatePath('/corporate-gifting');
+      revalidatePath('/products/[slug]', 'page');
     } catch {
       // Ignore outside Next request lifecycle
     }

@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { CorporateGiftingClient } from '@/components/corporate-gifting-client';
 import { CatalogService } from '@/lib/catalog-service';
 import { SettingsService } from '@/lib/settings-service';
+import { buildBulkTiersFromSettings } from '@/lib/bulk-pricing';
 
 export const dynamic = 'force-dynamic';
 
@@ -112,6 +113,10 @@ export default async function CorporateGiftingPage() {
       <CorporateGiftingClient
         featuredProducts={catalogResult.items}
         bankTransferThresholdPaise={settings.bankTransferThresholdPaise}
+        bulkMinQty={settings.bulkMinQty}
+        giftingMinOrderPaise={settings.giftingMinOrderPaise}
+        quoteValidityDays={settings.quoteValidityDays}
+        bulkTiers={buildBulkTiersFromSettings(settings)}
         faqs={CORPORATE_GIFTING_FAQS}
       />
     </>

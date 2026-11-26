@@ -40,6 +40,10 @@ export async function GET() {
           merchantName: settings.merchantName,
           maxDirectQtyPerLine: settings.maxDirectQtyPerLine,
           bankTransferThresholdPaise: settings.bankTransferThresholdPaise,
+          bulkMinQty: settings.bulkMinQty,
+          giftingMinOrderPaise: settings.giftingMinOrderPaise,
+          quoteValidityDays: settings.quoteValidityDays,
+          upiLimitThresholdPaise: settings.upiLimitThresholdPaise,
         },
       },
       {

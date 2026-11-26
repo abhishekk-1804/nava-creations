@@ -11,7 +11,7 @@ import { ProductCard } from './product-card';
 import { ReviewSummaryDto, getDeterministicBaselineReviews } from '@/lib/review-service';
 import { trackFunnelEvent } from '@/lib/analytics';
 import { lookupLocalIndianPincode } from '@/lib/pincode-lookup';
-import { DEFAULT_BULK_PRICE_TIERS, calculateBulkTierForLine } from '@/lib/bulk-pricing';
+import { DEFAULT_BULK_PRICE_TIERS, calculateBulkTierForLine, type BulkPriceTier } from '@/lib/bulk-pricing';
 import dynamic from 'next/dynamic';
 
 const BangleSizeGuideModal = dynamic(
@@ -45,6 +45,7 @@ interface ProductDetailViewProps {
   relatedProducts: ProductDto[];
   initialReviewSummary?: ReviewSummaryDto;
   standardLeadTimeDays?: number;
+  bulkTiers?: BulkPriceTier[];
 }
 
 export function ProductDetailView({
@@ -52,6 +53,7 @@ export function ProductDetailView({
   relatedProducts,
   initialReviewSummary,
   standardLeadTimeDays = 4,
+  bulkTiers = DEFAULT_BULK_PRICE_TIERS,
 }: ProductDetailViewProps) {
   const router = useRouter();
   const { addItem, formatPrice } = useCart();
@@ -429,7 +431,7 @@ export function ProductDetailView({
                 </Link>
               </div>
               <div className="grid grid-cols-3 gap-2">
-                {DEFAULT_BULK_PRICE_TIERS.map((tier) => (
+                {bulkTiers.map((tier) => (
                   <div key={tier.minQty} className="bg-brand-cream/50 border border-brand-sand/80 rounded-lg px-2.5 py-1.5 text-center">
                     <span className="font-semibold text-stone-900 block">
                       {tier.maxQty ? `${tier.minQty}–${tier.maxQty}` : `${tier.minQty}+`} sets

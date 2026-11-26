@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { CatalogService } from '@/lib/catalog-service';
 import { ReviewService } from '@/lib/review-service';
 import { SettingsService } from '@/lib/settings-service';
+import { buildBulkTiersFromSettings } from '@/lib/bulk-pricing';
 import { ProductDetailView } from '@/components/product-detail-view';
 import { ChevronRightIcon } from '@/components/icons';
 
@@ -220,6 +221,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
         relatedProducts={relatedProducts}
         initialReviewSummary={initialReviewSummary}
         standardLeadTimeDays={studioSettings.standardLeadTimeDays}
+        bulkTiers={buildBulkTiersFromSettings(studioSettings)}
       />
     </div>
   );

@@ -48,6 +48,15 @@ export interface StudioSettingsDto extends StorefrontContentSettings {
   originStateCode: string;
   retainedOrderDays: number;
   retainedSessionDays: number;
+  bulkMinQty: number;
+  bulkTier1DiscountPct: number;
+  bulkTier2MinQty: number;
+  bulkTier2DiscountPct: number;
+  bulkTier3MinQty: number;
+  bulkTier3DiscountPct: number;
+  giftingMinOrderPaise: number;
+  quoteValidityDays: number;
+  upiLimitThresholdPaise: number;
   updatedAt: string;
 }
 
@@ -98,6 +107,15 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   originStateCode: CONFIG.studio.originStateCode,
   retainedOrderDays: 365,
   retainedSessionDays: 90,
+  bulkMinQty: 10,
+  bulkTier1DiscountPct: 10,
+  bulkTier2MinQty: 25,
+  bulkTier2DiscountPct: 15,
+  bulkTier3MinQty: 50,
+  bulkTier3DiscountPct: 20,
+  giftingMinOrderPaise: 500000, // ₹5,000
+  quoteValidityDays: 14,
+  upiLimitThresholdPaise: 10000000, // ₹1,00,000
   ...DEFAULT_STOREFRONT_CONTENT,
   updatedAt: new Date().toISOString(),
 };
@@ -392,6 +410,71 @@ export class SettingsService {
         throw new ValidationError('Session and temporary upload retention must be between 7 and 365 days.');
       }
       draft.retainedSessionDays = days;
+    }
+
+    // Gifting & Bulk Programme Controls (Section 5)
+    if (updates.bulkMinQty !== undefined) {
+      const val = Math.round(Number(updates.bulkMinQty));
+      if (!Number.isFinite(val) || val < 2 || val > 100) {
+        throw new ValidationError('Minimum bulk programme quantity must be between 2 and 100 sets.');
+      }
+      draft.bulkMinQty = val;
+    }
+    if (updates.bulkTier1DiscountPct !== undefined) {
+      const val = Math.round(Number(updates.bulkTier1DiscountPct));
+      if (!Number.isFinite(val) || val < 1 || val > 40) {
+        throw new ValidationError('Tier 1 bulk discount must be between 1% and 40%.');
+      }
+      draft.bulkTier1DiscountPct = val;
+    }
+    if (updates.bulkTier2MinQty !== undefined) {
+      const val = Math.round(Number(updates.bulkTier2MinQty));
+      if (!Number.isFinite(val) || val <= draft.bulkMinQty || val > 250) {
+        throw new ValidationError('Tier 2 quantity must be greater than Tier 1 minimum and at most 250 sets.');
+      }
+      draft.bulkTier2MinQty = val;
+    }
+    if (updates.bulkTier2DiscountPct !== undefined) {
+      const val = Math.round(Number(updates.bulkTier2DiscountPct));
+      if (!Number.isFinite(val) || val < draft.bulkTier1DiscountPct || val > 50) {
+        throw new ValidationError('Tier 2 discount must be at least Tier 1 discount and at most 50%.');
+      }
+      draft.bulkTier2DiscountPct = val;
+    }
+    if (updates.bulkTier3MinQty !== undefined) {
+      const val = Math.round(Number(updates.bulkTier3MinQty));
+      if (!Number.isFinite(val) || val <= draft.bulkTier2MinQty || val > 500) {
+        throw new ValidationError('Tier 3 quantity must be greater than Tier 2 minimum and at most 500 sets.');
+      }
+      draft.bulkTier3MinQty = val;
+    }
+    if (updates.bulkTier3DiscountPct !== undefined) {
+      const val = Math.round(Number(updates.bulkTier3DiscountPct));
+      if (!Number.isFinite(val) || val < draft.bulkTier2DiscountPct || val > 60) {
+        throw new ValidationError('Tier 3 discount must be at least Tier 2 discount and at most 60%.');
+      }
+      draft.bulkTier3DiscountPct = val;
+    }
+    if (updates.giftingMinOrderPaise !== undefined) {
+      const val = Math.round(Number(updates.giftingMinOrderPaise));
+      if (!Number.isFinite(val) || val < 0 || val > 10000000) {
+        throw new ValidationError('Minimum gifting order value must be between ₹0 and ₹1,00,000.');
+      }
+      draft.giftingMinOrderPaise = val;
+    }
+    if (updates.quoteValidityDays !== undefined) {
+      const val = Math.round(Number(updates.quoteValidityDays));
+      if (!Number.isFinite(val) || val < 1 || val > 60) {
+        throw new ValidationError('Quote validity must be between 1 and 60 days.');
+      }
+      draft.quoteValidityDays = val;
+    }
+    if (updates.upiLimitThresholdPaise !== undefined) {
+      const val = Math.round(Number(updates.upiLimitThresholdPaise));
+      if (!Number.isFinite(val) || val < 100000 || val > 20000000) {
+        throw new ValidationError('UPI transaction limit must be between ₹1,000 and ₹2,00,000.');
+      }
+      draft.upiLimitThresholdPaise = val;
     }
 
     // Storefront Content & Appearance fields (Section 2)

@@ -72,10 +72,11 @@ export class QuoteService {
       };
     });
 
+    const settings = await SettingsService.getSettings();
     const discountPaise = Math.max(0, Math.round(Number(input.discountPaise || 0)));
     const shippingPaise = Math.max(0, Math.round(Number(input.shippingPaise || 0)));
     const totalPaise = Math.max(100, subtotalPaise - discountPaise + shippingPaise);
-    const validDays = Math.min(90, Math.max(1, Math.round(Number(input.validDays || 14))));
+    const validDays = Math.min(60, Math.max(1, Math.round(Number(input.validDays || settings.quoteValidityDays || 14))));
     const validUntil = new Date(Date.now() + validDays * 24 * 60 * 60 * 1000);
 
     const year = new Date().getFullYear();
