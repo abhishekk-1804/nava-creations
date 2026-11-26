@@ -112,6 +112,11 @@ test.describe('NAVA V4 Section 2 — Storefront Content Settings Data, Validatio
       });
       expect(adminLogin.status()).toBe(200);
 
+      // Ensure baseline heroHeading before testing audit + restore
+      await adminCtx.request.post('http://127.0.0.1:3000/api/admin/content', {
+        data: { action: 'resetField', field: 'heroHeading' },
+      });
+
       // Reject HTML / <script>
       const xssRes = await adminCtx.request.patch('http://127.0.0.1:3000/api/admin/content', {
         data: { announcementText: '<script>alert(1)</script> Festive Sale' },
@@ -145,11 +150,12 @@ test.describe('NAVA V4 Section 2 — Storefront Content Settings Data, Validatio
       expect(badScheduleRes.status()).toBe(422);
 
       // Valid save with allowed token + relative link
+      const uniqueHeading = `Bengaluru Bridal Bangles ${Date.now()}`;
       const saveRes = await adminCtx.request.patch('http://127.0.0.1:3000/api/admin/content', {
         data: {
           announcementText: 'Free shipping above {freeShippingThreshold} · Dispatch in {leadTimeDays} days',
           announcementLinkPath: '/shop',
-          heroHeading: 'Bengaluru Bridal Bangles, Handcrafted for You.',
+          heroHeading: uniqueHeading,
         },
       });
       expect(saveRes.status()).toBe(200);
@@ -157,8 +163,11 @@ test.describe('NAVA V4 Section 2 — Storefront Content Settings Data, Validatio
       expect(saveData.changedFields).toContain('heroHeading');
       expect(saveData.recentChanges.length).toBeGreaterThan(0);
 
-      // Find audit entry for heroHeading and restore it
-      const heroAudit = saveData.recentChanges.find((c: { field: string }) => c.field === 'heroHeading');
+      // Find the newly created audit entry for heroHeading and restore it
+      const heroAudit = saveData.recentChanges.find(
+        (c: { field: string; newValue: unknown }) =>
+          c.field === 'heroHeading' && c.newValue === uniqueHeading
+      );
       expect(heroAudit).toBeTruthy();
 
       const restoreRes = await adminCtx.request.post('http://127.0.0.1:3000/api/admin/content', {
