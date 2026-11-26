@@ -41,6 +41,7 @@ export function AdminShell({
     { label: 'Reviews Queue', href: '/admin/reviews', icon: ShieldCheckIcon },
     { label: 'Promotions', href: '/admin/promotions', icon: TagIcon },
     { label: 'Enquiries', href: '/admin/enquiries', icon: TagIcon },
+    { label: 'Content & Appearance', href: '/admin/content', icon: LayersIcon },
     { label: 'Studio Settings', href: '/admin/settings', icon: RefreshCwIcon },
     { label: 'Audit Logs', href: '/admin/audit', icon: ExternalLinkIcon },
     { label: 'System Health', href: '/admin/system', icon: ExternalLinkIcon },
