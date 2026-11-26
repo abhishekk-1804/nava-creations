@@ -2,6 +2,8 @@ import React from 'react';
 import Link from 'next/link';
 import { CatalogService } from '@/lib/catalog-service';
 import { AnalyticsService } from '@/lib/analytics-service';
+import { OwnerDashboardService } from '@/lib/owner-dashboard-service';
+import { SettingsService } from '@/lib/settings-service';
 import { ExecutiveAnalytics } from '@/components/admin/executive-analytics';
 import { AdminCronHealthBanner } from '@/components/admin/admin-cron-health-banner';
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
@@ -9,7 +11,6 @@ import {
   PackageIcon,
   LayersIcon,
   TagIcon,
-  RefreshCwIcon,
   PlusIcon,
   AlertCircleIcon,
   CheckIcon,
@@ -22,17 +23,27 @@ export default async function AdminDashboardPage({
 }: {
   searchParams?: Promise<{ includeTestOrders?: string }>;
 }) {
-  await requireAdminPageSession();
+  const session = await requireAdminPageSession();
   const params = searchParams ? await searchParams : {};
   const includeTestOrders =
     params.includeTestOrders === '1' || params.includeTestOrders === 'true';
 
-  const [analytics, productsResult, categories, collections] = await Promise.all([
+  const [commandCenter, analytics, productsResult, categories, collections, settings] = await Promise.all([
+    OwnerDashboardService.getCommandCenterData({ includeTestOrders }),
     AnalyticsService.getExecutiveAnalytics({ includeTestOrders }),
     CatalogService.getPublishedProducts({ limit: 50 }),
     CatalogService.getCategories(),
     CatalogService.getPublishedCollections(),
+    SettingsService.getSettings(),
   ]);
+
+  const isManager = session.role === 'SUPER_ADMIN' || session.role === 'STORE_MANAGER';
+  const canViewOrdersAndPayments = isManager || session.role === 'ORDER_OPERATOR';
+  const canViewCatalog = isManager || session.role === 'CATALOG_EDITOR';
+  const canEditContent = (settings.contentEditorRoles || ['SUPER_ADMIN', 'STORE_MANAGER']).includes(session.role);
+  const canViewFinancials = isManager;
+
+  const { needsAttention, todaySnapshot, recentActivity } = commandCenter;
 
   const products = productsResult.items;
   const lowStockItems = products.filter((p) => {
@@ -46,53 +57,343 @@ export default async function AdminDashboardPage({
   });
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8 sm:space-y-10">
       {/* Executive Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-200 pb-5">
         <div>
           <span className="text-[11px] font-semibold uppercase tracking-widest text-brand-darkGold block mb-1">
-            Studio Overview &amp; Financial Intelligence
+            Studio Command Centre &bull; {session.role.replace(/_/g, ' ')}
           </span>
           <h1 className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 tracking-tight">
-            Studio Overview — Executive Analytics Dashboard
+            Studio Overview — Owner Dashboard
           </h1>
-          <p className="text-xs text-stone-500 mt-1">
-            Real-time financial performance, EBITDA operating margins, marketing ROI, and atelier catalog health.
+          <p className="text-xs text-stone-600 mt-1">
+            Real-time queue counts, today&apos;s verified orders, and atelier operations.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          <Link
-            href="/admin/settings"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-stone-300 bg-white text-stone-800 rounded-lg text-xs font-semibold hover:bg-stone-50 transition-colors shadow-sm"
-          >
-            <span>Payment &amp; Store Settings</span>
-          </Link>
-          <Link
-            href="/admin/inventory"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-stone-300 bg-white text-stone-800 rounded-lg text-xs font-semibold hover:bg-stone-50 transition-colors shadow-sm"
-          >
-            <RefreshCwIcon className="w-3.5 h-3.5" />
-            <span>Adjust Stock</span>
-          </Link>
-          <Link
-            href="/admin/products/new"
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-maroon text-white rounded-lg text-xs font-semibold hover:bg-brand-deepMaroon transition-colors shadow-sm"
-          >
-            <PlusIcon className="w-3.5 h-3.5" />
-            <span>Add New Piece</span>
-          </Link>
+          {canViewFinancials && (
+            <Link
+              href={includeTestOrders ? '/admin' : '/admin?includeTestOrders=1'}
+              data-testid="dashboard-toggle-test-orders"
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] border rounded-lg text-xs font-semibold transition-colors shadow-xs ${
+                includeTestOrders
+                  ? 'border-amber-400 bg-amber-50 text-amber-900'
+                  : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
+              }`}
+            >
+              <span>{includeTestOrders ? 'Showing Test Orders' : 'Include Test Orders'}</span>
+            </Link>
+          )}
+          {canEditContent && (
+            <Link
+              href="/admin/settings"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] border border-stone-300 bg-white text-stone-800 rounded-lg text-xs font-semibold hover:bg-stone-50 transition-colors shadow-xs"
+            >
+              <span>Studio Settings</span>
+            </Link>
+          )}
+          {canViewCatalog && (
+            <Link
+              href="/admin/products/new"
+              className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] bg-brand-maroon text-white rounded-lg text-xs font-semibold hover:bg-brand-deepMaroon transition-colors shadow-xs"
+            >
+              <PlusIcon className="w-3.5 h-3.5" />
+              <span>Add New Piece</span>
+            </Link>
+          )}
         </div>
       </div>
 
-      {/* Cron Health & Operational Shortcuts */}
-      <AdminCronHealthBanner />
+      {/* 1. NEEDS ATTENTION NOW */}
+      <section aria-labelledby="needs-attention-heading" className="space-y-3">
+        <h2 id="needs-attention-heading" className="font-serif text-lg font-bold text-stone-900">
+          Needs Attention Now
+        </h2>
+        <div
+          data-testid="dashboard-needs-attention"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+        >
+          {canViewOrdersAndPayments && (
+            <Link
+              href="/admin/payments"
+              data-testid="attention-payments-card"
+              className="bg-white p-5 rounded-xl border border-stone-200 hover:border-brand-maroon shadow-xs transition-all flex items-center justify-between min-h-[88px]"
+            >
+              <div>
+                <span className="text-xs font-semibold text-stone-600 block">Payments Awaiting Review</span>
+                <span className="text-2xl font-bold text-stone-900 mt-1 block">
+                  {needsAttention.paymentsPendingReview}
+                </span>
+                {needsAttention.paymentsOverdue > 0 && (
+                  <span className="text-xs font-semibold text-red-700 mt-0.5 block">
+                    {needsAttention.paymentsOverdue} approaching 24h cap
+                  </span>
+                )}
+              </div>
+              <span className="text-xs font-semibold text-brand-maroon">Review &rarr;</span>
+            </Link>
+          )}
 
-      {/* Luxury Financial Analytics Engine (Recharts Charts & Metric Cards) */}
-      <ExecutiveAnalytics analytics={analytics} />
+          {canViewOrdersAndPayments && (
+            <Link
+              href="/admin/enquiries"
+              data-testid="attention-enquiries-card"
+              className="bg-white p-5 rounded-xl border border-stone-200 hover:border-brand-maroon shadow-xs transition-all flex items-center justify-between min-h-[88px]"
+            >
+              <div>
+                <span className="text-xs font-semibold text-stone-600 block">New Enquiries &amp; Open Quotes</span>
+                <span className="text-2xl font-bold text-stone-900 mt-1 block">
+                  {needsAttention.newEnquiries + needsAttention.openQuotes}
+                </span>
+                <span className="text-xs text-stone-600 mt-0.5 block">
+                  {needsAttention.newEnquiries} enquiries &bull; {needsAttention.openQuotes} quotes
+                </span>
+              </div>
+              <span className="text-xs font-semibold text-brand-maroon">Open &rarr;</span>
+            </Link>
+          )}
+
+          {canViewOrdersAndPayments && (
+            <Link
+              href="/admin/orders"
+              data-testid="attention-orders-card"
+              className="bg-white p-5 rounded-xl border border-stone-200 hover:border-brand-maroon shadow-xs transition-all flex items-center justify-between min-h-[88px]"
+            >
+              <div>
+                <span className="text-xs font-semibold text-stone-600 block">Ready to Pack or Ship</span>
+                <span className="text-2xl font-bold text-stone-900 mt-1 block">
+                  {needsAttention.readyToPackOrShip}
+                </span>
+                <span className="text-xs text-stone-600 mt-0.5 block">Verified &amp; COD orders</span>
+              </div>
+              <span className="text-xs font-semibold text-brand-maroon">Fulfil &rarr;</span>
+            </Link>
+          )}
+
+          {canViewCatalog && (
+            <Link
+              href="/admin/inventory"
+              data-testid="attention-lowstock-card"
+              className="bg-white p-5 rounded-xl border border-stone-200 hover:border-brand-maroon shadow-xs transition-all flex items-center justify-between min-h-[88px]"
+            >
+              <div>
+                <span className="text-xs font-semibold text-stone-600 block">Low-Stock Variants</span>
+                <span className="text-2xl font-bold text-stone-900 mt-1 block">
+                  {needsAttention.lowStockVariants}
+                </span>
+                <span className="text-xs text-stone-600 mt-0.5 block">5 or fewer units available</span>
+              </div>
+              <span className="text-xs font-semibold text-brand-maroon">Adjust &rarr;</span>
+            </Link>
+          )}
+
+          {canViewCatalog && (
+            <Link
+              href="/admin/reviews"
+              data-testid="attention-reviews-card"
+              className="bg-white p-5 rounded-xl border border-stone-200 hover:border-brand-maroon shadow-xs transition-all flex items-center justify-between min-h-[88px]"
+            >
+              <div>
+                <span className="text-xs font-semibold text-stone-600 block">Hidden / Pending Reviews</span>
+                <span className="text-2xl font-bold text-stone-900 mt-1 block">
+                  {needsAttention.pendingReviews}
+                </span>
+                <span className="text-xs text-stone-600 mt-0.5 block">Moderation queue</span>
+              </div>
+              <span className="text-xs font-semibold text-brand-maroon">Moderate &rarr;</span>
+            </Link>
+          )}
+
+          {isManager && (
+            <Link
+              href="/admin/system"
+              data-testid="attention-cron-card"
+              className={`p-5 rounded-xl border shadow-xs transition-all flex items-center justify-between min-h-[88px] ${
+                needsAttention.cronIsStale
+                  ? 'bg-amber-50 border-amber-300'
+                  : 'bg-white border-stone-200 hover:border-brand-maroon'
+              }`}
+            >
+              <div>
+                <span className="text-xs font-semibold text-stone-700 block">Reservation Cron</span>
+                <span className="text-sm font-bold text-stone-900 mt-1 block">
+                  {needsAttention.cronLastRunAt
+                    ? new Date(needsAttention.cronLastRunAt).toLocaleString('en-IN', {
+                        timeZone: 'Asia/Kolkata',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        day: '2-digit',
+                        month: 'short',
+                      })
+                    : 'No run recorded'}
+                </span>
+                <span className={`text-xs mt-0.5 block font-medium ${needsAttention.cronIsStale ? 'text-amber-800' : 'text-emerald-700'}`}>
+                  {needsAttention.cronIsStale ? 'Stale (>1h since last run)' : 'Healthy'}
+                </span>
+              </div>
+              <span className="text-xs font-semibold text-brand-maroon">System &rarr;</span>
+            </Link>
+          )}
+        </div>
+      </section>
+
+      {/* 2. QUICK ACTIONS ROW (Role-aware) */}
+      <section aria-labelledby="quick-actions-heading" className="space-y-3">
+        <h2 id="quick-actions-heading" className="font-serif text-lg font-bold text-stone-900">
+          Quick Actions
+        </h2>
+        <div
+          data-testid="dashboard-quick-actions"
+          className="flex flex-wrap gap-2.5"
+        >
+          {canViewOrdersAndPayments && (
+            <Link
+              href="/admin/payments"
+              className="px-4 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-brand-maroon text-white text-xs font-semibold hover:bg-brand-deepMaroon transition-colors"
+            >
+              Review payments
+            </Link>
+          )}
+          {canViewOrdersAndPayments && (
+            <Link
+              href="/admin/enquiries"
+              className="px-4 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-white border border-stone-300 text-stone-800 text-xs font-semibold hover:border-brand-maroon transition-colors"
+            >
+              Open enquiries
+            </Link>
+          )}
+          {canViewCatalog && (
+            <Link
+              href="/admin/products/new"
+              className="px-4 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-white border border-stone-300 text-stone-800 text-xs font-semibold hover:border-brand-maroon transition-colors"
+            >
+              Add product
+            </Link>
+          )}
+          {canEditContent && (
+            <Link
+              href="/admin/content"
+              className="px-4 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-white border border-stone-300 text-stone-800 text-xs font-semibold hover:border-brand-maroon transition-colors"
+            >
+              Edit storefront content
+            </Link>
+          )}
+          {canViewOrdersAndPayments && (
+            <Link
+              href="/admin/enquiries"
+              className="px-4 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-white border border-stone-300 text-stone-800 text-xs font-semibold hover:border-brand-maroon transition-colors"
+            >
+              Create quote
+            </Link>
+          )}
+          {canViewOrdersAndPayments && (
+            <Link
+              href="/admin/orders"
+              className="px-4 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-white border border-stone-300 text-stone-800 text-xs font-semibold hover:border-brand-maroon transition-colors"
+            >
+              Print packing slips
+            </Link>
+          )}
+        </div>
+      </section>
+
+      {/* 3. TODAY'S SNAPSHOT */}
+      {canViewOrdersAndPayments && (
+        <section
+          aria-labelledby="today-snapshot-heading"
+          data-testid="dashboard-today-snapshot"
+          className="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 space-y-4 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="today-snapshot-heading" className="font-serif text-lg font-bold text-stone-900">
+              Today&apos;s Snapshot (IST)
+            </h2>
+            <span className="text-xs text-stone-600">
+              {includeTestOrders ? 'Including test orders' : 'Excluding test orders'}
+            </span>
+          </div>
+
+          {todaySnapshot.ordersToday === 0 && todaySnapshot.thisWeekRevenuePaise === 0 ? (
+            <p data-testid="dashboard-snapshot-empty" className="text-xs text-stone-600 py-2">
+              No verified orders recorded today or this week yet.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="p-4 rounded-xl bg-brand-cream/40 border border-brand-sand">
+                <span className="text-xs text-stone-600 font-medium block">Orders Today</span>
+                <span className="text-2xl font-bold text-stone-900 mt-1 block">
+                  {todaySnapshot.ordersToday}
+                </span>
+              </div>
+              {canViewFinancials && (
+                <>
+                  <div className="p-4 rounded-xl bg-brand-cream/40 border border-brand-sand">
+                    <span className="text-xs text-stone-600 font-medium block">Verified Revenue Today</span>
+                    <span className="text-2xl font-bold text-brand-maroon mt-1 block">
+                      ₹{(todaySnapshot.verifiedRevenueTodayPaise / 100).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="p-4 rounded-xl bg-brand-cream/40 border border-brand-sand">
+                    <span className="text-xs text-stone-600 font-medium block">This Week vs Last Week</span>
+                    <span className="text-lg font-bold text-stone-900 mt-1 block">
+                      ₹{(todaySnapshot.thisWeekRevenuePaise / 100).toLocaleString('en-IN')}{' '}
+                      <span className="text-xs font-normal text-stone-600">
+                        vs ₹{(todaySnapshot.lastWeekRevenuePaise / 100).toLocaleString('en-IN')}
+                      </span>
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 4. RECENT ACTIVITY */}
+      <section
+        aria-labelledby="recent-activity-heading"
+        data-testid="dashboard-recent-activity"
+        className="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 space-y-3 shadow-xs"
+      >
+        <div className="flex items-center justify-between">
+          <h2 id="recent-activity-heading" className="font-serif text-lg font-bold text-stone-900">
+            Recent Activity
+          </h2>
+          {isManager && (
+            <Link href="/admin/audit" className="text-xs font-semibold text-brand-maroon hover:underline">
+              Full Audit Log &rarr;
+            </Link>
+          )}
+        </div>
+        {recentActivity.length === 0 ? (
+          <p className="text-xs text-stone-600">No recent audit activity recorded.</p>
+        ) : (
+          <ul className="divide-y divide-stone-100 text-xs">
+            {recentActivity.map((act) => (
+              <li key={act.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <div>
+                  <span className="font-semibold text-stone-900">{act.action}</span>{' '}
+                  <span className="text-stone-600">on {act.entity}</span>{' '}
+                  <span className="text-stone-500">by {act.actorName} ({act.actorRole})</span>
+                </div>
+                <span className="text-stone-500 whitespace-nowrap">
+                  {new Date(act.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Cron Health & Executive Analytics (Manager Roles) */}
+      {isManager && <AdminCronHealthBanner />}
+      {canViewFinancials && <ExecutiveAnalytics analytics={analytics} />}
 
       {/* Operational Catalog & Inventory Status Section */}
-      <div className="space-y-6 pt-4 border-t border-stone-200/80">
+      {canViewCatalog && (
+        <div className="space-y-6 pt-4 border-t border-stone-200/80">
         <div>
           <h2 className="font-serif text-xl font-bold text-stone-900">
             Catalogue &amp; Atelier Operations
@@ -144,7 +445,6 @@ export default async function AdminDashboardPage({
             </span>
           </div>
         </div>
-      </div>
 
       {/* Stock Alerts Notice */}
       {(lowStockItems.length > 0 || outOfStockItems.length > 0) && (
@@ -226,6 +526,8 @@ export default async function AdminDashboardPage({
           </table>
         </div>
       </div>
+      </div>
+      )}
     </div>
   );
 }
