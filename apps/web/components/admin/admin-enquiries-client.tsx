@@ -52,6 +52,7 @@ export default function AdminEnquiriesPage() {
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [photoModalId, setPhotoModalId] = useState<string | null>(null);
 
@@ -174,25 +175,37 @@ export default function AdminEnquiriesPage() {
           <h1 className="font-serif text-2xl sm:text-3xl font-medium text-stone-900">
             Customer Consultations &amp; Enquiries
           </h1>
-          <p className="text-xs text-stone-500 mt-1">
+          <p className="text-xs text-stone-600 mt-1">
             Bespoke bridal sets, corporate gifting requests, private saree-match photos, and formal B2B quotes.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {['ALL', 'NEW', 'CONTACTED', 'QUOTED', 'WON', 'CONVERTED', 'CLOSED'].map((st) => (
-            <button
-              key={st}
-              onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                statusFilter === st
-                  ? 'bg-brand-maroon text-white shadow-sm'
-                  : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-50'
-              }`}
-            >
-              {st}
-            </button>
-          ))}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search ref, name, phone..."
+            aria-label="Search enquiries"
+            data-testid="enquiries-search-input"
+            className="min-h-[44px] px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white text-stone-900"
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            {['ALL', 'NEW', 'CONTACTED', 'QUOTED', 'WON', 'CONVERTED', 'CLOSED'].map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  statusFilter === st
+                    ? 'bg-brand-maroon text-white shadow-sm'
+                    : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-50'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -217,12 +230,18 @@ export default function AdminEnquiriesPage() {
 
         {loading ? (
           <div className="p-12 text-center text-xs text-stone-400">Loading inquiries...</div>
-        ) : enquiries.length === 0 ? (
+        ) : enquiries.filter((e) => {
+            if (!searchQuery.trim()) return true;
+            const q = searchQuery.trim().toLowerCase();
+            return `${e.enquiryNumber} ${e.name} ${e.phone} ${e.companyName || ''}`.toLowerCase().includes(q);
+          }).length === 0 ? (
           <div className="p-12 text-center text-xs text-stone-500">
             No inquiries found matching selected filter.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            {/* Desktop Enquiries Table */}
+            <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-stone-50 text-stone-500 font-semibold border-b border-stone-200">
@@ -374,6 +393,73 @@ export default function AdminEnquiriesPage() {
               </tbody>
             </table>
           </div>
+
+            {/* Mobile Enquiry Cards */}
+            <div className="md:hidden divide-y divide-stone-100" data-testid="enquiries-mobile-cards">
+              {enquiries
+                .filter((e) => {
+                  if (!searchQuery.trim()) return true;
+                  const q = searchQuery.trim().toLowerCase();
+                  return `${e.enquiryNumber} ${e.name} ${e.phone} ${e.companyName || ''}`.toLowerCase().includes(q);
+                })
+                .map((enq) => (
+                  <div key={enq.enquiryNumber} className="p-4 space-y-2.5 bg-white">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-mono font-bold text-sm text-brand-maroon block">
+                          {enq.enquiryNumber}
+                        </span>
+                        <span className="text-xs font-medium text-stone-900 block">{enq.name}</span>
+                        {enq.companyName && (
+                          <span className="text-xs font-semibold text-stone-700 block">{enq.companyName}</span>
+                        )}
+                        <span className="text-xs text-stone-600 block">{enq.phone}</span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase bg-stone-100 text-stone-800 flex-shrink-0">
+                        {enq.status}
+                      </span>
+                    </div>
+
+                    <div className="text-xs text-stone-700">
+                      <span className="font-medium">{enq.eventType}</span> &bull;{' '}
+                      <span>{enq.quantityEstimate ? `${enq.quantityEstimate} sets` : `Size ${enq.bangleSize || 'Standard'}`}</span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openQuoteBuilder(enq)}
+                        className="min-h-[44px] px-3 py-2 bg-brand-maroon text-white rounded-lg text-xs font-semibold"
+                      >
+                        Send Quote
+                      </button>
+                      {enq.whatsappUrl && (
+                        <a
+                          href={enq.whatsappUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[44px] inline-flex items-center gap-1 px-3 py-2 bg-emerald-700 text-white rounded-lg text-xs font-medium"
+                        >
+                          WhatsApp
+                        </a>
+                      )}
+                      {enq.sareeUploads?.[0] && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const firstUpload = enq.sareeUploads?.[0];
+                            if (firstUpload) setPhotoModalId(firstUpload.id);
+                          }}
+                          className="min-h-[44px] px-3 py-2 rounded-lg bg-brand-cream text-brand-maroon border border-brand-sand text-xs font-semibold"
+                        >
+                          View Saree Photo
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </>
         )}
       </div>
 

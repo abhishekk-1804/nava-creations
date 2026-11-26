@@ -348,7 +348,7 @@ export default function AdminOrdersPage() {
           <h1 className="font-serif text-2xl sm:text-3xl font-medium text-stone-900">
             Orders &amp; Payment Reconciliation
           </h1>
-          <p className="text-xs text-stone-500 mt-1">
+          <p className="text-xs text-stone-600 mt-1">
             Authoritative order processing, UPI QR bank statement matching, and logistics fulfillment.
           </p>
         </div>
@@ -451,7 +451,7 @@ export default function AdminOrdersPage() {
                         data-testid={`approve-return-btn-${ret.id}`}
                         disabled={isProcessingReturn === ret.id}
                         onClick={() => handleUpdateReturnStatus(ret.id, 'APPROVED')}
-                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                        className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
                       >
                         {isProcessingReturn === ret.id ? 'Processing...' : 'Approve Exchange / Return'}
                       </button>
@@ -584,7 +584,9 @@ export default function AdminOrdersPage() {
             No customer orders found matching selected filter.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            {/* Desktop Orders Table */}
+            <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-stone-50 text-stone-500 font-semibold border-b border-stone-200">
@@ -752,6 +754,92 @@ export default function AdminOrdersPage() {
               </tbody>
             </table>
           </div>
+
+            {/* Mobile Order Cards */}
+            <div className="md:hidden divide-y divide-stone-100" data-testid="orders-mobile-cards">
+              {orders.map((ord) => (
+                <div key={ord.orderNumber} className="p-4 space-y-2.5 bg-white">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-mono font-bold text-sm text-brand-maroon">
+                        {ord.orderNumber}
+                      </span>
+                      {ord.isTestOrder && (
+                        <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-sans uppercase">
+                          TEST
+                        </span>
+                      )}
+                      <span className="block text-xs font-medium text-stone-900 mt-0.5">
+                        {ord.shippingAddress.name}
+                      </span>
+                      <span className="block text-xs text-stone-600">
+                        {ord.shippingAddress.city}, {ord.shippingAddress.stateName} &bull; {ord.shippingAddress.phone}
+                      </span>
+                    </div>
+                    <span className="text-base font-bold text-stone-900 flex-shrink-0">
+                      {formatPrice(ord.totalPaise)}
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-stone-600 line-clamp-2">
+                    {ord.items.map((i) => `${i.quantity}x ${i.title}`).join(', ')}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-800 font-semibold uppercase">
+                      {ord.payment?.status || 'PENDING'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold uppercase">
+                      {ord.status.replace(/_/g, ' ')}
+                    </span>
+                    {ord.courierAwb && (
+                      <span className="font-mono text-stone-700">AWB: {ord.courierAwb}</span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Link
+                      href={`/admin/orders/${ord.orderNumber}/packing-slip`}
+                      target="_blank"
+                      className="min-h-[44px] inline-flex items-center px-3 py-2 text-stone-700 bg-white border border-stone-300 rounded-lg text-xs font-medium"
+                    >
+                      Packing Slip
+                    </Link>
+                    {ord.paymentMethod === 'UPI_MERCHANT_QR' && ord.payment?.status !== 'VERIFIED' && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenVerifyModal(ord)}
+                        className="min-h-[44px] px-3 py-2 bg-emerald-700 text-white rounded-lg text-xs font-semibold"
+                      >
+                        Verify Bank Credit
+                      </button>
+                    )}
+                    {ord.status === 'PAYMENT_CONFIRMED' && (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateStatus(ord.orderNumber, 'PROCESSING', 'Atelier packing initiated')}
+                        className="min-h-[44px] px-3 py-2 bg-blue-700 text-white rounded-lg text-xs font-semibold"
+                      >
+                        Mark Processing
+                      </button>
+                    )}
+                    {ord.status === 'PROCESSING' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShippingOrder(ord);
+                          setCourierAwb('');
+                        }}
+                        className="min-h-[44px] px-3 py-2 bg-purple-700 text-white rounded-lg text-xs font-semibold"
+                      >
+                        Dispatch &amp; AWB
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </div>
 

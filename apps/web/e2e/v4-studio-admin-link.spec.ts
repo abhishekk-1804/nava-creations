@@ -141,6 +141,7 @@ test.describe('NAVA V4 Section 1 — Studio Admin Link on Storefront', () => {
 
     // Mobile bottom nav remains 5 tabs without Studio Admin
     await page.goto('/');
+    await page.waitForLoadState('networkidle');
     const bottomNav = page.locator('[data-testid="mobile-bottom-nav"]');
     await expect(bottomNav).toBeVisible();
     await expect(bottomNav.locator('a, button')).toHaveCount(5);

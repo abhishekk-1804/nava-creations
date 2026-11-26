@@ -16,6 +16,19 @@ function formatIstDateTime(dateInput: Date | string): string {
   });
 }
 
+function formatCapCountdown(deadline?: Date | string | null): { text: string; overdue: boolean } {
+  if (!deadline) return { text: '24h review window', overdue: false };
+  const ms = new Date(deadline).getTime() - Date.now();
+  if (isNaN(ms)) return { text: '24h review window', overdue: false };
+  const absMin = Math.floor(Math.abs(ms) / 60000);
+  const hours = Math.floor(absMin / 60);
+  const mins = absMin % 60;
+  if (ms <= 0) {
+    return { text: `Overdue by ${hours}h ${mins}m`, overdue: true };
+  }
+  return { text: `${hours}h ${mins}m left in 24h cap`, overdue: false };
+}
+
 interface AdminPaymentQueueClientProps {
   initialOrders?: OrderDto[];
   adminRole?: string;
@@ -30,6 +43,7 @@ export function AdminPaymentQueueClient({
   const [hydrated, setHydrated] = useState(false);
   const [orders, setOrders] = useState<OrderDto[]>(initialOrders);
   const [loading, setLoading] = useState(initialOrders.length === 0);
+  const [copiedOrder, setCopiedOrder] = useState<string | null>(null);
 
   useEffect(() => {
     setHydrated(true);
@@ -41,6 +55,7 @@ export function AdminPaymentQueueClient({
     bankRef: string;
     reason: string;
     requiresStockResolution?: boolean;
+    openedFromMobile?: boolean;
   } | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -280,7 +295,126 @@ export function AdminPaymentQueueClient({
           }
 
           return (
-          <div className="overflow-x-auto">
+          <>
+            {/* Mobile Card Layout */}
+            <div className="md:hidden divide-y divide-stone-100" data-testid="under-review-mobile-cards">
+              {filteredOrders.map((ord) => {
+                const enteredUtr = ord.payment?.claimedUtr || '—';
+                const submittedAt = ord.timerPausedAt || ord.updatedAt || ord.createdAt;
+                const isBusy = busyOrder === ord.orderNumber;
+                const cap = formatCapCountdown(ord.verificationDeadlineAt);
+                const approveDisabled =
+                  !canDecide ||
+                  isBusy ||
+                  (!ord.payment?.claimedUtr &&
+                    ord.paymentState !== 'paid_late' &&
+                    ord.paymentState !== 'amount_mismatch' &&
+                    ord.paymentState !== 'expired');
+                return (
+                  <div
+                    key={ord.orderNumber}
+                    data-testid={`mobile-review-card-${ord.orderNumber}`}
+                    className="p-4 space-y-3 bg-white"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-mono font-bold text-sm text-brand-maroon block">
+                          {ord.orderNumber}
+                        </span>
+                        <span className="text-xs text-stone-700 font-medium block truncate">
+                          {ord.shippingAddress.name}
+                        </span>
+                        <span className="text-xs text-stone-500 block">{ord.shippingAddress.phone}</span>
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        <span className="text-lg font-bold text-stone-900 block">
+                          {formatPrice(ord.totalPaise)}
+                        </span>
+                        {ord.payment?.verificationNotes?.includes('LATE_UTR_REVIEW') && (
+                          <span className="inline-block text-[10px] text-rose-700 font-semibold">
+                            Late Payment
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-2">
+                      <div className="min-w-0">
+                        <span className="text-[10px] uppercase tracking-wider text-stone-600 block">
+                          Entered UTR
+                        </span>
+                        <span className="font-mono text-xs font-semibold text-stone-900 break-all">
+                          {enteredUtr}
+                        </span>
+                      </div>
+                      {enteredUtr !== '—' && (
+                        <button
+                          type="button"
+                          data-testid={`mobile-copy-utr-btn-${ord.orderNumber}`}
+                          onClick={() => {
+                            navigator.clipboard?.writeText(enteredUtr).catch(() => {});
+                            setCopiedOrder(ord.orderNumber);
+                            setTimeout(() => setCopiedOrder(null), 2000);
+                          }}
+                          className="min-h-[44px] px-3 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-stone-800 hover:bg-amber-100 flex-shrink-0"
+                        >
+                          {copiedOrder === ord.orderNumber ? 'Copied' : 'Copy UTR'}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-stone-600">{formatIstDateTime(submittedAt)}</span>
+                      <span className={`font-semibold ${cap.overdue ? 'text-red-700' : 'text-stone-700'}`}>
+                        {cap.text}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={approveDisabled}
+                        data-testid={`mobile-approve-payment-btn-${ord.orderNumber}`}
+                        onClick={() => {
+                          setModalError(null);
+                          setConfirmDecision({
+                            order: ord,
+                            action: 'APPROVE',
+                            bankRef: '',
+                            reason: '',
+                            openedFromMobile: true,
+                          });
+                        }}
+                        className="flex-1 min-h-[44px] px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold disabled:opacity-40 transition-colors"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canDecide || isBusy}
+                        data-testid={`mobile-reject-payment-btn-${ord.orderNumber}`}
+                        onClick={() => {
+                          setModalError(null);
+                          setConfirmDecision({
+                            order: ord,
+                            action: 'REJECT',
+                            bankRef: '',
+                            reason: '',
+                            openedFromMobile: true,
+                          });
+                        }}
+                        className="flex-1 min-h-[44px] px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold disabled:opacity-40 transition-colors"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table Layout */}
+            <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse" data-testid="under-review-queue-table">
               <thead>
                 <tr className="bg-stone-50 text-stone-700 font-semibold border-b border-stone-200">
@@ -382,17 +516,18 @@ export function AdminPaymentQueueClient({
               </tbody>
             </table>
           </div>
+          </>
           );
         })()}
       </div>
 
-      {/* Explicit Single-Order Manual Confirmation Dialog (No Bulk Approve) */}
+      {/* Explicit Single-Order Manual Confirmation Dialog / Mobile Bottom Sheet (No Bulk Approve) */}
       {confirmDecision && (
         <div
-          className="fixed inset-0 z-50 bg-stone-900/70 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-stone-900/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           data-testid="payment-review-confirm-modal"
         >
-          <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-stone-200">
+          <div className="bg-white rounded-t-2xl sm:rounded-xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-stone-200 max-h-[90vh] overflow-y-auto">
             <h3 className="font-serif text-lg font-medium text-stone-900">
               {confirmDecision.action === 'APPROVE'
                 ? 'Confirm Manual Payment Approval'
@@ -499,9 +634,14 @@ export function AdminPaymentQueueClient({
                 <button
                   type="button"
                   data-testid="confirm-review-decision-btn"
-                  disabled={busyOrder === confirmDecision.order.orderNumber}
+                  disabled={
+                    busyOrder === confirmDecision.order.orderNumber ||
+                    (Boolean(confirmDecision.openedFromMobile) &&
+                      ((confirmDecision.action === 'APPROVE' && !confirmDecision.bankRef.trim()) ||
+                        (confirmDecision.action === 'REJECT' && !confirmDecision.reason.trim())))
+                  }
                   onClick={() => executeRowDecision()}
-                  className={`px-4 py-2 text-xs font-semibold text-white rounded-lg ${
+                  className={`min-h-[44px] px-4 py-2 text-xs font-semibold text-white rounded-lg disabled:opacity-40 ${
                     confirmDecision.action === 'APPROVE'
                       ? 'bg-emerald-700 hover:bg-emerald-800'
                       : 'bg-red-600 hover:bg-red-700'

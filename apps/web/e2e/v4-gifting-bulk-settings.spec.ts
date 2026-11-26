@@ -82,7 +82,7 @@ test.describe('NAVA V4 Section 5 — Gifting & Bulk Programme Controls in Admin'
 
       // Verify PDP reflects new bulk tier minimum
       await page.goto('/products/ruby-jadau-bridal-chuda');
-      await expect(page.locator('[data-testid="bulk-tier-pricing"]')).toContainText('12–24 sets');
+      await expect(page.locator('main [data-testid="bulk-tier-pricing"]')).toContainText('12–24 sets');
 
       // Restore defaults cleanly
       await adminCtx.request.patch('http://127.0.0.1:3000/api/admin/settings', {

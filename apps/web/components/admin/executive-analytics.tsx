@@ -451,7 +451,7 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Unit economics table">
           <table className="w-full text-xs text-left text-stone-700">
             <thead className="bg-stone-50 text-stone-500 uppercase tracking-wider font-semibold border-b border-stone-200">
               <tr>
@@ -465,17 +465,17 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
             <tbody className="divide-y divide-stone-100">
               <tr className="bg-white font-semibold text-stone-900">
                 <td className="py-3 px-4">Gross Revenue</td>
-                <td className="py-3 px-4 font-mono text-[11px] text-stone-500">Gross customer cart sales</td>
+                <td className="py-3 px-4 font-mono text-[11px] text-stone-600">Gross customer cart sales</td>
                 <td className="py-3 px-4 text-right font-mono text-sm">{formatRupees(periodFilteredData.grossRevenueRupees)}</td>
                 <td className="py-3 px-4 text-right font-mono">100.0%</td>
-                <td className="py-3 px-4 text-stone-500">Base customer collections</td>
+                <td className="py-3 px-4 text-stone-600">Base customer collections</td>
               </tr>
-              <tr className="bg-stone-50/40 text-stone-600">
+              <tr className="bg-stone-50/40 text-stone-700">
                 <td className="py-2.5 px-4 pl-8">Less: Artisanal COGS (38%)</td>
-                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-400">22K gold micro-plating, uncut stones, kemp</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-600">-{formatRupees(periodFilteredData.grossRevenueRupees * 0.38)}</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-600">-38.0%</td>
-                <td className="py-2.5 px-4 text-stone-500">Master karigar handcrafting &amp; casting</td>
+                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">22K gold micro-plating, uncut stones, kemp</td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-700">-{formatRupees(periodFilteredData.grossRevenueRupees * 0.38)}</td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-700">-38.0%</td>
+                <td className="py-2.5 px-4 text-stone-600">Master karigar handcrafting &amp; casting</td>
               </tr>
               <tr className="bg-amber-50/40 font-bold text-brand-darkGold border-t border-amber-100">
                 <td className="py-3 px-4">Contribution Margin 1 (CM1)</td>
@@ -484,19 +484,19 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
                 <td className="py-3 px-4 text-right font-mono">62.0%</td>
                 <td className="py-3 px-4 font-normal text-stone-600">Atelier manufacturing contribution margin</td>
               </tr>
-              <tr className="bg-stone-50/40 text-stone-600">
+              <tr className="bg-stone-50/40 text-stone-700">
                 <td className="py-2.5 px-4 pl-8">Less: Luxury Velvet Box Packaging</td>
-                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-400">Fixed ₹85 / order (Magnetic trousseau box)</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-600">-{formatRupees(periodFilteredData.totalOrders * 85)}</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-600">-2.5%</td>
-                <td className="py-2.5 px-4 text-stone-500">Bengaluru silk lining &amp; golden unboxing seal</td>
+                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">Fixed ₹85 / order (Magnetic trousseau box)</td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-700">-{formatRupees(periodFilteredData.totalOrders * 85)}</td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-700">-2.5%</td>
+                <td className="py-2.5 px-4 text-stone-600">Bengaluru silk lining &amp; golden unboxing seal</td>
               </tr>
-              <tr className="bg-stone-50/40 text-stone-600">
+              <tr className="bg-stone-50/40 text-stone-700">
                 <td className="py-2.5 px-4 pl-8">Less: Shipping &amp; RTO Reserve</td>
-                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-400">BlueDart air express + 4% COD return reserve</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-600">-{formatRupees(periodFilteredData.grossRevenueRupees * 0.085)}</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-600">-8.5%</td>
-                <td className="py-2.5 px-4 text-stone-500">Pan-India express logistics</td>
+                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">BlueDart air express + 4% COD return reserve</td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-700">-{formatRupees(periodFilteredData.grossRevenueRupees * 0.085)}</td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-700">-8.5%</td>
+                <td className="py-2.5 px-4 text-stone-600">Pan-India express logistics</td>
               </tr>
               <tr className="bg-emerald-50/40 font-bold text-emerald-800 border-t border-emerald-100">
                 <td className="py-3 px-4">Contribution Margin 2 (CM2)</td>
@@ -505,9 +505,9 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
                 <td className="py-3 px-4 text-right font-mono">51.0%</td>
                 <td className="py-3 px-4 font-normal text-stone-600">Delivered order contribution margin</td>
               </tr>
-              <tr className="bg-stone-50/40 text-stone-600">
+              <tr className="bg-stone-50/40 text-stone-700">
                 <td className="py-2.5 px-4 pl-8">Less: Performance Ad Spend</td>
-                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-400">Target ROAS 4.8x (Meta / Google D2C)</td>
+                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">Target ROAS 4.8x (Meta / Google D2C)</td>
                 <td className="py-2.5 px-4 text-right font-mono text-red-600">-{formatRupees(periodFilteredData.grossRevenueRupees / 4.8)}</td>
                 <td className="py-2.5 px-4 text-right font-mono text-red-600">-20.8%</td>
                 <td className="py-2.5 px-4 text-stone-500">Blended CAC ₹310 per acquisition</td>
@@ -560,6 +560,7 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
             </div>
             <input
               type="range"
+              aria-label="Festive Discount Percentage"
               min={0}
               max={30}
               step={1}
@@ -583,6 +584,7 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
             </div>
             <input
               type="range"
+              aria-label="Target Ad ROAS"
               min={2.0}
               max={8.0}
               step={0.2}
@@ -606,6 +608,7 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
             </div>
             <input
               type="range"
+              aria-label="Prepaid UPI Share Percentage"
               min={40}
               max={95}
               step={5}
@@ -707,7 +710,7 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Inventory depletion forecast table">
           <table className="w-full text-xs text-left text-stone-700">
             <thead className="bg-stone-50 text-stone-500 uppercase tracking-wider font-semibold border-b border-stone-200">
               <tr>

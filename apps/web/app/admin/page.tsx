@@ -398,7 +398,7 @@ export default async function AdminDashboardPage({
           <h2 className="font-serif text-xl font-bold text-stone-900">
             Catalogue &amp; Atelier Operations
           </h2>
-          <p className="text-xs text-stone-500 mt-0.5">
+          <p className="text-xs text-stone-600 mt-0.5">
             Real-time breakdown of published designs and stock alerts across Bengaluru ateliers.
           </p>
         </div>
@@ -490,7 +490,7 @@ export default async function AdminDashboardPage({
           </Link>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Atelier catalog quick table">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-stone-50 text-stone-500 font-semibold border-b border-stone-200">
