@@ -1,0 +1,127 @@
+import React from 'react';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { prisma } from '@nava/db';
+import { requireAdminPageSession } from '@/lib/admin-page-guard';
+import { getHumanOrderStatus } from '@/lib/orders/fulfilment-rules';
+
+export const dynamic = 'force-dynamic';
+
+export default async function AdminOrderDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  await requireAdminPageSession();
+  const { id } = await params;
+
+  const order = await prisma.order.findFirst({
+    where: { OR: [{ id }, { orderNumber: id }] },
+    include: {
+      items: true,
+      payments: { orderBy: { createdAt: 'desc' } },
+    },
+  });
+
+  if (!order) {
+    notFound();
+  }
+
+  const auditLogs = await prisma.auditLog.findMany({
+    where: { OR: [{ entityId: order.id }, { entityId: order.orderNumber }] },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+    include: { user: { select: { name: true, email: true, role: true } } },
+  });
+
+  const addr = (order.shippingAddress || {}) as Record<string, string>;
+  const awb = order.payments[0]?.courierAwb || '';
+
+  return (
+    <div className="space-y-6 max-w-4xl">
+      <div className="flex items-center justify-between">
+        <div>
+          <Link href="/admin/orders" className="text-xs text-brand-maroon hover:underline">
+            &larr; Back to Orders
+          </Link>
+          <h1 className="font-serif text-2xl font-medium text-stone-900 mt-1">
+            Order {order.orderNumber}
+          </h1>
+          <p className="text-xs text-stone-500 mt-0.5">
+            {getHumanOrderStatus(order.status, order.paymentState)} &middot; Placed{' '}
+            {new Date(order.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
+          </p>
+        </div>
+        <Link
+          href={`/admin/orders/${order.id}/packing-slip`}
+          className="px-4 py-2 border border-stone-300 rounded text-xs font-semibold text-stone-800 hover:bg-stone-50"
+        >
+          Print Packing Slip
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-1">
+          <div className="font-semibold text-stone-900 mb-1">Shipping &amp; Recipient</div>
+          <div>{addr.name}</div>
+          <div>{addr.phone}</div>
+          <div>{addr.addressLine1}</div>
+          <div>
+            {addr.city}, {addr.stateName} - {addr.postalCode}
+          </div>
+          {awb && (
+            <div className="pt-2 font-mono text-stone-800">
+              AWB: {awb}
+            </div>
+          )}
+        </div>
+        <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-1">
+          <div className="font-semibold text-stone-900 mb-1">Payment Summary</div>
+          <div>Method: {order.paymentMethod}</div>
+          <div>State: {order.paymentState}</div>
+          <div>Total: Rs.{(order.totalPaise / 100).toFixed(2)}</div>
+          {order.payments[0]?.codRemittanceStatus && (
+            <div>COD Remittance: {order.payments[0].codRemittanceStatus}</div>
+          )}
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl border border-stone-200 p-4">
+        <h2 className="text-sm font-semibold text-stone-900 mb-3">Line Items</h2>
+        <div className="divide-y divide-stone-100 text-xs">
+          {order.items.map((item) => (
+            <div key={item.id} className="py-2 flex justify-between">
+              <span>
+                {item.title} ({item.sku}) &times; {item.quantity}
+              </span>
+              <span className="font-medium">Rs.{(item.totalPaise / 100).toFixed(2)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl border border-stone-200 p-4" data-testid="order-audit-trail">
+        <h2 className="text-sm font-semibold text-stone-900 mb-3">Order Audit Trail ({auditLogs.length})</h2>
+        {auditLogs.length === 0 ? (
+          <p className="text-xs text-stone-500">No audit entries recorded yet.</p>
+        ) : (
+          <div className="space-y-2 text-xs">
+            {auditLogs.map((log) => (
+              <div key={log.id} className="p-2.5 bg-stone-50 rounded border border-stone-200 flex justify-between gap-4">
+                <div>
+                  <span className="font-semibold text-stone-900">{log.action}</span>
+                  <span className="text-stone-500 ml-2">
+                    by {log.user?.email || 'System'}
+                  </span>
+                </div>
+                <span className="text-stone-500">
+                  {new Date(log.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

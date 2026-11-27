@@ -7,7 +7,6 @@ import { CheckIcon } from '@/components/icons';
 import { OrderDto } from '@/lib/order-service';
 import {
   exportOrdersToPdf,
-  exportOrdersToWord,
 } from '@/lib/export-reports';
 
 export default function AdminOrdersPage() {
@@ -502,14 +501,20 @@ export default function AdminOrdersPage() {
               <span className="w-1.5 h-1.5 rounded-full bg-red-600"></span>
               <span>Export PDF (.pdf)</span>
             </button>
-            <button
-              onClick={() => exportOrdersToWord(orders)}
-              data-testid="orders-export-word-btn"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-blue-300 text-blue-800 rounded-lg text-xs font-semibold hover:bg-blue-50 transition-colors shadow-sm"
+            <Link
+              href={`/admin/orders/bulk-packing-slips?ids=${encodeURIComponent(orders.slice(0, 20).map((o) => o.id).join(','))}`}
+              data-testid="orders-bulk-slips-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-stone-300 text-stone-800 rounded-lg text-xs font-semibold hover:bg-stone-50 transition-colors shadow-sm"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
-              <span>Export Word (.doc)</span>
-            </button>
+              <span>Bulk Packing Slips</span>
+            </Link>
+            <Link
+              href={`/admin/orders/bulk-labels?ids=${encodeURIComponent(orders.slice(0, 20).map((o) => o.id).join(','))}`}
+              data-testid="orders-bulk-labels-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-stone-300 text-stone-800 rounded-lg text-xs font-semibold hover:bg-stone-50 transition-colors shadow-sm"
+            >
+              <span>Bulk Shipping Labels</span>
+            </Link>
           </div>
         </div>
 

@@ -208,14 +208,6 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
             <span className="w-2 h-2 rounded-full bg-red-600"></span>
             <span>Export PDF (.pdf)</span>
           </button>
-          <button
-            onClick={() => handleExport('word')}
-            data-testid="export-word-btn"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-blue-300 text-blue-800 rounded-lg text-xs font-semibold hover:bg-blue-50 transition-colors shadow-sm"
-          >
-            <span className="w-2 h-2 rounded-full bg-blue-600"></span>
-            <span>Export Word (.doc)</span>
-          </button>
         </div>
       </div>
 

@@ -178,18 +178,18 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
     await page.waitForLoadState('networkidle');
 
-    // 2. Verify Export Buttons on /admin
+    // 2. Verify Export Buttons on /admin (Word export removed in V5 Part 4)
     await expect(page.locator('main [data-testid="export-csv-btn"]')).toBeVisible();
     await expect(page.locator('main [data-testid="export-pdf-btn"]')).toBeVisible();
-    await expect(page.locator('main [data-testid="export-word-btn"]')).toBeVisible();
+    await expect(page.locator('main [data-testid="export-word-btn"]')).toHaveCount(0);
 
     // 3. Navigate to /admin/orders
     await page.goto('http://localhost:3000/admin/orders');
     await expect(page.locator('h1').first()).toContainText('Orders & Payment Reconciliation');
 
-    // 4. Verify Export Toolbar on /admin/orders
+    // 4. Verify Export Toolbar on /admin/orders (Word export removed in V5 Part 4)
     await expect(page.locator('[data-testid="orders-export-csv-btn"]')).toBeVisible();
     await expect(page.locator('[data-testid="orders-export-pdf-btn"]')).toBeVisible();
-    await expect(page.locator('[data-testid="orders-export-word-btn"]')).toBeVisible();
+    await expect(page.locator('[data-testid="orders-export-word-btn"]')).toHaveCount(0);
   });
 });

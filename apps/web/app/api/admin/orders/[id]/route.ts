@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdminSession } from '@/lib/auth';
 import { OrderService, OrderDto } from '@/lib/order-service';
+import { SettingsService } from '@/lib/settings-service';
+import { assertOrderActionAllowed, OrderActionForbiddenError } from '@/lib/orders/fulfilment-rules';
+import { prisma } from '@nava/db';
 import { OrderStatus } from '@nava/domain';
 import { ValidationError, NotFoundError } from '@nava/shared';
 
@@ -64,6 +67,21 @@ export async function PATCH(
 
     const targetStatus = (body.status as OrderStatus) || order.status;
 
+    const settings = await SettingsService.getSettings();
+    const approverRoles = settings.paymentApproverRoles?.length
+      ? settings.paymentApproverRoles
+      : ['SUPER_ADMIN', 'STORE_MANAGER'];
+
+    assertOrderActionAllowed({
+      order,
+      targetStatus,
+      actorRole: session.role,
+      approverRoles,
+      bankReference: body.bankReference,
+      reason: body.reason,
+      courierAwb: body.courierAwb,
+    });
+
     let updated: OrderDto;
     if (targetStatus === 'CANCELLED') {
       updated = await OrderService.rejectPayment(order.orderNumber, {
@@ -78,6 +96,22 @@ export async function PATCH(
         updatedBy: session.userId,
         reason: body.reason,
       });
+
+      if (targetStatus === 'PAYMENT_CONFIRMED' && order.status !== 'PAYMENT_CONFIRMED') {
+        await prisma.auditLog.create({
+          data: {
+            userId: session.userId,
+            action: 'ORDER_MANUAL_MARK_PAID',
+            entity: 'ORDER',
+            entityId: order.id,
+            newValues: {
+              orderNumber: order.orderNumber,
+              bankReference: body.bankReference,
+              reason: body.reason,
+            },
+          },
+        });
+      }
     }
 
     return NextResponse.json({
@@ -86,6 +120,9 @@ export async function PATCH(
       message: 'Order updated successfully',
     });
   } catch (err: unknown) {
+    if (err instanceof OrderActionForbiddenError) {
+      return NextResponse.json({ error: 'Forbidden', message: err.message }, { status: 403 });
+    }
     if (err instanceof ValidationError) {
       return NextResponse.json({ error: 'Validation failed', message: err.message }, { status: 422 });
     }
