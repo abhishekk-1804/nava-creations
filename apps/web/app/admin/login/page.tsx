@@ -9,7 +9,7 @@ import { sanitizeRedirectPath } from '@/lib/redirect-utils';
 
 function AdminLoginForm() {
   const searchParams = useSearchParams();
-  const rawNext = searchParams.get('next');
+  const rawNext = searchParams.get('next') ?? searchParams.get('redirect');
   const [authMode, setAuthMode] = useState<'credentials' | 'token'>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

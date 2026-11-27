@@ -101,9 +101,13 @@ export async function middleware(request: NextRequest) {
   }
 
   // Admin Login Route Handling:
-  // If an authenticated admin visits /admin/login, automatically redirect them to /admin
+  // If an authenticated admin visits /admin/login, redirect to safe ?next=/?redirect= or /admin
   if (pathname === '/admin/login' && hasAdminSession) {
-    return NextResponse.redirect(new URL('/admin', request.url));
+    const { sanitizeRedirectPath } = await import('@/lib/redirect-utils');
+    const rawTarget =
+      request.nextUrl.searchParams.get('next') ?? request.nextUrl.searchParams.get('redirect');
+    const destination = sanitizeRedirectPath(rawTarget, '/admin');
+    return NextResponse.redirect(new URL(destination, request.url));
   }
 
   // 3. Customer Account Protection:
@@ -111,7 +115,7 @@ export async function middleware(request: NextRequest) {
   if (pathname.startsWith('/account')) {
     if (!hasCustomerSession) {
       const loginUrl = new URL('/login', request.url);
-      loginUrl.searchParams.set('redirect', pathname);
+      loginUrl.searchParams.set('redirect', `${pathname}${request.nextUrl.search || ''}`);
       return NextResponse.redirect(loginUrl);
     }
   }
@@ -121,21 +125,12 @@ export async function middleware(request: NextRequest) {
   if (pathname.startsWith('/admin') && pathname !== '/admin/login') {
     if (!hasAdminSession) {
       const loginUrl = new URL('/admin/login', request.url);
-      loginUrl.searchParams.set('redirect', pathname);
+      loginUrl.searchParams.set('redirect', `${pathname}${request.nextUrl.search || ''}`);
       return NextResponse.redirect(loginUrl);
     }
   }
 
-  // 5. Inject Security Headers for all responses
-  response.headers.set('X-Content-Type-Options', 'nosniff');
-  response.headers.set('X-Frame-Options', 'DENY');
-  if (pathname.startsWith('/api/orders') || pathname.startsWith('/orders')) {
-    response.headers.set('Referrer-Policy', 'no-referrer');
-  } else {
-    response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  }
-  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-
+  // 5. Route-specific indexing policy (global security headers live in next.config.mjs)
   // Enforce noindex on private administrative, order-tracking, checkout, and API routes
   if (
     pathname.startsWith('/admin') ||
@@ -144,13 +139,6 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/api')
   ) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
-  }
-
-  if (process.env.NODE_ENV === 'production') {
-    response.headers.set(
-      'Strict-Transport-Security',
-      'max-age=31536000; includeSubDomains; preload'
-    );
   }
 
   return response;

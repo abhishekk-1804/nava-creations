@@ -22,6 +22,7 @@ Use this checklist before promoting branch `feat/nava-v2` to production.
 - [ ] Set `NODE_ENV=production` and confirm `APP_ENV` is NOT `'test'` in production.
 - [ ] Set `NEXT_PUBLIC_SITE_URL` and `NEXT_PUBLIC_APP_URL` to your canonical `https://...` production domain (never `localhost` or `127.0.0.1`).
 - [ ] Set `TRUST_PROXY="true"` only if running behind a sanitized reverse proxy (Vercel/Cloudflare/Nginx/ALB).
+- [ ] Review HSTS (`Strict-Transport-Security`): currently configured as `max-age=31536000` in production via `apps/web/next.config.mjs`. You may add `includeSubDomains` and `preload` later once all subdomains are verified HTTPS-ready.
 - [ ] Configure payment & storefront toggles accurately (zero hardcoded demo VPA fallback in production):
   - `MERCHANT_UPI_VPA` (required verified merchant handle before enabling live UPI)
   - `MERCHANT_DISPLAY_NAME` (exact legal payee name printed on dynamic QR & UPI apps)

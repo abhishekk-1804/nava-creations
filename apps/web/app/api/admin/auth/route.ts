@@ -199,9 +199,10 @@ export async function POST(request: NextRequest) {
     });
 
     const rawNext =
-      typeof body.next === 'string'
-        ? body.next
-        : request.nextUrl.searchParams.get('next');
+      (typeof body.next === 'string' ? body.next : null) ??
+      (typeof body.redirect === 'string' ? body.redirect : null) ??
+      request.nextUrl.searchParams.get('next') ??
+      request.nextUrl.searchParams.get('redirect');
     const redirectTo = sanitizeRedirectPath(rawNext, '/admin');
 
     const response = NextResponse.json({

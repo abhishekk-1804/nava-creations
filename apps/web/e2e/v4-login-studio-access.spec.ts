@@ -73,27 +73,68 @@ test.describe('NAVA V4 UX Fix — Studio Sign-In Link & Safe Post-Login Redirect
     await expect(page2).toHaveURL(/\/admin\/payments$/);
     await ctx2.close();
 
-    // 2c. Unsafe ?next= values enforced on server -> fall back to /admin
-    const unsafeValues = ['//evil.com', '/\\evil.com', 'http://evil.com', 'javascript:alert(1)'];
+    // 2c. Logged out visit to /admin/payments and /admin/payments?filter=overdue -> ?redirect= preserves path & query string
+    const ctxRedirect = await browser.newContext();
+    const pageRedirect = await ctxRedirect.newPage();
+    await pageRedirect.goto('/admin/payments');
+    await expect(pageRedirect).toHaveURL(/\/admin\/login\?redirect=%2Fadmin%2Fpayments/);
+    await pageRedirect.getByRole('button', { name: 'Auth Token' }).click();
+    await pageRedirect.locator('input[type="password"]').fill(TEST_ADMIN_SECRET);
+    await pageRedirect.getByRole('button', { name: /Authenticate Studio Session/i }).click();
+    await expect(pageRedirect).toHaveURL(/\/admin\/payments$/);
+    await ctxRedirect.close();
+
+    const ctxQuery = await browser.newContext();
+    const pageQuery = await ctxQuery.newPage();
+    await pageQuery.goto('/admin/payments?filter=overdue');
+    await expect(pageQuery).toHaveURL(/\/admin\/login\?redirect=%2Fadmin%2Fpayments%3Ffilter%3Doverdue/);
+    await pageQuery.getByRole('button', { name: 'Auth Token' }).click();
+    await pageQuery.locator('input[type="password"]').fill(TEST_ADMIN_SECRET);
+    await pageQuery.getByRole('button', { name: /Authenticate Studio Session/i }).click();
+    await expect(pageQuery).toHaveURL(/\/admin\/payments\?filter=overdue$/);
+    await ctxQuery.close();
+
+    // 2d. Both ?next= and ?redirect= fall back to /admin for unsafe values on server
+    const unsafeValues = ['//evil.com', '/\\evil.com', 'http://x.com', 'javascript:alert(1)'];
     for (const unsafe of unsafeValues) {
       const apiCtx = await browser.newContext();
-      const apiRes = await apiCtx.request.post('http://127.0.0.1:3000/api/admin/auth', {
+      const apiResNext = await apiCtx.request.post('http://127.0.0.1:3000/api/admin/auth', {
         data: { token: TEST_ADMIN_SECRET, next: unsafe },
       });
-      expect(apiRes.status()).toBe(200);
-      const apiBody = await apiRes.json();
-      expect(apiBody.redirectTo).toBe('/admin');
+      expect(apiResNext.status()).toBe(200);
+      expect((await apiResNext.json()).redirectTo).toBe('/admin');
+
+      const apiResRedirect = await apiCtx.request.post('http://127.0.0.1:3000/api/admin/auth', {
+        data: { token: TEST_ADMIN_SECRET, redirect: unsafe },
+      });
+      expect(apiResRedirect.status()).toBe(200);
+      expect((await apiResRedirect.json()).redirectTo).toBe('/admin');
       await apiCtx.close();
     }
 
     const ctx3 = await browser.newContext();
     const page3 = await ctx3.newPage();
-    await page3.goto('/admin/login?next=//evil.com');
+    await page3.goto('/admin/login?redirect=//evil.com');
     await page3.getByRole('button', { name: 'Auth Token' }).click();
     await page3.locator('input[type="password"]').fill(TEST_ADMIN_SECRET);
     await page3.getByRole('button', { name: /Authenticate Studio Session/i }).click();
     await expect(page3).toHaveURL(/\/admin$/);
     await ctx3.close();
+  });
+
+  test('4. Production build returns identical Strict-Transport-Security across storefront, admin, API, and static assets', async ({
+    request,
+  }) => {
+    const homeRes = await request.get('/');
+    const adminRes = await request.get('/admin/login');
+    const apiRes = await request.get('/api/admin/session-status');
+    const staticRes = await request.get('/icon.svg');
+
+    for (const res of [homeRes, adminRes, apiRes, staticRes]) {
+      expect(res.headers()['strict-transport-security']).toBe('max-age=31536000');
+      expect(res.headers()['x-frame-options']).toBe('DENY');
+      expect(res.headers()['x-content-type-options']).toBe('nosniff');
+    }
   });
 
   test('3. Negative: Customer login with an admin user credentials never sets admin session cookie and /admin still rejects browser', async ({
