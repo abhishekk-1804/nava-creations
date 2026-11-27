@@ -192,4 +192,77 @@ test.describe('NAVA V4 UX Fix — Studio Sign-In Link & Safe Post-Login Redirect
       await prisma.$disconnect();
     }
   });
+
+  test('5. /admin/login renders Email + Password form immediately without Suspense flicker, zero console/network errors, stays stable over 1.5s, and signs in', async ({
+    browser,
+  }) => {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    const failedResponses: Array<{ url: string; status: number }> = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    });
+    page.on('pageerror', (err) => {
+      pageErrors.push(err.message);
+    });
+    page.on('response', (res) => {
+      if (res.status() >= 400) {
+        failedResponses.push({ url: res.url(), status: res.status() });
+      }
+    });
+
+    // Initial SSR HTML must render the form immediately (no Loading fallback)
+    const ssrRes = await ctx.request.get('http://localhost:3000/admin/login');
+    expect(ssrRes.status()).toBe(200);
+    const ssrHtml = await ssrRes.text();
+    expect(ssrHtml).toContain('Admin Email');
+    expect(ssrHtml).toContain('Admin Password');
+    expect(ssrHtml).not.toContain('Loading studio sign-in');
+
+    await page.goto('http://localhost:3000/admin/login', { waitUntil: 'networkidle' });
+
+    const emailInput = page.locator('#admin-login-email');
+    const passwordInput = page.locator('#admin-login-password');
+    await expect(emailInput).toBeVisible();
+    await expect(passwordInput).toBeVisible();
+
+    // Verify exact DOM nodes remain mounted & visible over 1.5s (no blinking/remounting)
+    const initialEmailHandle = await emailInput.elementHandle();
+    const initialPasswordHandle = await passwordInput.elementHandle();
+    expect(initialEmailHandle).toBeTruthy();
+    expect(initialPasswordHandle).toBeTruthy();
+
+    await page.waitForTimeout(1500);
+
+    await expect(emailInput).toBeVisible();
+    await expect(passwordInput).toBeVisible();
+    const sameEmailNode = await page.evaluate(
+      ([el, id]) => el === document.getElementById(id),
+      [initialEmailHandle, 'admin-login-email'] as const
+    );
+    const samePasswordNode = await page.evaluate(
+      ([el, id]) => el === document.getElementById(id),
+      [initialPasswordHandle, 'admin-login-password'] as const
+    );
+    expect(sameEmailNode).toBe(true);
+    expect(samePasswordNode).toBe(true);
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+    expect(failedResponses).toEqual([]);
+
+    // Complete sign-in to /admin
+    await emailInput.fill('admin@nava-creations.internal');
+    await passwordInput.fill('Admin@Nava2026!');
+    await page.getByRole('button', { name: /Authenticate Studio Session/i }).click();
+    await expect(page).toHaveURL(/\/admin$/);
+
+    await ctx.close();
+  });
 });
