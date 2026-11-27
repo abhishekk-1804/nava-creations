@@ -76,6 +76,22 @@ export default function AdminSettingsPage() {
   const [adminSessionMaxHours, setAdminSessionMaxHours] = useState('12');
   const [require2faForApprovers, setRequire2faForApprovers] = useState(false);
 
+  const [storeStatus, setStoreStatus] = useState<'OPEN' | 'PAUSED'>('OPEN');
+  const [storePausedMessage, setStorePausedMessage] = useState('');
+  const [storeResumeDate, setStoreResumeDate] = useState('');
+  const [cashbackRatePct, setCashbackRatePct] = useState('5');
+  const [cashbackMinOrderRupees, setCashbackMinOrderRupees] = useState('3499');
+  const [cashbackMaxPerOrderRupees, setCashbackMaxPerOrderRupees] = useState('250');
+  const [adSpendRupees, setAdSpendRupees] = useState('0');
+  const [assumptionPackagingRupees, setAssumptionPackagingRupees] = useState('65');
+  const [assumptionShippingRupees, setAssumptionShippingRupees] = useState('120');
+  const [assumptionReturnReservePct, setAssumptionReturnReservePct] = useState('2');
+
+  const [activeTab, setActiveTab] = useState<
+    'all' | 'payments' | 'shipping' | 'orders' | 'gifting' | 'contact' | 'privacy' | 'alerts' | 'security'
+  >('all');
+  const [isDirty, setIsDirty] = useState(false);
+
   const [pendingHighRiskPayload, setPendingHighRiskPayload] = useState<Partial<StudioSettingsDto> | null>(null);
   const [highRiskDiffs, setHighRiskDiffs] = useState<Array<{ key: string; oldVal: string; newVal: string }>>([]);
   const [reauthPassword, setReauthPassword] = useState('');
@@ -149,6 +165,17 @@ export default function AdminSettingsPage() {
         setGiftingMinOrderRupees(((s.giftingMinOrderPaise ?? 500000) / 100).toString());
         setQuoteValidityDays((s.quoteValidityDays ?? 14).toString());
         setUpiLimitThresholdRupees(((s.upiLimitThresholdPaise ?? 10000000) / 100).toString());
+        setStoreStatus(s.storeStatus || 'OPEN');
+        setStorePausedMessage(s.storePausedMessage || '');
+        setStoreResumeDate(s.storeResumeDate || '');
+        setCashbackRatePct((s.cashbackRatePct ?? 5).toString());
+        setCashbackMinOrderRupees(((s.cashbackMinOrderPaise ?? 349900) / 100).toString());
+        setCashbackMaxPerOrderRupees(((s.cashbackMaxPerOrderPaise ?? 25000) / 100).toString());
+        setAdSpendRupees(((s.adSpendPaise ?? 0) / 100).toString());
+        setAssumptionPackagingRupees(((s.assumptionPackagingPaise ?? 6500) / 100).toString());
+        setAssumptionShippingRupees(((s.assumptionShippingPaise ?? 12000) / 100).toString());
+        setAssumptionReturnReservePct((s.assumptionReturnReservePct ?? 2).toString());
+        setIsDirty(false);
       } else {
         setErrorMessage('Failed to load studio settings.');
       }
@@ -162,6 +189,16 @@ export default function AdminSettingsPage() {
   useEffect(() => {
     fetchSettings();
   }, []);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -229,6 +266,16 @@ export default function AdminSettingsPage() {
         adminIdleTimeoutMinutes: parseInt(adminIdleTimeoutMinutes, 10) || 30,
         adminSessionMaxHours: parseInt(adminSessionMaxHours, 10) || 12,
         require2faForApprovers,
+        storeStatus,
+        storePausedMessage: storePausedMessage.trim(),
+        storeResumeDate: storeResumeDate.trim() || null,
+        cashbackRatePct: parseFloat(cashbackRatePct) || 5,
+        cashbackMinOrderPaise: Math.round((parseFloat(cashbackMinOrderRupees) || 0) * 100),
+        cashbackMaxPerOrderPaise: Math.round((parseFloat(cashbackMaxPerOrderRupees) || 0) * 100),
+        adSpendPaise: Math.round((parseFloat(adSpendRupees) || 0) * 100),
+        assumptionPackagingPaise: Math.round((parseFloat(assumptionPackagingRupees) || 0) * 100),
+        assumptionShippingPaise: Math.round((parseFloat(assumptionShippingRupees) || 0) * 100),
+        assumptionReturnReservePct: parseFloat(assumptionReturnReservePct) || 0,
       };
 
       const highRiskKeys: Array<keyof StudioSettingsDto> = [
@@ -374,7 +421,144 @@ export default function AdminSettingsPage() {
         </div>
       )}
 
-      <form onSubmit={handleSaveSettings} className="space-y-6">
+      <div className="flex flex-wrap gap-1.5 bg-white p-2 rounded-xl border border-stone-200" data-testid="settings-tab-bar">
+        {(
+          [
+            ['all', 'All Sections'],
+            ['payments', 'Payments'],
+            ['shipping', 'Shipping & COD'],
+            ['orders', 'Orders & Returns'],
+            ['gifting', 'Gifting & Bulk'],
+            ['contact', 'Contact & Identity'],
+            ['privacy', 'Privacy & Data'],
+            ['alerts', 'Alerts'],
+            ['security', 'Security'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            data-testid={`settings-tab-${key}`}
+            onClick={() => setActiveTab(key)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors min-h-[36px] ${
+              activeTab === key
+                ? 'bg-brand-maroon text-white'
+                : 'text-stone-700 hover:bg-stone-100'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <form
+        onSubmit={handleSaveSettings}
+        onChange={() => setIsDirty(true)}
+        className="space-y-6"
+      >
+        {/* Store Switch, Cashback & Margin Assumptions */}
+        {(activeTab === 'all' || activeTab === 'orders' || activeTab === 'alerts') && (
+          <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+            <div className="px-6 py-4 bg-stone-50 border-b border-stone-200">
+              <h2 className="font-serif text-base font-semibold text-stone-900">
+                Store Status Switch, Cashback &amp; Margin Assumptions
+              </h2>
+              <p className="text-xs text-stone-600 mt-0.5">
+                Pause checkout/enquiries temporarily while keeping browsing open, and configure single-source cashback &amp; analytics assumptions.
+              </p>
+            </div>
+            <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">Store Status</label>
+                <select
+                  data-testid="settings-store-status"
+                  value={storeStatus}
+                  onChange={(e) => {
+                    setStoreStatus(e.target.value as 'OPEN' | 'PAUSED');
+                    setIsDirty(true);
+                  }}
+                  className="w-full border border-stone-300 rounded px-3 py-2 bg-white"
+                >
+                  <option value="OPEN">OPEN (Accepting Orders)</option>
+                  <option value="PAUSED">PAUSED (Browsing Only)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">Resume Date (optional)</label>
+                <input
+                  type="date"
+                  value={storeResumeDate}
+                  onChange={(e) => setStoreResumeDate(e.target.value)}
+                  className="w-full border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">Store Paused Banner Message</label>
+                <input
+                  type="text"
+                  value={storePausedMessage}
+                  onChange={(e) => setStorePausedMessage(e.target.value)}
+                  className="w-full border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">Cashback Rate (%)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={cashbackRatePct}
+                  onChange={(e) => setCashbackRatePct(e.target.value)}
+                  className="w-full border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">Milestone Min Order (₹)</label>
+                <input
+                  type="number"
+                  value={cashbackMinOrderRupees}
+                  onChange={(e) => setCashbackMinOrderRupees(e.target.value)}
+                  className="w-full border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">Milestone Bonus / Cap (₹)</label>
+                <input
+                  type="number"
+                  value={cashbackMaxPerOrderRupees}
+                  onChange={(e) => setCashbackMaxPerOrderRupees(e.target.value)}
+                  className="w-full border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">Ad Spend (₹, for ROAS/CAC)</label>
+                <input
+                  type="number"
+                  value={adSpendRupees}
+                  onChange={(e) => setAdSpendRupees(e.target.value)}
+                  className="w-full border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">Assumed Packaging / Order (₹)</label>
+                <input
+                  type="number"
+                  value={assumptionPackagingRupees}
+                  onChange={(e) => setAssumptionPackagingRupees(e.target.value)}
+                  className="w-full border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">Assumed Shipping / Order (₹)</label>
+                <input
+                  type="number"
+                  value={assumptionShippingRupees}
+                  onChange={(e) => setAssumptionShippingRupees(e.target.value)}
+                  className="w-full border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+            </div>
+          </div>
+        )}
         {/* Section 1: Sovereign UPI & BharatPe Payment Gateway */}
         <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
           <div className="px-6 py-4 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
@@ -1257,7 +1441,7 @@ export default function AdminSettingsPage() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Session &amp; Private Swatch Retention (Days)
+                  Customer Saree Swatch Photo Retention (Days)
                 </label>
                 <input
                   type="number"
@@ -1273,15 +1457,26 @@ export default function AdminSettingsPage() {
           </div>
         </div>
 
-        {/* Submit Action Bar */}
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-stone-200">
-          <button
-            type="button"
-            onClick={fetchSettings}
-            className="px-4 py-2 text-xs font-medium text-stone-700 bg-white border border-stone-300 rounded-lg hover:bg-stone-50 transition-colors"
-          >
-            Reset Changes
-          </button>
+        {/* Sticky Submit Action Bar */}
+        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-white/95 backdrop-blur border border-stone-300 rounded-xl shadow-lg">
+          <div className="text-xs font-medium">
+            {isDirty ? (
+              <span data-testid="settings-unsaved-badge" className="text-amber-800 font-semibold">
+                Unsaved changes — save or reset before leaving
+              </span>
+            ) : (
+              <span className="text-stone-600">All settings saved</span>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              data-testid="settings-reset-btn"
+              onClick={fetchSettings}
+              className="px-4 py-2 min-h-[40px] text-xs font-medium text-stone-700 bg-white border border-stone-300 rounded-lg hover:bg-stone-50 transition-colors"
+            >
+              Reset to saved
+            </button>
         {/* Section 8.5: Owner Security Alerts & Admin Session Governance */}
         <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
           <div className="px-6 py-4 bg-stone-50 border-b border-stone-200">
@@ -1428,6 +1623,7 @@ export default function AdminSettingsPage() {
             {saving && <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white"></div>}
             <span>{saving ? 'Saving Settings...' : 'Save Configuration'}</span>
           </button>
+          </div>
         </div>
       </form>
 

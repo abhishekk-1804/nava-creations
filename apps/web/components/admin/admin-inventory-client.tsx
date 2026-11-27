@@ -8,11 +8,13 @@ export interface AdminInventoryItem {
   id: string;
   productName: string;
   productSlug?: string;
+  isMadeToOrder?: boolean;
   size: string | null;
   sku: string;
   availableQty: number;
   reservedQty: number;
   safetyStock: number;
+  lowStockThreshold?: number;
 }
 
 export default function AdminInventoryPage({
@@ -27,6 +29,8 @@ export default function AdminInventoryPage({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [newStock, setNewStock] = useState<number>(0);
+  const [newThreshold, setNewThreshold] = useState<number>(3);
+  const [adjustReason, setAdjustReason] = useState<string>('Physical stock count');
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -40,7 +44,11 @@ export default function AdminInventoryPage({
       const res = await fetch(`/api/admin/inventory/${id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ availableQty: newStock }),
+        body: JSON.stringify({
+          availableQty: newStock,
+          lowStockThreshold: newThreshold,
+          reason: adjustReason.trim() || 'Manual stock adjustment',
+        }),
       });
 
       const data = await res.json().catch(() => ({}));
@@ -65,7 +73,11 @@ export default function AdminInventoryPage({
       }
 
       setItems((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, availableQty: newStock } : item))
+        prev.map((item) =>
+          item.id === id
+            ? { ...item, availableQty: newStock, lowStockThreshold: newThreshold }
+            : item
+        )
       );
 
       setEditingId(null);
@@ -77,24 +89,54 @@ export default function AdminInventoryPage({
   };
 
   const lowCount = items.filter((item) => {
+    if (item.isMadeToOrder) return false;
     const sellable = Math.max(0, item.availableQty - item.reservedQty - item.safetyStock);
-    return sellable > 0 && sellable <= 3;
+    const thresh = item.lowStockThreshold ?? 3;
+    return sellable > 0 && sellable <= thresh;
   }).length;
   const outCount = items.filter((item) => {
+    if (item.isMadeToOrder) return false;
     const sellable = Math.max(0, item.availableQty - item.reservedQty - item.safetyStock);
     return sellable === 0;
   }).length;
 
   const filteredItems = items.filter((item) => {
     const sellable = Math.max(0, item.availableQty - item.reservedQty - item.safetyStock);
-    if (stockFilter === 'LOW' && !(sellable > 0 && sellable <= 3)) return false;
-    if (stockFilter === 'OUT' && sellable !== 0) return false;
+    const thresh = item.lowStockThreshold ?? 3;
+    if (stockFilter === 'LOW' && (item.isMadeToOrder || !(sellable > 0 && sellable <= thresh))) return false;
+    if (stockFilter === 'OUT' && (item.isMadeToOrder || sellable !== 0)) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       return `${item.productName} ${item.sku} ${item.size || ''}`.toLowerCase().includes(q);
     }
     return true;
   });
+
+  const handleExportCsv = () => {
+    const header = ['Piece', 'Size', 'SKU', 'Available', 'Reserved', 'Safety Buffer', 'Low-Stock Threshold', 'Made-to-Order'];
+    const lines = [
+      header.join(','),
+      ...filteredItems.map((i) =>
+        [
+          `"${i.productName.replace(/"/g, '""')}"`,
+          `"${i.size || ''}"`,
+          `"${i.sku}"`,
+          i.availableQty,
+          i.reservedQty,
+          i.safetyStock,
+          i.lowStockThreshold ?? 3,
+          i.isMadeToOrder ? 'YES' : 'NO',
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'nava-inventory.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="space-y-6">
@@ -153,6 +195,14 @@ export default function AdminInventoryPage({
             }`}
           >
             Sold Out ({outCount})
+          </button>
+          <button
+            type="button"
+            data-testid="inventory-export-csv-btn"
+            onClick={handleExportCsv}
+            className="px-3 py-2 rounded-lg text-xs font-semibold min-h-[44px] bg-white border border-stone-300 text-stone-800 hover:bg-stone-50"
+          >
+            Export CSV
           </button>
         </div>
       </div>
@@ -228,23 +278,50 @@ export default function AdminInventoryPage({
                     <td className="p-3.5 text-stone-600">{item.reservedQty}</td>
                     <td className="p-3.5 text-stone-600">{item.safetyStock}</td>
 
-                    <td className="p-3.5">
-                      <span
-                        className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                          sellable === 0
-                            ? 'bg-red-100 text-red-800'
-                            : sellable <= 3
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        {sellable === 0 ? 'Sold Out' : sellable <= 3 ? 'Low Stock' : 'Optimal'}
-                      </span>
+                    <td className="p-3.5 text-stone-600">
+                      {item.isMadeToOrder ? (
+                        <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-800 text-xs font-semibold">
+                          Made-to-Order
+                        </span>
+                      ) : (
+                        <span
+                          className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                            sellable === 0
+                              ? 'bg-red-100 text-red-800'
+                              : sellable <= (item.lowStockThreshold ?? 3)
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {sellable === 0
+                            ? 'Sold Out'
+                            : sellable <= (item.lowStockThreshold ?? 3)
+                            ? 'Low Stock'
+                            : 'Optimal'}
+                        </span>
+                      )}
                     </td>
 
                     <td className="p-3.5 text-right">
                       {isEditing ? (
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <input
+                            type="number"
+                            min="0"
+                            aria-label="Low stock threshold"
+                            title="Low stock threshold"
+                            value={newThreshold}
+                            onChange={(e) => setNewThreshold(parseInt(e.target.value, 10) || 0)}
+                            className="w-16 px-2 py-1 text-xs border border-stone-300 rounded"
+                          />
+                          <input
+                            type="text"
+                            aria-label="Adjustment reason"
+                            placeholder="Reason..."
+                            value={adjustReason}
+                            onChange={(e) => setAdjustReason(e.target.value)}
+                            className="w-32 px-2 py-1 text-xs border border-stone-300 rounded"
+                          />
                           <button
                             type="button"
                             onClick={() => handleUpdate(item.id)}
@@ -267,6 +344,8 @@ export default function AdminInventoryPage({
                           onClick={() => {
                             setEditingId(item.id);
                             setNewStock(item.availableQty);
+                            setNewThreshold(item.lowStockThreshold ?? 3);
+                            setAdjustReason('Physical stock count');
                           }}
                           className="text-brand-maroon hover:underline font-semibold inline-flex items-center gap-1 ml-auto disabled:opacity-40"
                         >

@@ -172,6 +172,14 @@ export default function AdminReviewsClient({ adminRole }: { adminRole: string })
                     <Link href={`/products/${rev.productSlug}`} className="underline text-brand-maroon">
                       /products/{rev.productSlug}
                     </Link>
+                    {rev.orderNumber && (
+                      <Link href={`/admin/orders?q=${encodeURIComponent(rev.orderNumber)}`} className="underline text-stone-800 font-mono">
+                        Order {rev.orderNumber}
+                      </Link>
+                    )}
+                    {rev.photos && rev.photos.length > 0 && (
+                      <span className="text-emerald-800 font-medium">Photo consent recorded</span>
+                    )}
                     <span>{formatIndianDateTime(rev.createdAt)}</span>
                     {rev.bangleSize && <span>Size: {rev.bangleSize}</span>}
                     {rev.wristFit && <span>Fit: {rev.wristFit}</span>}

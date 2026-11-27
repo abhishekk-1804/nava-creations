@@ -15,7 +15,7 @@ export default async function WrappedPage() {
     try {
       const variants = await prisma.productVariant.findMany({
         include: {
-          product: { select: { name: true, slug: true } },
+          product: { select: { name: true, slug: true, isMadeToOrder: true } },
           inventoryItem: true,
         },
         orderBy: [{ product: { name: 'asc' } }, { size: 'asc' }],
@@ -24,11 +24,13 @@ export default async function WrappedPage() {
         id: v.id,
         productName: v.product?.name || v.title || 'Piece',
         productSlug: v.product?.slug || '',
+        isMadeToOrder: Boolean(v.product?.isMadeToOrder),
         size: v.size || null,
         sku: v.sku,
         availableQty: v.inventoryItem?.availableQty ?? 0,
         reservedQty: v.inventoryItem?.reservedQty ?? 0,
         safetyStock: v.inventoryItem?.safetyStock ?? 0,
+        lowStockThreshold: v.lowStockThreshold ?? 3,
       }));
     } catch {
       initialItems = [];

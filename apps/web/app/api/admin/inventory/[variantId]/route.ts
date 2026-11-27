@@ -27,10 +27,33 @@ export async function POST(
     const { variantId } = await params;
     const body = await request.json();
     await CatalogService.updateInventory(variantId, body.availableQty, body.safetyStock);
+    if (typeof body.lowStockThreshold === 'number' && body.lowStockThreshold >= 0) {
+      await prisma.productVariant.update({
+        where: { id: variantId },
+        data: { lowStockThreshold: Math.round(body.lowStockThreshold) },
+      });
+    }
     const variant = await prisma.productVariant.findUnique({
       where: { id: variantId },
-      select: { product: { select: { slug: true } } },
+      select: { sku: true, product: { select: { slug: true } } },
     });
+    await prisma.auditLog
+      .create({
+        data: {
+          userId: session.userId && session.userId !== 'dev-store-manager' ? session.userId : null,
+          action: 'INVENTORY_ADJUSTED',
+          entity: 'INVENTORY',
+          entityId: variant?.sku || variantId,
+          newValues: {
+            availableQty: body.availableQty,
+            safetyStock: body.safetyStock,
+            lowStockThreshold: body.lowStockThreshold,
+            reason: typeof body.reason === 'string' ? body.reason.trim() : 'Manual studio adjustment',
+            actorRole: session.role,
+          } as never,
+        },
+      })
+      .catch(() => {});
     revalidateCatalogPaths([variant?.product?.slug]);
     return NextResponse.json({ success: true, message: 'Inventory updated successfully' }, { status: 200 });
   } catch (error) {
