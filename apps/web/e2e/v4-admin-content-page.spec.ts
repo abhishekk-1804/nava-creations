@@ -69,6 +69,12 @@ test.describe('NAVA V4 Section 4 — Content & Appearance Admin Page', () => {
       await page.locator('[data-testid="reset-announcementText"]').click();
       await expect(page.locator('#announcementText')).toHaveValue(DEFAULT_STOREFRONT_CONTENT.announcementText);
     } finally {
+      await ctx.request.post('http://127.0.0.1:3000/api/admin/content', {
+        data: { action: 'resetField', field: 'heroHeading' },
+      }).catch(() => {});
+      await ctx.request.post('http://127.0.0.1:3000/api/admin/content', {
+        data: { action: 'resetField', field: 'announcementText' },
+      }).catch(() => {});
       await ctx.close();
     }
   });

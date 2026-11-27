@@ -4,6 +4,7 @@ import { CartProvider } from '@/lib/cart-context';
 import { StorefrontShell } from '@/components/storefront-shell';
 import { SettingsService } from '@/lib/settings-service';
 import { isAnnouncementActiveAt, resolveContentTokens } from '@/lib/content-settings';
+import { safeJsonLd } from '@/lib/json-ld';
 
 function resolvePublicBaseUrl(): string {
   const candidate = (
@@ -102,7 +103,7 @@ export default async function RootLayout({
       <head>
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
+          dangerouslySetInnerHTML={{ __html: safeJsonLd(orgJsonLd) }}
         />
       </head>
       <body className="min-h-dvh bg-brand-ivory text-brand-charcoal antialiased selection:bg-brand-gold/30">

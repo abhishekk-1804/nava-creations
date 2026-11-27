@@ -6,11 +6,13 @@ import {
   DEFAULT_STOREFRONT_CONTENT,
   CONTENT_FIELD_LIMITS,
   ALLOWED_CONTENT_TOKENS,
+  type StorefrontContentSettings,
+} from '@/lib/content-defaults';
+import {
   resolveContentTokens,
   isAnnouncementActiveAt,
   validatePlainTextContent,
   validateContentLinkPath,
-  type StorefrontContentSettings,
 } from '@/lib/content-settings';
 import { AnnouncementBar } from '@/components/announcement-bar';
 import { HeroShowcase } from '@/components/hero-showcase';

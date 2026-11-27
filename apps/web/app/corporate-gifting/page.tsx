@@ -4,6 +4,7 @@ import { CorporateGiftingClient } from '@/components/corporate-gifting-client';
 import { CatalogService } from '@/lib/catalog-service';
 import { SettingsService } from '@/lib/settings-service';
 import { buildBulkTiersFromSettings } from '@/lib/bulk-pricing';
+import { safeJsonLd } from '@/lib/json-ld';
 
 export const dynamic = 'force-dynamic';
 
@@ -108,7 +109,7 @@ export default async function CorporateGiftingPage() {
       <script
         type="application/ld+json"
         data-testid="corporate-gifting-jsonld"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
       />
       <CorporateGiftingClient
         featuredProducts={catalogResult.items}

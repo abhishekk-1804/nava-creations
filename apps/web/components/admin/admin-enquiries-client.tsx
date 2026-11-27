@@ -53,6 +53,10 @@ export default function AdminEnquiriesPage() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  const [page, setPage] = useState<number>(1);
+  const [totalCount, setTotalCount] = useState<number>(0);
+  const [totalPages, setTotalPages] = useState<number>(1);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [photoModalId, setPhotoModalId] = useState<string | null>(null);
 
@@ -72,14 +76,28 @@ export default function AdminEnquiriesPage() {
     whatsappShareUrl: string;
   } | null>(null);
 
-  const fetchEnquiries = async (status?: string) => {
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  const fetchEnquiries = async (status?: string, targetPage = page, search = debouncedSearch) => {
     setLoading(true);
     try {
-      const url = status && status !== 'ALL' ? `/api/admin/enquiries?status=${status}` : '/api/admin/enquiries';
-      const res = await fetch(url);
+      const params = new URLSearchParams();
+      params.set('page', String(targetPage));
+      params.set('pageSize', '50');
+      if (status && status !== 'ALL') params.set('status', status);
+      if (search) params.set('search', search);
+      const res = await fetch(`/api/admin/enquiries?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
         setEnquiries(data.enquiries || []);
+        setTotalCount(typeof data.totalCount === 'number' ? data.totalCount : (data.enquiries || []).length);
+        setTotalPages(typeof data.totalPages === 'number' ? data.totalPages : 1);
       }
     } catch (_e) {
     } finally {
@@ -88,8 +106,9 @@ export default function AdminEnquiriesPage() {
   };
 
   useEffect(() => {
-    fetchEnquiries(statusFilter);
-  }, [statusFilter]);
+    fetchEnquiries(statusFilter, page, debouncedSearch);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter, page, debouncedSearch]);
 
   const handleUpdateStatus = async (enquiryNumber: string, newStatus: string) => {
     try {
@@ -195,7 +214,10 @@ export default function AdminEnquiriesPage() {
               <button
                 key={st}
                 type="button"
-                onClick={() => setStatusFilter(st)}
+                onClick={() => {
+                  setStatusFilter(st);
+                  setPage(1);
+                }}
                 className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   statusFilter === st
                     ? 'bg-brand-maroon text-white shadow-sm'
@@ -222,7 +244,7 @@ export default function AdminEnquiriesPage() {
           <div className="flex items-center gap-2">
             <TagIcon className="w-5 h-5 text-brand-maroon" />
             <h2 className="font-serif text-base font-medium text-stone-900">
-              Active Inquiries ({enquiries.length})
+              Active Inquiries ({totalCount || enquiries.length})
             </h2>
           </div>
           <span className="text-xs text-stone-500">Live B2C &amp; Corporate Gifting Registry</span>
@@ -460,6 +482,36 @@ export default function AdminEnquiriesPage() {
                 ))}
             </div>
           </>
+        )}
+        {totalCount > 0 && (
+          <div
+            data-testid="enquiries-pagination"
+            className="p-4 border-t border-stone-200 bg-stone-50/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-stone-700"
+          >
+            <span>
+              Page <strong>{page}</strong> of <strong>{totalPages}</strong> ({totalCount} total)
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="enquiries-prev-page"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="min-h-[44px] px-4 py-2 bg-white border border-stone-300 rounded-lg font-semibold text-stone-800 hover:bg-stone-100 disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                data-testid="enquiries-next-page"
+                disabled={page >= totalPages || loading}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="min-h-[44px] px-4 py-2 bg-white border border-stone-300 rounded-lg font-semibold text-stone-800 hover:bg-stone-100 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
         )}
       </div>
 

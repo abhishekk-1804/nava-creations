@@ -7,6 +7,7 @@ import { isLookbookPdfAvailable } from '@/lib/lookbook-utils';
 import { ProductCard } from '@/components/product-card';
 import { ChevronRightIcon, ArrowRightIcon, WhatsAppIcon } from '@/components/icons';
 import { buildWhatsAppLink } from '@/lib/config';
+import { safeJsonLd } from '@/lib/json-ld';
 
 // Edge-cached ISR: Revalidate curated collection queries every hour
 export const revalidate = 3600;
@@ -63,7 +64,7 @@ export default async function CollectionPage({ params }: CollectionPageProps) {
       <script
         type="application/ld+json"
         data-testid="collection-breadcrumb-jsonld"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbJsonLd) }}
       />
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center text-xs text-stone-500 gap-1.5">

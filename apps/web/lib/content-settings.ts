@@ -1,63 +1,29 @@
 import { ValidationError } from '@nava/shared';
+import {
+  ALLOWED_CONTENT_TOKENS,
+  CONTENT_FIELD_LIMITS,
+  DEFAULT_STOREFRONT_CONTENT,
+  RELATIVE_CONTENT_PATH_REGEX,
+  isSafeRelativeContentPath,
+  type AllowedContentToken,
+  type StorefrontContentSettings,
+} from './content-defaults';
 
-export interface StorefrontContentSettings {
-  announcementEnabled: boolean;
-  announcementText: string;
-  announcementLinkPath: string;
-  announcementStartsAt: string;
-  announcementEndsAt: string;
-  heroHeading: string;
-  heroSubheading: string;
-  heroPrimaryCtaLabel: string;
-  heroPrimaryCtaPath: string;
-  heroSecondaryCtaLabel: string;
-  heroSecondaryCtaPath: string;
-  contentEditorRoles: string[];
-}
-
-export const CONTENT_FIELD_LIMITS = {
-  announcementText: 140,
-  announcementLinkPath: 240,
-  heroHeading: 90,
-  heroSubheading: 220,
-  heroPrimaryCtaLabel: 30,
-  heroPrimaryCtaPath: 140,
-  heroSecondaryCtaLabel: 30,
-  heroSecondaryCtaPath: 140,
-} as const;
-
-export const ALLOWED_CONTENT_TOKENS = [
-  'freeShippingThreshold',
-  'leadTimeDays',
-  'returnWindowDays',
-] as const;
-
-export type AllowedContentToken = (typeof ALLOWED_CONTENT_TOKENS)[number];
-
-/**
- * Baseline defaults reproducing the exact storefront copy live today.
- */
-export const DEFAULT_STOREFRONT_CONTENT: StorefrontContentSettings = {
-  announcementEnabled: true,
-  announcementText:
-    "India's Premier Handcrafted Bangle Atelier \u2022 Bespoke Bridal & Custom Sizes (2.2 - 2.10)",
-  announcementLinkPath: '',
-  announcementStartsAt: '',
-  announcementEndsAt: '',
-  heroHeading: 'Heirloom Bangles, Crafted for Your Sacred Moments.',
-  heroSubheading:
-    'Discover bespoke bridal chuda ensembles, regal Jadau Kundan kadas, and hand-finished festive sets tailored to your exact wrist size in our Bengaluru studio.',
-  heroPrimaryCtaLabel: 'Explore Atelier Pieces',
-  heroPrimaryCtaPath: '/shop',
-  heroSecondaryCtaLabel: 'Bridal Edit 2026',
-  heroSecondaryCtaPath: '/collections/bridal-edit-2026',
-  contentEditorRoles: ['SUPER_ADMIN', 'STORE_MANAGER'],
+export {
+  ALLOWED_CONTENT_TOKENS,
+  CONTENT_FIELD_LIMITS,
+  DEFAULT_STOREFRONT_CONTENT,
+  RELATIVE_CONTENT_PATH_REGEX,
+  isSafeRelativeContentPath,
+  type AllowedContentToken,
+  type StorefrontContentSettings,
 };
 
 const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/g;
 const HTML_TAG_REGEX = /<\/?[a-z!/][^>]*>|<>|<script|<\/script/i;
 const SCRIPT_LIKE_REGEX =
-  /(?:javascript:|data:|vbscript:|on(?:error|load|click|mouseover|focus|blur)\s*=|<\s*script|eval\s*\(|expression\s*\()/i;
+  /(?:\bjavascript:|\bvbscript:|on(?:error|load|click|mouseover|focus|blur)\s*=|<\s*script|eval\s*\(|expression\s*\()/i;
+const LINK_SCHEME_BLACKLIST_REGEX = /^(?:javascript|data|vbscript):/i;
 const TOKEN_BRACES_REGEX = /\{([^}]*)\}/g;
 
 export function stripControlChars(value: string): string {
@@ -116,13 +82,21 @@ export function validateContentLinkPath(
   if (cleaned.length > 240) {
     throw new ValidationError(`${fieldLabel} must be 240 characters or fewer.`);
   }
-  if (SCRIPT_LIKE_REGEX.test(cleaned) || /[<>]/.test(cleaned)) {
-    throw new ValidationError(`${fieldLabel} contains unsafe characters or protocol.`);
+  if (
+    LINK_SCHEME_BLACKLIST_REGEX.test(cleaned) ||
+    SCRIPT_LIKE_REGEX.test(cleaned) ||
+    /[<>]/.test(cleaned) ||
+    /[\s\\]/.test(cleaned)
+  ) {
+    throw new ValidationError(`${fieldLabel} contains unsafe characters, whitespace, or protocol.`);
   }
-  if (cleaned.startsWith('//')) {
-    throw new ValidationError(`${fieldLabel} cannot be a protocol-relative URL (//).`);
+  if (cleaned.startsWith('//') || /^\/%2f/i.test(cleaned)) {
+    throw new ValidationError(`${fieldLabel} cannot be a protocol-relative or encoded-slash redirect.`);
   }
   if (cleaned.startsWith('/')) {
+    if (!isSafeRelativeContentPath(cleaned)) {
+      throw new ValidationError(`${fieldLabel} contains invalid relative path characters.`);
+    }
     return cleaned;
   }
   if (options.allowHttps && cleaned.startsWith('https://')) {

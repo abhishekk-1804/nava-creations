@@ -1317,9 +1317,10 @@ export default function CustomerAccountPage() {
                   <input
                     type="checkbox"
                     data-testid="whatsapp-opt-out-toggle"
-                    disabled={savingPrefs}
+                    aria-busy={savingPrefs}
                     checked={!whatsappOptedOut}
                     onChange={async (e) => {
+                      if (savingPrefs) return;
                       const nextOptOut = !e.target.checked;
                       setSavingPrefs(true);
                       setPrefMessage(null);

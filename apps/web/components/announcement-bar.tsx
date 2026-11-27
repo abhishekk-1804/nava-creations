@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { buildWhatsAppLink } from '@/lib/config';
-import { DEFAULT_STOREFRONT_CONTENT } from '@/lib/content-settings';
+import { DEFAULT_STOREFRONT_CONTENT, isSafeRelativeContentPath } from '@/lib/content-defaults';
 
 export interface AnnouncementBarProps {
   enabled?: boolean;
@@ -25,8 +25,9 @@ export function AnnouncementBar({
   );
 
   const cleanLink = (linkPath || '').trim();
-  const isExternalHttps = cleanLink.startsWith('https://');
-  const isInternalRelative = cleanLink.startsWith('/') && !cleanLink.startsWith('//');
+  const isExternalHttps =
+    cleanLink.startsWith('https://') && !/[\s<>\\]/.test(cleanLink);
+  const isInternalRelative = isSafeRelativeContentPath(cleanLink);
 
   const renderMessage = (isDuplicate: boolean) => {
     if (isInternalRelative) {

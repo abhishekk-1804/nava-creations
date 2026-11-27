@@ -87,44 +87,71 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const statusFilter = searchParams.get('status');
+    const search = (searchParams.get('search') || '').trim();
+    const rawPage = parseInt(searchParams.get('page') || '1', 10);
+    const rawPageSize = parseInt(searchParams.get('pageSize') || '50', 10);
+    const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+    const pageSize = Number.isFinite(rawPageSize) && rawPageSize > 0 ? Math.min(100, rawPageSize) : 50;
 
     if (isDatabaseAvailable()) {
       try {
-        const whereClause = statusFilter ? { status: statusFilter as any } : {};
-        const enquiries = await prisma.enquiry.findMany({
-          where: whereClause,
-          include: {
-            sareeUploads: {
-              select: {
-                id: true,
-                mimeType: true,
-                sizeBytes: true,
-                width: true,
-                height: true,
-                createdAt: true,
+        const whereClause: Record<string, unknown> = {};
+        if (statusFilter && statusFilter !== 'ALL') {
+          whereClause.status = statusFilter;
+        }
+        if (search) {
+          whereClause.OR = [
+            { enquiryNumber: { contains: search, mode: 'insensitive' } },
+            { name: { contains: search, mode: 'insensitive' } },
+            { phone: { contains: search, mode: 'insensitive' } },
+            { companyName: { contains: search, mode: 'insensitive' } },
+          ];
+        }
+
+        const [enquiries, totalCount] = await Promise.all([
+          prisma.enquiry.findMany({
+            where: whereClause,
+            include: {
+              sareeUploads: {
+                select: {
+                  id: true,
+                  mimeType: true,
+                  sizeBytes: true,
+                  width: true,
+                  height: true,
+                  createdAt: true,
+                },
+              },
+              quotes: {
+                orderBy: { createdAt: 'desc' },
+                take: 5,
+                select: {
+                  id: true,
+                  quoteNumber: true,
+                  accessToken: true,
+                  status: true,
+                  totalPaise: true,
+                  validUntil: true,
+                },
               },
             },
-            quotes: {
-              orderBy: { createdAt: 'desc' },
-              take: 5,
-              select: {
-                id: true,
-                quoteNumber: true,
-                accessToken: true,
-                status: true,
-                totalPaise: true,
-                validUntil: true,
-              },
-            },
-          },
-          orderBy: { createdAt: 'desc' },
-          take: 100,
-        });
+            orderBy: { createdAt: 'desc' },
+            skip: (page - 1) * pageSize,
+            take: pageSize,
+          }),
+          prisma.enquiry.count({ where: whereClause }),
+        ]);
+
+        const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
         return NextResponse.json({
           success: true,
           enquiries,
           total: enquiries.length,
+          totalCount,
+          page,
+          pageSize,
+          totalPages,
         });
       } catch (_e) {
         // Fallback to memory

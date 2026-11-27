@@ -1120,7 +1120,8 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
       await page.click('[data-testid="whatsapp-opt-out-toggle"]');
       await expect(page.locator('[data-testid="whatsapp-pref-feedback"]')).toContainText('enabled');
     } finally {
-      // Clean up test review so baseline rating stays clean if re-used
+      // Clean up test review & restore WhatsApp opt-in state for stateless back-to-back runs
+      await prisma.auditLog.deleteMany({ where: { entity: 'NOTIFICATION_PREFERENCE' } }).catch(() => {});
       if (revLog?.id) {
         await request.patch('/api/admin/reviews', {
           headers: { Cookie: `nava_admin_session=${adminCookie}` },

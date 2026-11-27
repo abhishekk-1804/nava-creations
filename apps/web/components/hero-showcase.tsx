@@ -5,7 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import dynamic from 'next/dynamic';
 import { ArrowRightIcon, SparklesIcon, ShieldCheckIcon } from './icons';
-import { DEFAULT_STOREFRONT_CONTENT } from '@/lib/content-settings';
+import { DEFAULT_STOREFRONT_CONTENT } from '@/lib/content-defaults';
 
 const BangleSizeGuideModal = dynamic(
   () => import('./bangle-size-guide-modal').then((mod) => mod.BangleSizeGuideModal),

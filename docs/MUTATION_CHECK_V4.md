@@ -14,6 +14,7 @@
 | 21 | Bypass `verifyAdminSession` check in `GET /api/admin/session-status` | `apps/web/app/api/admin/session-status/route.ts` | `e2e/v4-studio-admin-link.spec.ts:8` (`Test #1`) | **FAILED (`exit=1`)** | **PASSED (`exit=0`)** | `Expected: { isAdmin: false } \| Received: { isAdmin: true, role: "SUPER_ADMIN" }` for anonymous request |
 | 22 | Skip `prisma.auditLog.create` (`STOREFRONT_CONTENT`) inside `updateContentSettings` | `apps/web/lib/settings-service.ts` | `e2e/v4-content-settings.spec.ts:65` (`Test #2`) | **FAILED (`exit=1`)** | **PASSED (`exit=0`)** | `Expected: truthy \| Received: undefined` for newly created `heroHeading` audit entry (caught and strengthened stale-row test assertion!) |
 | 23 | Bypass `ALLOWED_CONTENT_TOKENS` whitelist check in `validatePlainTextContent` | `apps/web/lib/content-settings.ts` | `e2e/v4-content-settings.spec.ts:65` (`Test #2`) | **FAILED (`exit=1`)** | **PASSED (`exit=0`)** | `Expected: 422 \| Received: 200` on unknown `{unknownDiscount}` token |
+| 24 | Bypass strict `RELATIVE_CONTENT_PATH_REGEX` / backslash / `%2f` checks in `isSafeRelativeContentPath` | `apps/web/lib/content-defaults.ts` | `e2e/v4-hardening.spec.ts:10` (`Test #1`) | **FAILED (`exit=1`)** | **PASSED (`exit=0`)** | `Expected: false \| Received: true` on `/\evil.com` |
 
 ## 2. Production Dependency & Security Bundle Scan
 - `pnpm audit --prod`: **PASS** (`No known vulnerabilities found`, `0` advisories).

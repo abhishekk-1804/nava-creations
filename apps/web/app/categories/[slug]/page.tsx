@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { CatalogService } from '@/lib/catalog-service';
 import { ProductCard } from '@/components/product-card';
 import { ChevronRightIcon, ArrowRightIcon } from '@/components/icons';
+import { safeJsonLd } from '@/lib/json-ld';
 
 // Edge-cached ISR: Revalidate category queries every hour
 export const revalidate = 3600;
@@ -89,7 +90,7 @@ export default async function CategoryPage({ params }: CategoryPageProps) {
       <script
         type="application/ld+json"
         data-testid="category-breadcrumb-jsonld"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbJsonLd) }}
       />
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center text-xs text-stone-500 gap-1.5">

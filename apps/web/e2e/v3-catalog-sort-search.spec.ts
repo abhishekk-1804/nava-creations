@@ -194,7 +194,7 @@ test.describe('NAVA V3 Section 1 — Honest Catalog Ranking, Synonym Search & Ad
 
     try {
       await page.goto(`/admin/products/${target.id}`);
-      const checkbox = page.locator('[data-testid="admin-is-genuine-mrp"]');
+      const checkbox = page.locator('main [data-testid="admin-is-genuine-mrp"]');
       await expect(checkbox).toBeVisible({ timeout: 10000 });
       await checkbox.check();
       await page.getByRole('button', { name: /Update Piece Details/i }).click();

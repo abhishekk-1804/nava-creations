@@ -8,6 +8,7 @@ import { SettingsService } from '@/lib/settings-service';
 import { buildBulkTiersFromSettings } from '@/lib/bulk-pricing';
 import { ProductDetailView } from '@/components/product-detail-view';
 import { ChevronRightIcon } from '@/components/icons';
+import { safeJsonLd } from '@/lib/json-ld';
 
 // Edge-cached ISR: Revalidate product details every hour
 export const revalidate = 3600;
@@ -177,7 +178,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
         type="application/ld+json"
         data-testid="product-jsonld"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(productJsonLd).replace(/</g, '\\u003c'),
+          __html: safeJsonLd(productJsonLd),
         }}
       />
 
@@ -186,7 +187,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
         type="application/ld+json"
         data-testid="breadcrumb-jsonld"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(breadcrumbJsonLd).replace(/</g, '\\u003c'),
+          __html: safeJsonLd(breadcrumbJsonLd),
         }}
       />
 
