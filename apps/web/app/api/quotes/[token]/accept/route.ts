@@ -3,12 +3,24 @@ import { ValidationError, NotFoundError } from '@nava/shared';
 import { QuoteService } from '@/lib/quote-service';
 import { verifyCustomerSession } from '@/lib/customer-auth';
 import { attachScopedOrderViewCookies } from '@/lib/order-access';
+import { SettingsService } from '@/lib/settings-service';
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ token: string }> }
 ) {
   try {
+    const settings = await SettingsService.getSettings();
+    if (settings.storeStatus === 'PAUSED') {
+      return NextResponse.json(
+        {
+          error: 'STORE_PAUSED',
+          message: settings.storePausedMessage,
+          storeResumeDate: settings.storeResumeDate,
+        },
+        { status: 503 }
+      );
+    }
     const { token } = await params;
     const body = await request.json();
     const customerSession = await verifyCustomerSession(request);

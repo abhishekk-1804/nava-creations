@@ -7,6 +7,7 @@ import { EmailService } from '@/lib/email-service';
 import { MemoryRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
 import { isValidGstin } from '@/lib/bulk-pricing';
+import { SettingsService } from '@/lib/settings-service';
 
 const enquiryRateLimiter = new MemoryRateLimiter();
 
@@ -70,6 +71,18 @@ function sanitizeText(input: string): string {
 
 export async function POST(request: NextRequest) {
   try {
+    const settings = await SettingsService.getSettings();
+    if (settings.storeStatus === 'PAUSED') {
+      return NextResponse.json(
+        {
+          error: 'STORE_PAUSED',
+          message: settings.storePausedMessage,
+          storeResumeDate: settings.storeResumeDate,
+        },
+        { status: 503 }
+      );
+    }
+
     cleanDeduplicationCache();
 
     const { clientIp } = resolveClientIp(request);

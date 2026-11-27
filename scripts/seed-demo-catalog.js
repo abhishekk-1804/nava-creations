@@ -11,6 +11,10 @@
 const { PrismaClient } = require('../packages/db/node_modules/@prisma/client');
 const { loadEnvTest, verifyTestDatabaseSafeguards } = require('./test-db-guard');
 
+if (process.env.NODE_ENV === 'production' && process.env.APP_ENV !== 'test') {
+  throw new Error('Refusing to run seed-demo-catalog.js in production environment.');
+}
+
 const DEMO_CATEGORIES = [
   {
     id: 'cat-bridal',

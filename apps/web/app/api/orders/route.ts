@@ -6,6 +6,7 @@ import { ValidationError, NotFoundError } from '@nava/shared';
 import { assertProductionSecrets } from '@/lib/env-validator';
 import { verifyCustomerSession } from '@/lib/customer-auth';
 import { attachScopedOrderViewCookies } from '@/lib/order-access';
+import { SettingsService } from '@/lib/settings-service';
 
 const orderRateLimiter = new MemoryRateLimiter();
 
@@ -13,6 +14,18 @@ export async function POST(request: NextRequest) {
   try {
     // SECURITY: Ensure production environment secrets are strictly configured before order operations
     assertProductionSecrets();
+
+    const settings = await SettingsService.getSettings();
+    if (settings.storeStatus === 'PAUSED') {
+      return NextResponse.json(
+        {
+          error: 'STORE_PAUSED',
+          message: settings.storePausedMessage,
+          storeResumeDate: settings.storeResumeDate,
+        },
+        { status: 503 }
+      );
+    }
 
     const clientIp = resolveClientIp(request).clientIp;
     const rateCheck = orderRateLimiter.check(`order-create:${clientIp}`, 10, 15 * 60 * 1000);

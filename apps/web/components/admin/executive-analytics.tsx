@@ -57,77 +57,69 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
     return `₹${amount}`;
   };
 
-  // Period filtering calculation
+  // Period filtering calculation (real DB figures, no synthetic multipliers)
   const periodFilteredData = useMemo(() => {
     const rawTrends = analytics.dailyTrends || [];
     let sliceDays = 30;
-    let factor = 1.0;
-
     if (selectedPeriod === '7D') {
       sliceDays = 7;
-      factor = 7 / 30;
     } else if (selectedPeriod === '30D') {
       sliceDays = 30;
-      factor = 1.0;
-    } else if (selectedPeriod === '90D') {
+    } else {
       sliceDays = rawTrends.length;
-      factor = 3.0;
-    } else if (selectedPeriod === 'All Time') {
-      sliceDays = rawTrends.length;
-      factor = 3.6;
     }
 
     const filteredTrends = rawTrends.slice(Math.max(0, rawTrends.length - sliceDays));
-    const grossRev = Math.round(analytics.grossRevenueRupees * factor);
-    const orders = Math.max(1, Math.round(analytics.totalOrders * factor));
-    const ebitda = Math.round(analytics.estimatedEbitdaRupees * factor);
-    const netMargin = Math.round(analytics.netMarginRupees * factor);
+    const useTrendSum = selectedPeriod === '7D';
+    const grossRev = useTrendSum
+      ? filteredTrends.reduce((s, d) => s + d.revenue, 0)
+      : analytics.grossRevenueRupees;
+    const orders = useTrendSum
+      ? filteredTrends.reduce((s, d) => s + d.orderCount, 0)
+      : analytics.totalOrders;
+    const ebitda = useTrendSum
+      ? filteredTrends.reduce((s, d) => s + d.ebitda, 0)
+      : analytics.estimatedEbitdaRupees;
 
     return {
       trends: filteredTrends,
       grossRevenueRupees: grossRev,
       totalOrders: orders,
-      averageOrderValueRupees: Math.round(grossRev / orders),
+      averageOrderValueRupees: orders > 0 ? Math.round(grossRev / orders) : 0,
       estimatedEbitdaRupees: ebitda,
-      netMarginRupees: netMargin,
-      factor,
+      netMarginRupees: ebitda,
     };
   }, [analytics, selectedPeriod]);
 
-  // What-If Simulation Calculations
+  // What-If Simulation Calculations (Scenario Simulation)
   const simulationResults = useMemo(() => {
     const baselineMonthlyRevenue = periodFilteredData.grossRevenueRupees;
-    // Effective discount lowers realized revenue
     const discountMultiplier = 1 - simDiscount / 100;
-    // Lower price increases volume elasticity (e.g. 10% discount -> 15% volume boost)
     const volumeBoost = 1 + (simDiscount * 1.5) / 100;
     const projectedGrossRevenue = Math.round(baselineMonthlyRevenue * discountMultiplier * volumeBoost);
 
-    // COGS: 38% of base price
     const cogs = Math.round(projectedGrossRevenue * 0.38);
-    // CM1
     const cm1 = projectedGrossRevenue - cogs;
 
-    // Packaging: ₹85 per order
     const simulatedOrders = Math.round(periodFilteredData.totalOrders * volumeBoost);
     const packagingCost = simulatedOrders * 85;
 
-    // Logistics & RTO: Higher UPI share drastically drops RTO loss
-    // COD has ~18% RTO rate; UPI has ~2% RTO rate
     const upiRatio = simUpiShare / 100;
     const blendedRtoRate = (1 - upiRatio) * 0.18 + upiRatio * 0.02;
     const logisticsAndRtoCost = Math.round(projectedGrossRevenue * (0.05 + blendedRtoRate * 0.2));
     const cm2 = cm1 - packagingCost - logisticsAndRtoCost;
 
-    // Marketing Ad Spend = Revenue / Target ROAS
-    const marketingSpend = Math.round(projectedGrossRevenue / simRoas);
+    const marketingSpend = simRoas > 0 ? Math.round(projectedGrossRevenue / simRoas) : 0;
     const cm3 = cm2 - marketingSpend;
 
-    // Fixed atelier overheads: ~6% of baseline
     const fixedOverheads = Math.round(baselineMonthlyRevenue * 0.06);
     const projectedEbitda = cm3 - fixedOverheads;
-    const projectedEbitdaMargin = parseFloat(((projectedEbitda / projectedGrossRevenue) * 100).toFixed(1));
-    const deltaEbitda = projectedEbitda - periodFilteredData.estimatedEbitdaRupees;
+    const projectedEbitdaMargin =
+      projectedGrossRevenue > 0
+        ? parseFloat(((projectedEbitda / projectedGrossRevenue) * 100).toFixed(1))
+        : 0;
+    const baselineEbitda = periodFilteredData.estimatedEbitdaRupees ?? 0;
+    const deltaEbitda = projectedEbitda - baselineEbitda;
 
     return {
       projectedGrossRevenue,
@@ -217,8 +209,8 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
         <div className="bg-white p-6 rounded-2xl border border-stone-200/90 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-stone-500 mb-2">
             <span>Gross Revenue ({selectedPeriod})</span>
-            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200/60">
-              +18.4% MoM
+            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200/60">
+              Recorded Orders
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-serif font-bold text-stone-900 tracking-tight" data-testid="kpi-gross-revenue">
@@ -227,7 +219,7 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
           <div className="flex items-center justify-between text-xs text-stone-500 mt-3 pt-3 border-t border-stone-100">
             <span>Avg Order Value (AOV)</span>
             <span className="font-semibold text-stone-800 font-mono">
-              {formatRupees(periodFilteredData.averageOrderValueRupees)}
+              {periodFilteredData.totalOrders > 0 ? formatRupees(periodFilteredData.averageOrderValueRupees) : 'No sales yet'}
             </span>
           </div>
         </div>
@@ -235,18 +227,22 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
         {/* Card 2: Estimated EBITDA & Margin */}
         <div className="bg-white p-6 rounded-2xl border border-stone-200/90 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-stone-500 mb-2">
-            <span>Estimated EBITDA</span>
+            <span>Estimated Net Margin</span>
             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200/60">
-              {analytics.ebitdaPercent}% Margin
+              Estimate based on assumptions
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-serif font-bold text-brand-maroon tracking-tight" data-testid="kpi-ebitda">
-            {formatRupees(periodFilteredData.estimatedEbitdaRupees)}
+            {analytics.hasMissingCost || periodFilteredData.estimatedEbitdaRupees == null
+              ? 'Cost missing'
+              : formatRupees(periodFilteredData.estimatedEbitdaRupees)}
           </div>
           <div className="flex items-center justify-between text-xs text-stone-500 mt-3 pt-3 border-t border-stone-100">
-            <span>Net Profit Margin</span>
-            <span className="font-semibold text-emerald-700 font-mono">
-              {analytics.netMarginPercent}% ({formatShortRupees(periodFilteredData.netMarginRupees)})
+            <span>Gross Margin</span>
+            <span className="font-semibold text-stone-800 font-mono">
+              {analytics.hasMissingCost || analytics.grossMarginPercent == null
+                ? `Cost missing (${analytics.costMissingCount})`
+                : `${analytics.grossMarginPercent}%`}
             </span>
           </div>
         </div>
@@ -255,8 +251,8 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
         <div className="bg-white p-6 rounded-2xl border border-stone-200/90 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-stone-500 mb-2">
             <span>Total Orders Placed</span>
-            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200/60">
-              100% Verified
+            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200/60">
+              Non-cancelled
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-serif font-bold text-stone-900 tracking-tight" data-testid="kpi-total-orders">
@@ -265,7 +261,9 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
           <div className="flex items-center justify-between text-xs text-stone-500 mt-3 pt-3 border-t border-stone-100">
             <span>Payment Method Mix</span>
             <span className="font-semibold text-stone-800">
-              {analytics.paymentSplit[0]?.sharePercent || 82}% UPI &bull; {analytics.paymentSplit[1]?.sharePercent || 18}% COD
+              {analytics.paymentSplit.length >= 2 && analytics.paymentSplit[0] && analytics.paymentSplit[1]
+                ? `${analytics.paymentSplit[0].sharePercent}% UPI • ${analytics.paymentSplit[1].sharePercent}% COD`
+                : 'No sales yet'}
             </span>
           </div>
         </div>
@@ -275,15 +273,17 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-stone-500 mb-2">
             <span>Marketing Conversion</span>
             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-200/60">
-              {analytics.marketingRoas}x ROAS
+              {analytics.marketingRoas != null ? `${analytics.marketingRoas}x ROAS` : 'Ad spend not configured'}
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-serif font-bold text-stone-900 tracking-tight">
-            {analytics.marketingConversionRate}%
+            {analytics.marketingConversionRate != null ? `${analytics.marketingConversionRate}%` : 'Not enough data'}
           </div>
           <div className="flex items-center justify-between text-xs text-stone-500 mt-3 pt-3 border-t border-stone-100">
             <span>Customer Acquisition (CAC)</span>
-            <span className="font-semibold text-stone-800 font-mono">₹310 (LTV:CAC 4.2x)</span>
+            <span className="font-semibold text-stone-800 font-mono">
+              {analytics.cacRupees != null ? formatRupees(analytics.cacRupees) : 'Ad spend not configured'}
+            </span>
           </div>
         </div>
       </div>
@@ -338,7 +338,9 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
               </ResponsiveContainer>
             </div>
             <div className="mt-2 text-[11px] text-stone-500 font-medium text-center">
-              Size 2.4 (57mm) drives <span className="font-bold text-stone-800">38%</span> of all bridal wrist orders.
+              {analytics.sizeDistribution[0]
+                ? `Top size: Size ${analytics.sizeDistribution[0].size} (${analytics.sizeDistribution[0].sharePercent}% of units sold).`
+                : 'No sales yet'}
             </div>
           </div>
 
@@ -415,7 +417,9 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
               </ResponsiveContainer>
             </div>
             <div className="mt-2 text-[11px] text-stone-500 font-medium text-center">
-              Kundan Artistry &amp; Bridal Edit generate <span className="font-bold text-stone-800">76%</span> of studio revenue.
+              {analytics.categoryBreakdown[0]
+                ? `Top category: ${analytics.categoryBreakdown[0].name} (${analytics.categoryBreakdown[0].sharePercent}% of revenue).`
+                : 'No sales yet'}
             </div>
           </div>
         </div>
@@ -436,9 +440,11 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
             </p>
           </div>
           <div className="text-right">
-            <span className="text-xs text-stone-500 block">Atelier Net EBITDA</span>
+            <span className="text-xs text-stone-500 block">Estimated Net Margin (Estimate based on assumptions)</span>
             <span className="text-xl font-serif font-bold text-brand-maroon">
-              {formatRupees(periodFilteredData.estimatedEbitdaRupees)} ({analytics.ebitdaPercent}%)
+              {analytics.hasMissingCost || periodFilteredData.estimatedEbitdaRupees == null
+                ? 'Cost missing'
+                : `${formatRupees(periodFilteredData.estimatedEbitdaRupees)} (${analytics.ebitdaPercent ?? 0}%)`}
             </span>
           </div>
         </div>
@@ -457,66 +463,118 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
             <tbody className="divide-y divide-stone-100">
               <tr className="bg-white font-semibold text-stone-900">
                 <td className="py-3 px-4">Gross Revenue</td>
-                <td className="py-3 px-4 font-mono text-[11px] text-stone-600">Gross customer cart sales</td>
+                <td className="py-3 px-4 font-mono text-[11px] text-stone-600">Recorded non-cancelled orders</td>
                 <td className="py-3 px-4 text-right font-mono text-sm">{formatRupees(periodFilteredData.grossRevenueRupees)}</td>
-                <td className="py-3 px-4 text-right font-mono">100.0%</td>
-                <td className="py-3 px-4 text-stone-600">Base customer collections</td>
+                <td className="py-3 px-4 text-right font-mono">{periodFilteredData.grossRevenueRupees > 0 ? '100.0%' : '—'}</td>
+                <td className="py-3 px-4 text-stone-600">Real database order totals</td>
               </tr>
               <tr className="bg-stone-50/40 text-stone-700">
-                <td className="py-2.5 px-4 pl-8">Less: Artisanal COGS (38%)</td>
-                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">22K gold micro-plating, uncut stones, kemp</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-700">-{formatRupees(periodFilteredData.grossRevenueRupees * 0.38)}</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-700">-38.0%</td>
-                <td className="py-2.5 px-4 text-stone-600">Master karigar handcrafting &amp; casting</td>
+                <td className="py-2.5 px-4 pl-8">Less: Artisanal COGS (from Product Cost)</td>
+                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">Product / Variant costPricePaise</td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-700">
+                  {analytics.hasMissingCost || analytics.grossProfitRupees == null
+                    ? 'Cost missing'
+                    : `-${formatRupees(Math.max(0, analytics.grossRevenueRupees - analytics.grossProfitRupees))}`}
+                </td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-700">
+                  {analytics.hasMissingCost || analytics.grossMarginPercent == null
+                    ? '—'
+                    : `-${(100 - analytics.grossMarginPercent).toFixed(1)}%`}
+                </td>
+                <td className="py-2.5 px-4 text-stone-600">
+                  {analytics.hasMissingCost ? `${analytics.costMissingCount} sold line(s) missing cost` : 'Real unit cost'}
+                </td>
               </tr>
               <tr className="bg-amber-50/40 font-bold text-brand-darkGold border-t border-amber-100">
                 <td className="py-3 px-4">Contribution Margin 1 (CM1)</td>
                 <td className="py-3 px-4 font-mono text-[11px]">Gross Revenue &minus; COGS</td>
-                <td className="py-3 px-4 text-right font-mono text-sm">{formatRupees(periodFilteredData.grossRevenueRupees * 0.62)}</td>
-                <td className="py-3 px-4 text-right font-mono">62.0%</td>
+                <td className="py-3 px-4 text-right font-mono text-sm">
+                  {analytics.hasMissingCost || analytics.grossProfitRupees == null
+                    ? 'Cost missing'
+                    : formatRupees(analytics.grossProfitRupees)}
+                </td>
+                <td className="py-3 px-4 text-right font-mono">
+                  {analytics.grossMarginPercent != null ? `${analytics.grossMarginPercent}%` : '—'}
+                </td>
                 <td className="py-3 px-4 font-normal text-stone-600">Atelier manufacturing contribution margin</td>
               </tr>
               <tr className="bg-stone-50/40 text-stone-700">
-                <td className="py-2.5 px-4 pl-8">Less: Luxury Velvet Box Packaging</td>
-                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">Fixed ₹85 / order (Magnetic trousseau box)</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-700">-{formatRupees(periodFilteredData.totalOrders * 85)}</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-700">-2.5%</td>
-                <td className="py-2.5 px-4 text-stone-600">Bengaluru silk lining &amp; golden unboxing seal</td>
+                <td className="py-2.5 px-4 pl-8">Less: Luxury Velvet Box Packaging (Estimate based on assumptions)</td>
+                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">Settings packaging assumption &times; orders</td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-700">-{formatRupees(analytics.assumptionPackagingRupees)}</td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-700">
+                  {analytics.grossRevenueRupees > 0 ? `-${((analytics.assumptionPackagingRupees / analytics.grossRevenueRupees) * 100).toFixed(1)}%` : '—'}
+                </td>
+                <td className="py-2.5 px-4 text-stone-600">Estimate based on assumptions</td>
               </tr>
               <tr className="bg-stone-50/40 text-stone-700">
-                <td className="py-2.5 px-4 pl-8">Less: Shipping &amp; RTO Reserve</td>
-                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">BlueDart air express + 4% COD return reserve</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-700">-{formatRupees(periodFilteredData.grossRevenueRupees * 0.085)}</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-700">-8.5%</td>
-                <td className="py-2.5 px-4 text-stone-600">Pan-India express logistics</td>
+                <td className="py-2.5 px-4 pl-8">Less: Shipping &amp; Return Reserve (Estimate based on assumptions)</td>
+                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">Settings shipping + return reserve %</td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-700">
+                  -{formatRupees(analytics.assumptionShippingRupees + analytics.assumptionReturnReserveRupees)}
+                </td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-700">
+                  {analytics.grossRevenueRupees > 0
+                    ? `-${(((analytics.assumptionShippingRupees + analytics.assumptionReturnReserveRupees) / analytics.grossRevenueRupees) * 100).toFixed(1)}%`
+                    : '—'}
+                </td>
+                <td className="py-2.5 px-4 text-stone-600">Estimate based on assumptions</td>
               </tr>
               <tr className="bg-emerald-50/40 font-bold text-emerald-800 border-t border-emerald-100">
                 <td className="py-3 px-4">Contribution Margin 2 (CM2)</td>
-                <td className="py-3 px-4 font-mono text-[11px]">CM1 &minus; Packaging &minus; Logistics/RTO</td>
-                <td className="py-3 px-4 text-right font-mono text-sm">{formatRupees(periodFilteredData.grossRevenueRupees * 0.51)}</td>
-                <td className="py-3 px-4 text-right font-mono">51.0%</td>
-                <td className="py-3 px-4 font-normal text-stone-600">Delivered order contribution margin</td>
+                <td className="py-3 px-4 font-mono text-[11px]">CM1 &minus; Packaging &minus; Shipping/Return Reserve</td>
+                <td className="py-3 px-4 text-right font-mono text-sm">
+                  {analytics.hasMissingCost || analytics.grossProfitRupees == null
+                    ? 'Cost missing'
+                    : formatRupees(analytics.grossProfitRupees - analytics.assumptionPackagingRupees - analytics.assumptionShippingRupees - analytics.assumptionReturnReserveRupees)}
+                </td>
+                <td className="py-3 px-4 text-right font-mono">
+                  {!analytics.hasMissingCost && analytics.grossProfitRupees != null && analytics.grossRevenueRupees > 0
+                    ? `${(((analytics.grossProfitRupees - analytics.assumptionPackagingRupees - analytics.assumptionShippingRupees - analytics.assumptionReturnReserveRupees) / analytics.grossRevenueRupees) * 100).toFixed(1)}%`
+                    : '—'}
+                </td>
+                <td className="py-3 px-4 font-normal text-stone-600">Estimate based on assumptions</td>
               </tr>
               <tr className="bg-stone-50/40 text-stone-700">
-                <td className="py-2.5 px-4 pl-8">Less: Performance Ad Spend</td>
-                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">Target ROAS 4.8x (Meta / Google D2C)</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-600">-{formatRupees(periodFilteredData.grossRevenueRupees / 4.8)}</td>
-                <td className="py-2.5 px-4 text-right font-mono text-red-600">-20.8%</td>
-                <td className="py-2.5 px-4 text-stone-500">Blended CAC ₹310 per acquisition</td>
+                <td className="py-2.5 px-4 pl-8">Less: Ad Spend (from Settings)</td>
+                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">Configured monthly/period ad spend</td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-600">
+                  {analytics.adSpendRupees > 0 ? `-${formatRupees(analytics.adSpendRupees)}` : 'Ad spend not configured'}
+                </td>
+                <td className="py-2.5 px-4 text-right font-mono text-red-600">
+                  {analytics.adSpendRupees > 0 && analytics.grossRevenueRupees > 0
+                    ? `-${((analytics.adSpendRupees / analytics.grossRevenueRupees) * 100).toFixed(1)}%`
+                    : '—'}
+                </td>
+                <td className="py-2.5 px-4 text-stone-500">
+                  {analytics.cacRupees != null ? `Blended CAC ${formatRupees(analytics.cacRupees)}` : 'Configure in Settings'}
+                </td>
               </tr>
               <tr className="bg-purple-50/40 font-bold text-purple-900 border-t border-purple-100">
                 <td className="py-3 px-4">Contribution Margin 3 (CM3)</td>
-                <td className="py-3 px-4 font-mono text-[11px]">CM2 &minus; Performance Marketing</td>
-                <td className="py-3 px-4 text-right font-mono text-sm">{formatRupees(periodFilteredData.grossRevenueRupees * 0.302)}</td>
-                <td className="py-3 px-4 text-right font-mono">30.2%</td>
-                <td className="py-3 px-4 font-normal text-stone-600">Operating contribution before fixed overheads</td>
+                <td className="py-3 px-4 font-mono text-[11px]">CM2 &minus; Ad Spend</td>
+                <td className="py-3 px-4 text-right font-mono text-sm">
+                  {analytics.hasMissingCost || periodFilteredData.estimatedEbitdaRupees == null
+                    ? 'Cost missing'
+                    : formatRupees(periodFilteredData.estimatedEbitdaRupees)}
+                </td>
+                <td className="py-3 px-4 text-right font-mono">
+                  {analytics.ebitdaPercent != null ? `${analytics.ebitdaPercent}%` : '—'}
+                </td>
+                <td className="py-3 px-4 font-normal text-stone-600">Estimate based on assumptions</td>
               </tr>
               <tr className="bg-stone-100 font-serif font-bold text-brand-maroon text-sm border-t-2 border-brand-maroon">
-                <td className="py-3.5 px-4">Net EBITDA</td>
-                <td className="py-3.5 px-4 font-mono font-sans text-xs text-stone-600 font-normal">CM3 &minus; Fixed Atelier Operations</td>
-                <td className="py-3.5 px-4 text-right font-mono text-base">{formatRupees(periodFilteredData.estimatedEbitdaRupees)}</td>
-                <td className="py-3.5 px-4 text-right font-mono">{analytics.ebitdaPercent}%</td>
-                <td className="py-3.5 px-4 font-sans text-xs text-stone-700 font-medium">True bottom-line operating earnings</td>
+                <td className="py-3.5 px-4">Estimated Net Margin</td>
+                <td className="py-3.5 px-4 font-mono font-sans text-xs text-stone-600 font-normal">CM1 &minus; Assumed Ops &minus; Ad Spend</td>
+                <td className="py-3.5 px-4 text-right font-mono text-base">
+                  {analytics.hasMissingCost || periodFilteredData.estimatedEbitdaRupees == null
+                    ? 'Cost missing'
+                    : formatRupees(periodFilteredData.estimatedEbitdaRupees)}
+                </td>
+                <td className="py-3.5 px-4 text-right font-mono">
+                  {analytics.ebitdaPercent != null ? `${analytics.ebitdaPercent}%` : '—'}
+                </td>
+                <td className="py-3.5 px-4 font-sans text-xs text-stone-700 font-medium">Estimate based on assumptions</td>
               </tr>
             </tbody>
           </table>
@@ -730,14 +788,16 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
                   <td className="py-3 px-4 text-right font-mono font-bold">
                     <span
                       className={
-                        item.daysOfCover < 12
+                        item.daysOfCover == null
+                          ? 'text-stone-500'
+                          : item.daysOfCover < 12
                           ? 'text-red-700'
                           : item.daysOfCover < 25
                           ? 'text-amber-700'
                           : 'text-emerald-700'
                       }
                     >
-                      {item.daysOfCover} Days
+                      {item.daysOfCover == null ? 'No sales yet' : `${item.daysOfCover} Days`}
                     </span>
                   </td>
                   <td className="py-3 px-4 text-center">
@@ -1050,22 +1110,43 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
           })}
         </div>
 
+        {!analytics.hasConsistentFunnel && (
+          <div
+            data-testid="funnel-not-enough-data"
+            className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium"
+          >
+            Not enough data for a consistent conversion funnel yet. Step counts below reflect raw recorded events.
+          </div>
+        )}
+
         {/* Funnel Health Takeaways */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-stone-100">
           <div className="p-3 bg-brand-cream/50 rounded-xl border border-brand-sand/60">
             <span className="text-[10px] uppercase font-semibold text-stone-500 block">Size Fit Engagement</span>
-            <span className="text-lg font-bold text-stone-900 block mt-0.5">71.8%</span>
+            <span className="text-lg font-bold text-stone-900 block mt-0.5">
+              {analytics.hasConsistentFunnel && (analytics.conversionFunnel[0]?.count ?? 0) > 0
+                ? `${Math.round(((analytics.conversionFunnel[1]?.count ?? 0) / (analytics.conversionFunnel[0]?.count ?? 1)) * 100)}%`
+                : 'Not enough data'}
+            </span>
             <span className="text-[11px] text-stone-500">Shoppers select Indian bangle size pills</span>
           </div>
           <div className="p-3 bg-brand-cream/50 rounded-xl border border-brand-sand/60">
             <span className="text-[10px] uppercase font-semibold text-stone-500 block">Bag to Checkout Velocity</span>
-            <span className="text-lg font-bold text-stone-900 block mt-0.5">50.0%</span>
+            <span className="text-lg font-bold text-stone-900 block mt-0.5">
+              {analytics.hasConsistentFunnel && (analytics.conversionFunnel[2]?.count ?? 0) > 0
+                ? `${Math.round(((analytics.conversionFunnel[3]?.count ?? 0) / (analytics.conversionFunnel[2]?.count ?? 1)) * 100)}%`
+                : 'Not enough data'}
+            </span>
             <span className="text-[11px] text-stone-500">Cart additions advancing to checkout</span>
           </div>
           <div className="p-3 bg-brand-cream/50 rounded-xl border border-brand-sand/60">
             <span className="text-[10px] uppercase font-semibold text-stone-500 block">End-to-End Conversion</span>
-            <span className="text-lg font-bold text-emerald-800 block mt-0.5">3.9%</span>
-            <span className="text-[11px] text-stone-500">Above benchmark for luxury D2C jewellery</span>
+            <span className="text-lg font-bold text-emerald-800 block mt-0.5">
+              {analytics.marketingConversionRate != null
+                ? `${analytics.marketingConversionRate}%`
+                : 'Not enough data'}
+            </span>
+            <span className="text-[11px] text-stone-500">Recorded views converting to paid orders</span>
           </div>
         </div>
       </div>

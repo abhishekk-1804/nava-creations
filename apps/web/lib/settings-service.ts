@@ -84,6 +84,16 @@ export interface StudioSettingsDto extends StorefrontContentSettings {
   require2faForApprovers: boolean;
   vpaChangedAt: string | null;
   vpaChangedBy: string | null;
+  cashbackRatePct: number;
+  cashbackMinOrderPaise: number;
+  cashbackMaxPerOrderPaise: number;
+  adSpendPaise: number;
+  assumptionPackagingPaise: number;
+  assumptionShippingPaise: number;
+  assumptionReturnReservePct: number;
+  storeStatus: 'OPEN' | 'PAUSED';
+  storePausedMessage: string;
+  storeResumeDate: string | null;
   updatedAt: string;
 }
 
@@ -170,6 +180,17 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   require2faForApprovers: false,
   vpaChangedAt: null,
   vpaChangedBy: null,
+  cashbackRatePct: 5,
+  cashbackMinOrderPaise: 349900,
+  cashbackMaxPerOrderPaise: 25000,
+  adSpendPaise: 0,
+  assumptionPackagingPaise: 6500,
+  assumptionShippingPaise: 12000,
+  assumptionReturnReservePct: 2,
+  storeStatus: 'OPEN',
+  storePausedMessage:
+    'Our atelier is temporarily paused for bespoke crafting. Browsing remains open and orders will resume shortly.',
+  storeResumeDate: null,
   ...DEFAULT_STOREFRONT_CONTENT,
   updatedAt: new Date().toISOString(),
 };
@@ -410,6 +431,78 @@ export class SettingsService {
     }
     if (updates.bankMatcherEnabled !== undefined) {
       draft.bankMatcherEnabled = Boolean(updates.bankMatcherEnabled);
+    }
+
+    if (updates.cashbackRatePct !== undefined) {
+      const rate = Number(updates.cashbackRatePct);
+      if (!Number.isFinite(rate) || rate < 0 || rate > 50) {
+        throw new ValidationError('Cashback rate must be between 0% and 50%.');
+      }
+      draft.cashbackRatePct = rate;
+    }
+
+    if (updates.cashbackMinOrderPaise !== undefined) {
+      const minP = Math.round(Number(updates.cashbackMinOrderPaise));
+      if (!Number.isFinite(minP) || minP < 0) {
+        throw new ValidationError('Cashback minimum order must be non-negative.');
+      }
+      draft.cashbackMinOrderPaise = minP;
+    }
+
+    if (updates.cashbackMaxPerOrderPaise !== undefined) {
+      const maxP = Math.round(Number(updates.cashbackMaxPerOrderPaise));
+      if (!Number.isFinite(maxP) || maxP < 0) {
+        throw new ValidationError('Cashback bonus/cap must be non-negative.');
+      }
+      draft.cashbackMaxPerOrderPaise = maxP;
+    }
+
+    if (updates.adSpendPaise !== undefined) {
+      const adP = Math.round(Number(updates.adSpendPaise));
+      if (!Number.isFinite(adP) || adP < 0) {
+        throw new ValidationError('Ad spend must be non-negative.');
+      }
+      draft.adSpendPaise = adP;
+    }
+
+    if (updates.assumptionPackagingPaise !== undefined) {
+      const pkgP = Math.round(Number(updates.assumptionPackagingPaise));
+      if (!Number.isFinite(pkgP) || pkgP < 0) {
+        throw new ValidationError('Packaging assumption must be non-negative.');
+      }
+      draft.assumptionPackagingPaise = pkgP;
+    }
+
+    if (updates.assumptionShippingPaise !== undefined) {
+      const shipP = Math.round(Number(updates.assumptionShippingPaise));
+      if (!Number.isFinite(shipP) || shipP < 0) {
+        throw new ValidationError('Shipping assumption must be non-negative.');
+      }
+      draft.assumptionShippingPaise = shipP;
+    }
+
+    if (updates.assumptionReturnReservePct !== undefined) {
+      const resPct = Number(updates.assumptionReturnReservePct);
+      if (!Number.isFinite(resPct) || resPct < 0 || resPct > 50) {
+        throw new ValidationError('Return reserve percentage must be between 0% and 50%.');
+      }
+      draft.assumptionReturnReservePct = resPct;
+    }
+
+    if (updates.storeStatus !== undefined) {
+      if (updates.storeStatus !== 'OPEN' && updates.storeStatus !== 'PAUSED') {
+        throw new ValidationError('Store status must be OPEN or PAUSED.');
+      }
+      draft.storeStatus = updates.storeStatus;
+    }
+
+    if (updates.storePausedMessage !== undefined) {
+      draft.storePausedMessage = String(updates.storePausedMessage || '').trim() ||
+        'Our atelier is temporarily paused for bespoke crafting. Browsing remains open and orders will resume shortly.';
+    }
+
+    if (updates.storeResumeDate !== undefined) {
+      draft.storeResumeDate = updates.storeResumeDate ? String(updates.storeResumeDate).trim() : null;
     }
 
     if (updates.codMaxPaise !== undefined) {

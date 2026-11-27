@@ -229,7 +229,11 @@ export class CatalogService {
 
     if (!isDatabaseAvailable()) {
       checkReadAvailability();
-      let filtered = [...SAMPLE_PRODUCTS];
+      let filtered = SAMPLE_PRODUCTS.filter(
+        (p) =>
+          p.slug !== 'nava-1-rupee-upi-trial-bangle' &&
+          !p.variants?.some((v) => v.sku === 'NAV-DEMO-UPI-001')
+      );
 
       if (options.categoryId) {
         filtered = filtered.filter(
@@ -312,6 +316,8 @@ export class CatalogService {
     const andConditions: any[] = [
       { status: 'PUBLISHED' },
       { OR: [{ publishAt: null }, { publishAt: { lte: now } }] },
+      { slug: { not: 'nava-1-rupee-upi-trial-bangle' } },
+      { variants: { none: { sku: 'NAV-DEMO-UPI-001' } } },
     ];
 
     if (options.categoryId) {

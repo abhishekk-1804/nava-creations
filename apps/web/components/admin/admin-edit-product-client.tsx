@@ -211,6 +211,23 @@ export default function AdminEditProductPage({
         </div>
       )}
 
+      {(slug === 'nava-1-rupee-upi-trial-bangle' ||
+        product.id === 'prod-demo-upi-trial' ||
+        name.toLowerCase().includes('1 rupee')) && (
+        <div
+          data-testid="delete-after-test-banner"
+          className="p-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-xl text-xs flex items-start gap-2.5"
+        >
+          <AlertCircleIcon className="w-4 h-4 flex-shrink-0 text-amber-700 mt-0.5" />
+          <div>
+            <p className="font-semibold">Test / Verification Product — Delete after test</p>
+            <p className="text-amber-800 mt-0.5">
+              This ₹1 verification item is hidden from storefront search, `/shop`, sitemap, and analytics. Delete it permanently using the Danger Zone below before going live.
+            </p>
+          </div>
+        </div>
+      )}
+
       {success && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs flex items-center gap-2">
           <CheckIcon className="w-4 h-4 flex-shrink-0" />

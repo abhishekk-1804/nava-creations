@@ -211,7 +211,7 @@ test.describe('CRO, JSON-LD SCHEMA, CONVERSION FUNNEL & REFERRALS CERTIFICATION'
     await expect(funnelCard).toContainText('Storefront Conversion Funnel & Drop-Off Analysis');
     await expect(funnelCard).toContainText('Product Views');
     await expect(funnelCard).toContainText('Added to Bag');
-    await expect(funnelCard).toContainText('Zero-MDR UPI Opened');
+    await expect(funnelCard).toContainText('UPI payment started');
     await expect(funnelCard).toContainText('Payment Confirmed');
   });
 });

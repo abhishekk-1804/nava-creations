@@ -45,6 +45,16 @@ const RESTRICTED_SETTING_KEYS = new Set([
   'bankTransferThresholdPaise',
   'freeShippingThresholdPaise',
   'standardLeadTimeDays',
+  'cashbackRatePct',
+  'cashbackMinOrderPaise',
+  'cashbackMaxPerOrderPaise',
+  'adSpendPaise',
+  'assumptionPackagingPaise',
+  'assumptionShippingPaise',
+  'assumptionReturnReservePct',
+  'storeStatus',
+  'storePausedMessage',
+  'storeResumeDate',
 ]);
 
 export async function GET(request: NextRequest) {
@@ -201,6 +211,23 @@ export async function PATCH(request: NextRequest) {
             newValues: { ...diffNew, actorRole: session.role } as never,
           },
         });
+        if (before.storeStatus !== updated.storeStatus) {
+          await prisma.auditLog.create({
+            data: {
+              userId: session.userId && session.userId !== 'dev-store-manager' ? session.userId : null,
+              action: 'STORE_STATUS_CHANGED',
+              entity: 'STUDIO_SETTINGS',
+              entityId: 'store_status',
+              oldValues: { storeStatus: before.storeStatus } as never,
+              newValues: {
+                storeStatus: updated.storeStatus,
+                storePausedMessage: updated.storePausedMessage,
+                storeResumeDate: updated.storeResumeDate,
+                actorRole: session.role,
+              } as never,
+            },
+          });
+        }
       } catch {
         // Non-fatal if audit log write fails
       }

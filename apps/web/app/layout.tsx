@@ -114,6 +114,11 @@ export default async function RootLayout({
               text: resolvedAnnouncementText,
               linkPath: settings.announcementLinkPath,
             }}
+            storePaused={{
+              paused: settings.storeStatus === 'PAUSED',
+              message: settings.storePausedMessage,
+              resumeDate: settings.storeResumeDate,
+            }}
           >
             {children}
           </StorefrontShell>

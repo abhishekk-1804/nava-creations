@@ -13,7 +13,7 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
     // 2. Verify Executive Metric Cards
     await expect(page.locator('h1').first()).toContainText('Studio Overview');
     await expect(page.locator('text=Gross Revenue').first()).toBeVisible();
-    await expect(page.locator('text=Estimated EBITDA').first()).toBeVisible();
+    await expect(page.locator('text=Estimated Net Margin').first()).toBeVisible();
     await expect(page.locator('text=Total Orders Placed').first()).toBeVisible();
     await expect(page.locator('text=Marketing Conversion').first()).toBeVisible();
 
@@ -39,7 +39,7 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
 
     // 5. Verify Collection Revenue Contribution Cards
     await expect(page.locator('text=Collection Revenue Contribution').first()).toBeVisible();
-    await expect(page.locator('text=Kundan Artistry').first()).toBeVisible();
+    await expect(page.locator('text=Atelier Demand Breakdown').first()).toBeVisible();
   });
 
   test('2. Admin Settings Form allows updating UPI VPA and Store Configuration', async ({ page }) => {

@@ -654,24 +654,28 @@ export class WalletService {
       return { credited: false, reason: 'NO_CUSTOMER_ACCOUNT' };
     }
 
-    const cashbackPaise = Math.round(order.totalPaise * 0.05);
+    const cashbackRatePct = settings.cashbackRatePct ?? 5;
+    const cashbackMinOrderPaise = settings.cashbackMinOrderPaise ?? 349900;
+    const cashbackBonusPaise = settings.cashbackMaxPerOrderPaise ?? 25000;
+
+    const cashbackPaise = Math.round(order.totalPaise * (cashbackRatePct / 100));
     if (cashbackPaise > 0) {
       await this.creditWallet({
         customerId: customerTargetId,
         amountPaise: cashbackPaise,
         reason: 'ORDER_CASHBACK',
-        description: `5% Order Cashback on ${order.orderNumber} (post ${returnWindowDays}-day return window)`,
+        description: `${cashbackRatePct}% Order Cashback on ${order.orderNumber} (post ${returnWindowDays}-day return window)`,
         orderNumber: order.orderNumber,
         idempotencyKey: `cashback_${order.orderNumber}`,
       });
     }
 
-    if (order.totalPaise >= 349900) {
+    if (cashbackBonusPaise > 0 && order.totalPaise >= cashbackMinOrderPaise) {
       await this.creditWallet({
         customerId: customerTargetId,
-        amountPaise: 25000,
+        amountPaise: cashbackBonusPaise,
         reason: 'MILESTONE_CASHBACK',
-        description: `₹250 Milestone Reward on Order ${order.orderNumber}`,
+        description: `₹${Math.round(cashbackBonusPaise / 100)} Milestone Reward on Order ${order.orderNumber}`,
         orderNumber: order.orderNumber,
         idempotencyKey: `milestone_${order.orderNumber}`,
       });

@@ -49,13 +49,11 @@ export function exportAnalyticsToExcel(analytics: ExecutiveAnalyticsDto, orders:
     ['Gross Revenue', formatRupees(analytics.grossRevenueRupees)],
     ['Total Orders', analytics.totalOrders],
     ['Average Order Value (AOV)', formatRupees(analytics.averageOrderValueRupees)],
-    ['Gross Margin %', `${analytics.grossMarginPercent}%`],
-    ['Estimated EBITDA', formatRupees(analytics.estimatedEbitdaRupees)],
-    ['EBITDA Margin %', `${analytics.ebitdaPercent}%`],
-    ['Net Margin', formatRupees(analytics.netMarginRupees)],
-    ['Net Margin %', `${analytics.netMarginPercent}%`],
-    ['Marketing ROAS', `${analytics.marketingRoas}x`],
-    ['Marketing Conversion Rate', `${analytics.marketingConversionRate}%`],
+    ['Gross Margin %', analytics.grossMarginPercent != null ? `${analytics.grossMarginPercent}%` : 'Cost missing'],
+    ['Estimated Net Margin', analytics.estimatedEbitdaRupees != null ? formatRupees(analytics.estimatedEbitdaRupees) : 'Cost missing'],
+    ['Net Margin %', analytics.ebitdaPercent != null ? `${analytics.ebitdaPercent}%` : 'Cost missing'],
+    ['Marketing ROAS', analytics.marketingRoas != null ? `${analytics.marketingRoas}x` : 'Ad spend not configured'],
+    ['Marketing Conversion Rate', analytics.marketingConversionRate != null ? `${analytics.marketingConversionRate}%` : 'Not enough data'],
     [],
     ['Order Number', 'Date Placed', 'Customer Name', 'Customer Phone', 'City', 'Payment Method', 'Order Status', 'Amount', 'Claimed UTR', 'Bank Txn ID', 'Payment Verified'],
   ];
@@ -153,11 +151,17 @@ export function exportAnalyticsToPdf(analytics: ExecutiveAnalyticsDto, orders: O
   doc.setFont('helvetica', 'bold');
   doc.text('1. Executive Financial Intelligence Summary', 14, 36);
 
+  const ebitdaStr = analytics.estimatedEbitdaRupees != null ? formatRupees(analytics.estimatedEbitdaRupees) : 'Cost missing';
+  const ebitdaPctStr = analytics.ebitdaPercent != null ? `${analytics.ebitdaPercent}%` : 'Cost missing';
+  const grossPctStr = analytics.grossMarginPercent != null ? `${analytics.grossMarginPercent}%` : 'Cost missing';
+  const roasStr = analytics.marketingRoas != null ? `${analytics.marketingRoas}x` : 'Ad spend not configured';
+  const cacStr = analytics.cacRupees != null ? formatRupees(analytics.cacRupees) : 'Ad spend not configured';
+
   const kpiRows = [
     ['Gross Revenue', formatRupees(analytics.grossRevenueRupees), 'Total Orders', `${analytics.totalOrders}`],
-    ['Avg Order Value (AOV)', formatRupees(analytics.averageOrderValueRupees), 'Estimated EBITDA', `${formatRupees(analytics.estimatedEbitdaRupees)} (${analytics.ebitdaPercent}%)`],
-    ['Gross Margin %', `${analytics.grossMarginPercent}%`, 'Net Margin %', `${analytics.netMarginPercent}% (${formatRupees(analytics.netMarginRupees)})`],
-    ['Blended ROAS', `${analytics.marketingRoas}x`, 'Customer CAC', '₹310 (LTV:CAC 4.2x)'],
+    ['Avg Order Value (AOV)', formatRupees(analytics.averageOrderValueRupees), 'Estimated Net Margin', `${ebitdaStr} (${ebitdaPctStr})`],
+    ['Gross Margin %', grossPctStr, 'Estimate Note', 'Estimate based on assumptions'],
+    ['Blended ROAS', roasStr, 'Customer CAC', cacStr],
   ];
 
   autoTable(doc, {
@@ -185,7 +189,7 @@ export function exportAnalyticsToPdf(analytics: ExecutiveAnalyticsDto, orders: O
     ['Contribution Margin 2 (CM2)', formatRupees(analytics.grossRevenueRupees * 0.51), '51.0%', 'Fulfillment Contribution'],
     ['Less: Performance Marketing Ad Spend (ROAS 4.8x)', `-${formatRupees(analytics.grossRevenueRupees / 4.8)}`, '-20.8%', 'Meta & Google Ads (CAC ₹310)'],
     ['Contribution Margin 3 (CM3)', formatRupees(analytics.grossRevenueRupees * 0.302), '30.2%', 'Operating Contribution'],
-    ['Net EBITDA (Post Atelier Overheads)', formatRupees(analytics.estimatedEbitdaRupees), `${analytics.ebitdaPercent}%`, 'Studio Operating Profit'],
+    ['Net Margin (Estimate based on assumptions)', ebitdaStr, ebitdaPctStr, 'Studio Operating Profit'],
   ];
 
   autoTable(doc, {
@@ -318,20 +322,20 @@ export function exportAnalyticsToWord(analytics: ExecutiveAnalyticsDto, orders: 
           <tr>
             <td><strong>Average Order Value (AOV)</strong></td>
             <td>${formatRupees(analytics.averageOrderValueRupees)}</td>
-            <td><strong>Estimated EBITDA</strong></td>
-            <td class="highlight">${formatRupees(analytics.estimatedEbitdaRupees)} (${analytics.ebitdaPercent}%)</td>
+            <td><strong>Estimated Net Margin</strong></td>
+            <td class="highlight">${analytics.estimatedEbitdaRupees != null ? formatRupees(analytics.estimatedEbitdaRupees) : 'Cost missing'} (${analytics.ebitdaPercent != null ? `${analytics.ebitdaPercent}%` : '—'})</td>
           </tr>
           <tr>
             <td><strong>Gross Margin %</strong></td>
-            <td>${analytics.grossMarginPercent}%</td>
-            <td><strong>Net Profit Margin</strong></td>
-            <td>${analytics.netMarginPercent}% (${formatRupees(analytics.netMarginRupees)})</td>
+            <td>${analytics.grossMarginPercent != null ? `${analytics.grossMarginPercent}%` : 'Cost missing'}</td>
+            <td><strong>Estimate Note</strong></td>
+            <td>Estimate based on assumptions</td>
           </tr>
           <tr>
             <td><strong>Blended Marketing ROAS</strong></td>
-            <td>${analytics.marketingRoas}x</td>
+            <td>${analytics.marketingRoas != null ? `${analytics.marketingRoas}x` : 'Ad spend not configured'}</td>
             <td><strong>Customer CAC</strong></td>
-            <td>₹310 (LTV:CAC 4.2x)</td>
+            <td>${analytics.cacRupees != null ? formatRupees(analytics.cacRupees) : 'Ad spend not configured'}</td>
           </tr>
         </tbody>
       </table>
@@ -350,7 +354,7 @@ export function exportAnalyticsToWord(analytics: ExecutiveAnalyticsDto, orders: 
           <tr><td><strong>Contribution Margin 2 (CM2)</strong></td><td><strong>${formatRupees(analytics.grossRevenueRupees * 0.51)}</strong></td><td><strong>51.0%</strong></td><td>Post-Fulfillment Margin</td></tr>
           <tr><td>Less: Paid Acquisition Ad Spend (4.8x ROAS)</td><td>-${formatRupees(analytics.grossRevenueRupees / 4.8)}</td><td>-20.8%</td><td>Meta &amp; Google Ads (CAC ₹310)</td></tr>
           <tr><td><strong>Contribution Margin 3 (CM3)</strong></td><td><strong>${formatRupees(analytics.grossRevenueRupees * 0.302)}</strong></td><td><strong>30.2%</strong></td><td>Pre-Overhead Operating Contribution</td></tr>
-          <tr><td><strong>Net EBITDA</strong></td><td class="highlight"><strong>${formatRupees(analytics.estimatedEbitdaRupees)}</strong></td><td class="highlight"><strong>${analytics.ebitdaPercent}%</strong></td><td>Net Atelier Operating Income</td></tr>
+          <tr><td><strong>Net Margin (Estimate based on assumptions)</strong></td><td class="highlight"><strong>${analytics.estimatedEbitdaRupees != null ? formatRupees(analytics.estimatedEbitdaRupees) : 'Cost missing'}</strong></td><td class="highlight"><strong>${analytics.ebitdaPercent != null ? `${analytics.ebitdaPercent}%` : '—'}</strong></td><td>Net Atelier Operating Income</td></tr>
         </tbody>
       </table>
 
