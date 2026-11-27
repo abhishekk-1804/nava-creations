@@ -49,8 +49,8 @@ test.describe('NAVA V5 Part 7: Admin Back-Office UX Overhaul', () => {
     await expect(page).toHaveURL(/\/admin$/, { timeout: 15000 });
 
     await page.goto(`${BASE}/admin/audit`);
-    await expect(page.getByTestId('admin-audit-table')).toBeVisible();
-    await expect(page.getByTestId('audit-export-csv-btn')).toBeVisible();
+    await expect(page.getByTestId('admin-audit-table').first()).toBeVisible();
+    await expect(page.getByTestId('audit-export-csv-btn').first()).toBeVisible();
 
     const csvRes = await page.request.get(`${BASE}/api/admin/audit?mode=admin&format=csv`);
     expect(csvRes.status()).toBe(200);

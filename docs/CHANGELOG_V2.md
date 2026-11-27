@@ -286,3 +286,7 @@
 - **Go-Live Readiness (`/admin/readiness`, `AdminShell`):** Added a live readiness dashboard scoring DB connectivity, merchant UPI VPA + confirmation, R2/S3 image storage, owner alert channels, 2FA status, ₹1 trial product removal, test order count, product photos, cost prices, and cron execution, with a readiness score and Top 3 Recommended Fixes.
 - **Read-Only Test Data Inspector (`scripts/list-test-data.js`, `docs/GO_LIVE_DATA_CLEANUP.md`):** Added a read-only CLI script listing test orders, the ₹1 trial product, sample enquiries, and internal/example accounts, plus step-by-step go-live cleanup instructions.
 - **Content Restore Validation:** Verified `v5-part8-readiness-and-hygiene.spec.ts` rejects or strips `<img src=x onerror=alert(1)>` on `/api/admin/content`.
+
+## V5 Part 9 — Documentation & Final Back-to-Back Certification
+- **Handover Documentation:** Added `docs/MANUAL_TEST_PLAN.md`, `docs/LAUNCH_CHECKLIST.md`, and `docs/FINAL_REPORT_5.md`.
+- **Back-to-Back Certification:** Executed the full Playwright E2E suite twice in a row without reseeding between runs.

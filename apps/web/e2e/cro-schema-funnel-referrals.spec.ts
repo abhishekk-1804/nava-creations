@@ -18,7 +18,7 @@ test.describe('CRO, JSON-LD SCHEMA, CONVERSION FUNNEL & REFERRALS CERTIFICATION'
   test.beforeAll(async () => {
     // Locate an active published product from demo catalog
     const product = await prisma.product.findFirst({
-      where: { isAvailable: true, status: 'PUBLISHED' },
+      where: { isAvailable: true, status: 'PUBLISHED', slug: 'ruby-jadau-bridal-chuda' },
       include: { variants: true },
     });
 

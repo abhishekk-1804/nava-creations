@@ -36,7 +36,8 @@ test.describe('NAVA V5 Batch 1 Catch-Up Fixes', () => {
       const product = await prisma.product.findFirst({
         where: {
           status: 'PUBLISHED',
-          variants: { some: { isActive: true, inventoryItem: { availableQty: { gt: 0 } } } },
+          slug: { not: 'nava-1-rupee-upi-trial-bangle' },
+          variants: { some: { isActive: true, inventoryItem: { availableQty: { gt: 5 } } } },
         },
         include: { variants: { where: { isActive: true }, take: 1 } },
       });
