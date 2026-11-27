@@ -16,6 +16,8 @@ export function AdminLoginForm({ initialNext, showTokenTab }: AdminLoginFormProp
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
+  const [requires2fa, setRequires2fa] = useState(false);
+  const [totpCode, setTotpCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -61,7 +63,16 @@ export function AdminLoginForm({ initialNext, showTokenTab }: AdminLoginFormProp
 
       const payload =
         effectiveMode === 'credentials' && cleanEmail
-          ? { email: cleanEmail, password, next: initialNext }
+          ? {
+              email: cleanEmail,
+              password,
+              next: initialNext,
+              ...(requires2fa && totpCode.trim()
+                ? totpCode.trim().toUpperCase().startsWith('NAVA-')
+                  ? { recoveryCode: totpCode.trim() }
+                  : { totpCode: totpCode.trim() }
+                : {}),
+            }
           : { token: (token || password).trim(), next: initialNext };
 
       const res = await fetch('/api/admin/auth', {
@@ -75,7 +86,15 @@ export function AdminLoginForm({ initialNext, showTokenTab }: AdminLoginFormProp
         throw new Error(data.error || 'Authentication failed');
       }
 
-      const target = sanitizeRedirectPath(data.redirectTo, '/admin');
+      if (data.requires2fa) {
+        setRequires2fa(true);
+        setLoading(false);
+        return;
+      }
+
+      const target = data.mustChangePassword
+        ? '/admin/security?forcePasswordChange=1'
+        : sanitizeRedirectPath(data.redirectTo, '/admin');
 
       setSuccess(true);
       setTimeout(() => {
@@ -192,6 +211,27 @@ export function AdminLoginForm({ initialNext, showTokenTab }: AdminLoginFormProp
                     className="w-full px-4 py-2.5 bg-stone-900 border border-stone-700 rounded-lg text-xs text-white placeholder-stone-500 focus:outline-none focus:border-brand-gold"
                   />
                 </div>
+
+                {requires2fa && (
+                  <div>
+                    <label
+                      htmlFor="admin-login-totp"
+                      className="block text-xs font-semibold text-brand-lightGold mb-1.5 uppercase tracking-wider"
+                    >
+                      Authenticator or Recovery Code
+                    </label>
+                    <input
+                      id="admin-login-totp"
+                      type="text"
+                      required
+                      value={totpCode}
+                      onChange={(e) => setTotpCode(e.target.value)}
+                      placeholder="6-digit code or NAVA-XXXX-XXXX"
+                      data-testid="admin-login-totp-input"
+                      className="w-full px-4 py-2.5 bg-stone-900 border border-brand-gold rounded-lg text-xs text-white placeholder-stone-500 focus:outline-none font-mono"
+                    />
+                  </div>
+                )}
               </>
             ) : (
               <div>

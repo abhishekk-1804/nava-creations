@@ -20,6 +20,7 @@
     "jspdf-autotable": "^5.0.9",
     "next": "^15.1.0",
     "nodemailer": "^10.6.1",
+    "otpauth": "^9.6.0",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

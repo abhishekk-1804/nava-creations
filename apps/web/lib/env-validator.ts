@@ -106,6 +106,19 @@ export function validateEnvironment(env: Record<string, string | undefined> = pr
     errors.push('ADMIN_AUTH_SECRET cannot use the test-only-e2e- prefix outside the isolated loopback nava_gateb_test database.');
   }
 
+  // Optional 2FA AES-256-GCM encryption key validation (must be base64-encoded 32 bytes)
+  const totpKey = env.ADMIN_TOTP_ENCRYPTION_KEY?.trim();
+  if (totpKey) {
+    try {
+      const bin = typeof Buffer !== 'undefined' ? Buffer.from(totpKey, 'base64') : null;
+      if (bin && bin.length !== 32) {
+        errors.push('ADMIN_TOTP_ENCRYPTION_KEY must decode to exactly 32 bytes (base64).');
+      }
+    } catch {
+      errors.push('ADMIN_TOTP_ENCRYPTION_KEY must be valid base64.');
+    }
+  }
+
   // 3. Database URL validation
   const dbUrl = env.DATABASE_URL?.trim();
   if (!dbUrl) {

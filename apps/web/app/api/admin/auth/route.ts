@@ -140,7 +140,21 @@ export async function POST(request: NextRequest) {
 
     let isValid = false;
     let isBootstrapLogin = false;
-    let authenticatedAdminUser: { id: string; role: string } | null = null;
+    let usedPasswordLogin = false;
+    let totpVerifiedOnLogin = false;
+    let authenticatedAdminUser: { id: string; role: string; mustChangePassword: boolean } | null = null;
+
+    // Production guard: if any active admin has 2FA enabled, ADMIN_TOTP_ENCRYPTION_KEY must be valid
+    if (isProd && process.env.APP_ENV !== 'test') {
+      const { prisma } = await import('@nava/db');
+      const totpCount = await prisma.user.count({
+        where: { role: { in: [...ADMIN_ROLES] }, isActive: true, totpEnabled: true },
+      });
+      if (totpCount > 0) {
+        const { resolveTotpEncryptionKey } = await import('@/lib/totp-service');
+        resolveTotpEncryptionKey();
+      }
+    }
 
     // Primary production credential flow: Email + Password against active admin User record.
     // Never fall back to ADMIN_AUTH_SECRET when email/account credentials are supplied or rejected.
@@ -158,8 +172,45 @@ export async function POST(request: NextRequest) {
         const { verifyPassword } = await import('@/lib/customer-auth');
         const isPasswordValid = await verifyPassword(secretInput, user.passwordHash);
         if (isPasswordValid) {
+          usedPasswordLogin = true;
+          if (user.totpEnabled && user.totpSecretEncrypted) {
+            const totpCode = typeof body.totpCode === 'string' ? body.totpCode.trim() : '';
+            const recoveryCode = typeof body.recoveryCode === 'string' ? body.recoveryCode.trim() : '';
+            if (!totpCode && !recoveryCode) {
+              return NextResponse.json({
+                requires2fa: true,
+                pending2fa: true,
+                message: 'Enter your 6-digit authenticator code or a recovery code.',
+              });
+            }
+
+            const totpRateKey = `totp:${user.id}`;
+            const totpCheck = await authRateLimiter.checkDistributed(totpRateKey, 5, 300);
+            if (!totpCheck.allowed) {
+              return NextResponse.json(
+                { error: `Too many 2FA attempts. Retry in ${totpCheck.resetInSeconds} seconds.` },
+                { status: 429 }
+              );
+            }
+
+            const { verifyTotpCode, verifyAndConsumeRecoveryCode } = await import('@/lib/totp-service');
+            const ok2fa = totpCode
+              ? verifyTotpCode(user.totpSecretEncrypted, user.email || user.id, totpCode)
+              : await verifyAndConsumeRecoveryCode(user.id, recoveryCode);
+            if (!ok2fa) {
+              await authRateLimiter.recordFailure(totpRateKey, 300);
+              return NextResponse.json({ error: 'Invalid authenticator or recovery code.' }, { status: 401 });
+            }
+            await authRateLimiter.reset(totpRateKey);
+            totpVerifiedOnLogin = true;
+          }
+
           isValid = true;
-          authenticatedAdminUser = { id: user.id, role: user.role };
+          authenticatedAdminUser = {
+            id: user.id,
+            role: user.role,
+            mustChangePassword: Boolean(user.mustChangePassword),
+          };
         }
       }
     }
@@ -235,11 +286,25 @@ export async function POST(request: NextRequest) {
     const userAgent = request.headers.get('user-agent');
     const ipAddress = clientIp;
 
+    let maxHours = 12;
+    try {
+      const { SettingsService } = await import('@/lib/settings-service');
+      const s = await SettingsService.getSettings();
+      if (s.adminSessionMaxHours >= 1 && s.adminSessionMaxHours <= 72) {
+        maxHours = s.adminSessionMaxHours;
+      }
+    } catch {
+      // Fallback to 12h
+    }
+
     const session = await issueAdminSession({
       userAgent,
       ipAddress,
       userId: authenticatedAdminUser?.id,
       allowBootstrap: isBootstrapLogin,
+      reauthNow: usedPasswordLogin,
+      totpVerified: totpVerifiedOnLogin,
+      maxHours,
     });
 
     if (isBootstrapLogin) {
@@ -270,6 +335,7 @@ export async function POST(request: NextRequest) {
       success: true,
       message: 'Administrative session established',
       role: session.role,
+      mustChangePassword: Boolean(authenticatedAdminUser?.mustChangePassword),
       expiresAt: session.expiresAt.toISOString(),
       redirectTo,
     });

@@ -110,8 +110,11 @@ test.describe('NAVA V3 Section 9 — Privacy Policy, Retention Controls, Cleanup
       await page.click('button:has-text("Authenticate Studio Session")');
       await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
 
-      await page.goto('/admin/settings');
+      await page.goto('/admin/danger-zone');
       await page.fill('[data-testid="admin-anonymize-input"]', uniqueEmail);
+      await page.fill('[data-testid="admin-anonymize-reason"]', 'Verified DPDP erasure request');
+      await page.fill('[data-testid="admin-anonymize-confirm"]', 'ANONYMIZE');
+      await page.fill('[data-testid="admin-anonymize-password"]', ADMIN_PASSWORD);
       await page.click('[data-testid="admin-anonymize-btn"]');
       await expect(page.locator('[data-testid="admin-anonymize-result"]')).toBeVisible({
         timeout: 10000,

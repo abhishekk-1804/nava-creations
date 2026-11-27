@@ -44,6 +44,10 @@ export default async function AdminDashboardPage({
   const canViewFinancials = isManager;
 
   const { needsAttention, todaySnapshot, recentActivity } = commandCenter;
+  const vpaChangedRecently = Boolean(
+    settings.vpaChangedAt &&
+      Date.now() - new Date(settings.vpaChangedAt).getTime() <= 72 * 60 * 60 * 1000
+  );
 
   const products = productsResult.items;
   const lowStockItems = products.filter((p) => {
@@ -58,6 +62,34 @@ export default async function AdminDashboardPage({
 
   return (
     <div className="space-y-8 sm:space-y-10">
+      {vpaChangedRecently && settings.vpaChangedAt && (
+        <div
+          role="alert"
+          data-testid="vpa-changed-banner"
+          className="p-4 rounded-xl border-2 border-rose-500 bg-rose-50 text-rose-950 flex flex-wrap items-center justify-between gap-3 shadow-sm"
+        >
+          <div className="space-y-0.5 text-sm">
+            <strong className="block font-semibold">
+              Payment details changed on{' '}
+              {new Date(settings.vpaChangedAt).toLocaleString('en-IN', {
+                timeZone: 'Asia/Kolkata',
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              })}{' '}
+              IST
+            </strong>
+            <span className="text-xs text-rose-800">
+              Live merchant confirmation was automatically cleared. Please verify and re-confirm in Studio Settings before accepting UPI orders.
+            </span>
+          </div>
+          <Link
+            href="/admin/settings"
+            className="px-4 py-2 min-h-[44px] inline-flex items-center rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold"
+          >
+            Review Payment Settings
+          </Link>
+        </div>
+      )}
       {/* Executive Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-200 pb-5">
         <div>

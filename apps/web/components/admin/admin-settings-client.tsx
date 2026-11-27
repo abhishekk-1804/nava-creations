@@ -65,10 +65,16 @@ export default function AdminSettingsPage() {
   const [giftingMinOrderRupees, setGiftingMinOrderRupees] = useState('5000');
   const [quoteValidityDays, setQuoteValidityDays] = useState('14');
   const [upiLimitThresholdRupees, setUpiLimitThresholdRupees] = useState('100000');
-  const [anonymizeCustomerKey, setAnonymizeCustomerKey] = useState('');
-  const [anonymizeReason, setAnonymizeReason] = useState('Customer erasure request (DPDP Act 2023)');
-  const [anonymizing, setAnonymizing] = useState(false);
-  const [anonymizeResult, setAnonymizeResult] = useState<string | null>(null);
+  const [ownerAlertEmail, setOwnerAlertEmail] = useState('');
+  const [ownerAlertWhatsapp, setOwnerAlertWhatsapp] = useState('');
+  const [adminIdleTimeoutMinutes, setAdminIdleTimeoutMinutes] = useState('30');
+  const [adminSessionMaxHours, setAdminSessionMaxHours] = useState('12');
+  const [require2faForApprovers, setRequire2faForApprovers] = useState(false);
+
+  const [pendingHighRiskPayload, setPendingHighRiskPayload] = useState<Partial<StudioSettingsDto> | null>(null);
+  const [highRiskDiffs, setHighRiskDiffs] = useState<Array<{ key: string; oldVal: string; newVal: string }>>([]);
+  const [reauthPassword, setReauthPassword] = useState('');
+  const [confirmVpaOrBank, setConfirmVpaOrBank] = useState('');
 
   const fetchSettings = async () => {
     setLoading(true);
@@ -118,6 +124,11 @@ export default function AdminSettingsPage() {
         setBankTransferAccountNumber(s.bankTransferAccountNumber || '');
         setBankTransferIfsc(s.bankTransferIfsc || '');
         setRetainedOrderDays((s.retainedOrderDays ?? 365).toString());
+        setOwnerAlertEmail(s.ownerAlertEmail || '');
+        setOwnerAlertWhatsapp(s.ownerAlertWhatsapp || '');
+        setAdminIdleTimeoutMinutes((s.adminIdleTimeoutMinutes ?? 30).toString());
+        setAdminSessionMaxHours((s.adminSessionMaxHours ?? 12).toString());
+        setRequire2faForApprovers(Boolean(s.require2faForApprovers));
         setRetainedSessionDays((s.retainedSessionDays ?? 90).toString());
         setBulkMinQty((s.bulkMinQty ?? 10).toString());
         setBulkTier1DiscountPct((s.bulkTier1DiscountPct ?? 10).toString());
@@ -198,17 +209,81 @@ export default function AdminSettingsPage() {
         giftingMinOrderPaise: Math.round((parseFloat(giftingMinOrderRupees) || 0) * 100),
         quoteValidityDays: parseInt(quoteValidityDays, 10) || 14,
         upiLimitThresholdPaise: Math.round((parseFloat(upiLimitThresholdRupees) || 100000) * 100),
+        ownerAlertEmail: ownerAlertEmail.trim(),
+        ownerAlertWhatsapp: ownerAlertWhatsapp.trim(),
+        adminIdleTimeoutMinutes: parseInt(adminIdleTimeoutMinutes, 10) || 30,
+        adminSessionMaxHours: parseInt(adminSessionMaxHours, 10) || 12,
+        require2faForApprovers,
       };
+
+      const highRiskKeys: Array<keyof StudioSettingsDto> = [
+        'upiVpa',
+        'merchantName',
+        'merchantQrUrl',
+        'bankTransferAccountName',
+        'bankTransferAccountNumber',
+        'bankTransferIfsc',
+        'bankTransferBankName',
+        'bankTransferThresholdPaise',
+        'paymentApproverRoles',
+        'isMerchantConfirmed',
+        'codEnabled',
+        'ownerAlertEmail',
+        'ownerAlertWhatsapp',
+      ];
+      const changedHighRisk: Array<{ key: string; oldVal: string; newVal: string }> = [];
+      if (settings) {
+        for (const k of highRiskKeys) {
+          if (JSON.stringify(settings[k]) !== JSON.stringify(payload[k])) {
+            changedHighRisk.push({
+              key: String(k),
+              oldVal: String(settings[k] ?? ''),
+              newVal: String(payload[k] ?? ''),
+            });
+          }
+        }
+      }
+
+      if (changedHighRisk.length > 0 && !pendingHighRiskPayload) {
+        setHighRiskDiffs(changedHighRisk);
+        setPendingHighRiskPayload(payload);
+        setSaving(false);
+        return;
+      }
+
+      if (pendingHighRiskPayload && reauthPassword) {
+        const reauthRes = await fetch('/api/admin/reauth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: reauthPassword }),
+        });
+        if (!reauthRes.ok) {
+          const rd = await reauthRes.json().catch(() => ({}));
+          setErrorMessage(rd.error || 'Password re-authentication failed.');
+          setSaving(false);
+          return;
+        }
+      }
+
+      const bodyToSend: Record<string, unknown> = { ...(pendingHighRiskPayload || payload) };
+      if (confirmVpaOrBank.trim()) {
+        bodyToSend.confirmVpaOrBank = confirmVpaOrBank.trim();
+      }
 
       const res = await fetch('/api/admin/settings', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(bodyToSend),
       });
 
       const data = await res.json();
       if (res.ok) {
         setSettings(data.settings);
+        setIsMerchantConfirmed(Boolean(data.settings?.isMerchantConfirmed));
+        setPendingHighRiskPayload(null);
+        setHighRiskDiffs([]);
+        setReauthPassword('');
+        setConfirmVpaOrBank('');
         setActionMessage('Studio configuration updated successfully.');
         setTimeout(() => setActionMessage(null), 4000);
       } else {
@@ -313,7 +388,7 @@ export default function AdminSettingsPage() {
                   className="w-full text-xs font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
                 />
                 <span className="text-xs text-stone-600 mt-1 block">
-                  Must match your verified merchant UPI ID. Dynamic order-locked QR codes are generated automatically per order.
+                  Active source of truth: Studio Settings (database). Dynamic order-locked QR codes are generated from this VPA.
                 </span>
               </div>
 
@@ -349,6 +424,11 @@ export default function AdminSettingsPage() {
               <span className="text-xs text-stone-600 mt-1 block">
                 Storefront payment pages generate dynamic amount- and order-locked QR codes directly from your Merchant UPI VPA.
               </span>
+              {merchantQrUrl.trim() && (
+                <div className="mt-2 p-2.5 rounded border border-amber-300 bg-amber-50 text-amber-900 text-xs">
+                  Warning: Static QR images carry no order amount or order reference. Keep blank in production unless strictly needed.
+                </div>
+              )}
             </div>
 
             {/* Merchant Confirmation Toggle */}
@@ -1127,6 +1207,144 @@ export default function AdminSettingsPage() {
           >
             Reset Changes
           </button>
+        {/* Section 8.5: Owner Security Alerts & Admin Session Governance */}
+        <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+          <div className="px-6 py-4 bg-stone-50 border-b border-stone-200">
+            <h2 className="font-serif text-base font-semibold text-stone-900">
+              Owner Security Alerts &amp; Session Policy
+            </h2>
+            <p className="text-xs text-stone-600 mt-0.5">
+              Studio Owner only. Used for VPA/bank change alerts, new-device sign-in alerts, and daily summaries.
+            </p>
+          </div>
+          <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                Owner Alert Email
+              </label>
+              <input
+                type="email"
+                value={ownerAlertEmail}
+                onChange={(e) => setOwnerAlertEmail(e.target.value)}
+                placeholder="owner@navacreations.com"
+                data-testid="owner-alert-email-input"
+                className="w-full text-xs border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                Owner Alert WhatsApp Number
+              </label>
+              <input
+                type="tel"
+                value={ownerAlertWhatsapp}
+                onChange={(e) => setOwnerAlertWhatsapp(e.target.value)}
+                placeholder="+919876543210"
+                data-testid="owner-alert-whatsapp-input"
+                className="w-full text-xs border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                Admin Idle Timeout (Minutes, 5–240)
+              </label>
+              <input
+                type="number"
+                min={5}
+                max={240}
+                value={adminIdleTimeoutMinutes}
+                onChange={(e) => setAdminIdleTimeoutMinutes(e.target.value)}
+                data-testid="admin-idle-timeout-input"
+                className="w-full text-xs border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                Admin Max Session Lifetime (Hours, 1–72)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={72}
+                value={adminSessionMaxHours}
+                onChange={(e) => setAdminSessionMaxHours(e.target.value)}
+                className="w-full text-xs border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+              />
+            </div>
+            <label className="md:col-span-2 flex items-center gap-3 p-3 rounded-lg bg-stone-50 border border-stone-200 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={require2faForApprovers}
+                onChange={(e) => setRequire2faForApprovers(e.target.checked)}
+                data-testid="require-2fa-approvers-toggle"
+              />
+              <span className="font-medium text-stone-900">
+                Require Two-Factor Authentication (2FA) for Studio Owner &amp; Store Manager before approving payments
+              </span>
+            </label>
+          </div>
+        </div>
+
+        {pendingHighRiskPayload && (
+          <div
+            data-testid="high-risk-reauth-panel"
+            className="p-6 rounded-xl border-2 border-amber-400 bg-amber-50 space-y-4 shadow-sm"
+          >
+            <h3 className="text-sm font-semibold text-stone-900">
+              Confirm High-Risk Payment or Alert Changes
+            </h3>
+            <div className="space-y-1.5 text-xs">
+              {highRiskDiffs.map((d) => (
+                <div key={d.key} className="grid grid-cols-3 gap-2 bg-white p-2 rounded border border-amber-200">
+                  <span className="font-semibold text-stone-800">{d.key}</span>
+                  <span className="text-stone-500 break-all">Old: {d.oldVal || '(empty)'}</span>
+                  <span className="text-stone-900 font-medium break-all">New: {d.newVal || '(empty)'}</span>
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="password"
+                value={reauthPassword}
+                onChange={(e) => setReauthPassword(e.target.value)}
+                placeholder="Re-enter your Studio Owner password"
+                data-testid="high-risk-reauth-password"
+                className="px-3 py-2.5 border border-stone-300 rounded-lg text-sm min-h-[44px] bg-white"
+              />
+              {highRiskDiffs.some((d) => d.key === 'upiVpa' || d.key.startsWith('bankTransfer')) && (
+                <input
+                  type="text"
+                  value={confirmVpaOrBank}
+                  onChange={(e) => setConfirmVpaOrBank(e.target.value)}
+                  placeholder="Type the new UPI VPA or bank account number to confirm"
+                  data-testid="high-risk-typed-confirm"
+                  className="px-3 py-2.5 border border-stone-300 rounded-lg text-sm min-h-[44px] bg-white font-mono"
+                />
+              )}
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingHighRiskPayload(null);
+                  setHighRiskDiffs([]);
+                }}
+                className="px-4 py-2 min-h-[44px] border border-stone-300 rounded-lg text-xs font-medium bg-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                data-testid="high-risk-confirm-save-btn"
+                className="px-5 py-2 min-h-[44px] bg-brand-maroon text-white rounded-lg text-xs font-semibold"
+              >
+                Confirm &amp; Save High-Risk Changes
+              </button>
+            </div>
+          </div>
+        )}
+
           <button
             type="submit"
             disabled={saving}
@@ -1138,88 +1356,22 @@ export default function AdminSettingsPage() {
         </div>
       </form>
 
-      {/* Section 9: Audited Customer Data Anonymization (DPDP Act 2023) */}
-      <div className="bg-white rounded-xl border border-rose-200 shadow-sm overflow-hidden">
-        <div className="px-6 py-4 bg-rose-50/70 border-b border-rose-200">
+      {/* Section 9: Danger Zone Link */}
+      <div className="bg-white rounded-xl border border-rose-200 shadow-sm p-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
           <h2 className="font-serif text-base font-semibold text-stone-900">
-            Customer Data Privacy &amp; Erasure Requests (DPDP Act 2023)
+            Danger Zone (Customer Erasure &amp; Irreversible Actions)
           </h2>
           <p className="text-xs text-stone-600 mt-0.5">
-            Anonymizes a customer&apos;s personal profile, saved addresses, and active sessions while keeping anonymized accounting totals. Action is permanently logged in the Audit Log.
+            Customer personal data anonymization requires Studio Owner role, password re-entry, typed confirmation, and an audit reason.
           </p>
         </div>
-        <div className="p-6 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Customer Email or User UUID
-              </label>
-              <input
-                type="text"
-                data-testid="admin-anonymize-input"
-                value={anonymizeCustomerKey}
-                onChange={(e) => setAnonymizeCustomerKey(e.target.value)}
-                placeholder="customer@example.com or UUID"
-                className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Audit Reason
-              </label>
-              <input
-                type="text"
-                data-testid="admin-anonymize-reason"
-                value={anonymizeReason}
-                onChange={(e) => setAnonymizeReason(e.target.value)}
-                className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              data-testid="admin-anonymize-btn"
-              disabled={anonymizing || !anonymizeCustomerKey.trim()}
-              onClick={async () => {
-                setAnonymizing(true);
-                setErrorMessage(null);
-                setAnonymizeResult(null);
-                try {
-                  const res = await fetch(
-                    `/api/admin/customers/${encodeURIComponent(anonymizeCustomerKey.trim())}/anonymize`,
-                    {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ reason: anonymizeReason.trim() }),
-                    }
-                  );
-                  const data = await res.json();
-                  if (!res.ok) {
-                    setErrorMessage(data.error || 'Could not anonymize customer.');
-                  } else {
-                    setAnonymizeResult(data.message || 'Customer anonymized successfully.');
-                    setAnonymizeCustomerKey('');
-                  }
-                } catch {
-                  setErrorMessage('Network error during customer anonymization.');
-                } finally {
-                  setAnonymizing(false);
-                }
-              }}
-              className="px-4 py-2 bg-rose-800 hover:bg-rose-900 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors"
-            >
-              {anonymizing ? 'Anonymizing...' : 'Anonymize Customer Data'}
-            </button>
-
-            {anonymizeResult && (
-              <span data-testid="admin-anonymize-result" className="text-xs font-semibold text-emerald-800">
-                {anonymizeResult}
-              </span>
-            )}
-          </div>
-        </div>
+        <a
+          href="/admin/danger-zone"
+          className="px-4 py-2.5 min-h-[44px] inline-flex items-center bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold rounded-lg"
+        >
+          Open Danger Zone
+        </a>
       </div>
     </div>
   );

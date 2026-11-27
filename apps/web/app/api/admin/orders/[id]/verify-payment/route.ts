@@ -28,6 +28,20 @@ export async function POST(
     );
   }
 
+  if (
+    settings.require2faForApprovers &&
+    (session.role === 'SUPER_ADMIN' || session.role === 'STORE_MANAGER') &&
+    (!session.totpEnabled || !session.totpVerifiedAt)
+  ) {
+    return NextResponse.json(
+      {
+        error: 'Two-factor authentication is required before approving or rejecting payments.',
+        code: 'TOTP_REQUIRED',
+      },
+      { status: 403 }
+    );
+  }
+
   try {
     const { id } = await params;
     const body = await request.json();

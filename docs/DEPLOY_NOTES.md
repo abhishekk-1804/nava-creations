@@ -64,3 +64,8 @@ If unset, customer notifications stay safely recorded in `QUEUED` state (`whatsa
 
 - **Zero Production Vulnerabilities:** The legacy `xlsx` dependency was removed from `apps/web/package.json` in Section 9 and replaced with dependency-free RFC 4180 CSV exports (`apps/web/lib/export-reports.ts`). `pnpm audit --prod` exits cleanly with **`0` vulnerabilities**.
 - **No Production Test Credentials / Auto-Admins:** Production server startup (`apps/web/instrumentation.ts` -> `assertProductionSecrets()`) fails closed if `ADMIN_AUTH_SECRET`, `SESSION_SIGNING_SECRET`, `UPI_WEBHOOK_SECRET`, `CRON_SECRET`, or non-localhost `NEXT_PUBLIC_SITE_URL` is missing/weak. Provision studio admin accounts cleanly using `node scripts/create-admin.js`.
+- **Admin 2FA Encryption Key (`ADMIN_TOTP_ENCRYPTION_KEY`):**
+  - Required in production whenever any active admin has TOTP 2FA enabled (startup/auth fails closed without it).
+  - Generate a 32-byte base64 key: `openssl rand -base64 32` and store it in your host secret manager.
+  - **Rotation:** To rotate `ADMIN_TOTP_ENCRYPTION_KEY`, temporarily disable 2FA for enrolled admins (or re-encrypt `users.totp_secret_encrypted` offline), update the env var, restart the server, and have admins re-enroll in `/admin/security`.
+- **UPI VPA Single Source of Truth:** Studio Settings in PostgreSQL (`SettingsService.getSettings().upiVpa`) is the authoritative runtime UPI VPA (seeded from `MERCHANT_UPI_VPA` only when DB is empty). Changes require `SUPER_ADMIN`, 5-minute password re-auth, and typed confirmation, and automatically clear `isMerchantConfirmed`.

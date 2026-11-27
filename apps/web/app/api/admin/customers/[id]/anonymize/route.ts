@@ -10,6 +10,25 @@ export async function POST(
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  if (session.role !== 'SUPER_ADMIN') {
+    return NextResponse.json(
+      { error: 'Forbidden: Only SUPER_ADMIN may anonymize customer records.' },
+      { status: 403 }
+    );
+  }
+
+  const reauthFresh =
+    session.reauthAt && Date.now() - new Date(session.reauthAt).getTime() <= 5 * 60 * 1000;
+  if (!reauthFresh) {
+    return NextResponse.json(
+      {
+        error: 'REAUTH_REQUIRED',
+        code: 'REAUTH_REQUIRED',
+        message: 'Password re-authentication within the last 5 minutes is required.',
+      },
+      { status: 403 }
+    );
+  }
 
   try {
     const { id } = await params;
@@ -19,10 +38,21 @@ export async function POST(
     }
 
     const body = await request.json().catch(() => ({}));
-    const reason =
-      typeof body?.reason === 'string' && body.reason.trim()
-        ? body.reason.trim().slice(0, 200)
-        : 'Customer data erasure request (DPDP Act 2023)';
+    const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 200) : '';
+    if (!reason || reason.length < 5) {
+      return NextResponse.json(
+        { error: 'A mandatory reason (at least 5 characters) is required.' },
+        { status: 422 }
+      );
+    }
+
+    const confirmPhrase = typeof body?.confirmPhrase === 'string' ? body.confirmPhrase.trim() : '';
+    if (confirmPhrase !== 'ANONYMIZE') {
+      return NextResponse.json(
+        { error: 'Typed confirmation "ANONYMIZE" is required.' },
+        { status: 422 }
+      );
+    }
 
     const isUuid = /^[a-f0-9-]{36}$/i.test(lookupKey);
     const user = await prisma.user.findFirst({

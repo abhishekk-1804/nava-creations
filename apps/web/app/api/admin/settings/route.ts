@@ -3,8 +3,27 @@ import { revalidatePath } from 'next/cache';
 import { verifyAdminSession } from '@/lib/auth';
 import { SettingsService, type StudioSettingsDto } from '@/lib/settings-service';
 import { DEFAULT_STOREFRONT_CONTENT } from '@/lib/content-settings';
+import { OwnerAlertsService } from '@/lib/owner-alerts-service';
 import { ValidationError } from '@nava/shared';
 import { prisma } from '@nava/db';
+
+const HIGH_RISK_SETTING_KEYS = new Set([
+  'upiVpa',
+  'merchantName',
+  'merchantQrUrl',
+  'bankTransferAccountName',
+  'bankTransferAccountNumber',
+  'bankTransferIfsc',
+  'bankTransferBankName',
+  'bankTransferThresholdPaise',
+  'paymentApproverRoles',
+  'isMerchantConfirmed',
+  'codEnabled',
+  'ownerAlertEmail',
+  'ownerAlertWhatsapp',
+]);
+
+const REAUTH_WINDOW_MS = 5 * 60 * 1000;
 
 const RESTRICTED_SETTING_KEYS = new Set([
   ...Object.keys(DEFAULT_STOREFRONT_CONTENT),
@@ -42,7 +61,67 @@ export async function PATCH(request: NextRequest) {
   try {
     const body = (await request.json()) as Record<string, unknown>;
     const before = await SettingsService.getSettings();
-    const hasRestrictedKeys = Object.keys(body).some((k) => RESTRICTED_SETTING_KEYS.has(k));
+
+    const changedKeys = Object.keys(body).filter((key) => {
+      if (key === 'confirmVpaOrBank') return false;
+      const k = key as keyof StudioSettingsDto;
+      return JSON.stringify(before[k]) !== JSON.stringify(body[key]);
+    });
+
+    const changedHighRiskKeys = changedKeys.filter((k) => HIGH_RISK_SETTING_KEYS.has(k));
+    if (changedHighRiskKeys.length > 0) {
+      if (session.role !== 'SUPER_ADMIN') {
+        return NextResponse.json(
+          {
+            error: 'Forbidden',
+            message: `Only SUPER_ADMIN may modify high-risk money or alert settings (${changedHighRiskKeys.join(', ')}).`,
+          },
+          { status: 403 }
+        );
+      }
+
+      const reauthFresh =
+        session.reauthAt &&
+        Date.now() - new Date(session.reauthAt).getTime() <= REAUTH_WINDOW_MS;
+      if (!reauthFresh) {
+        return NextResponse.json(
+          {
+            error: 'REAUTH_REQUIRED',
+            code: 'REAUTH_REQUIRED',
+            message: 'Please re-enter your password within the last 5 minutes before changing high-risk settings.',
+          },
+          { status: 403 }
+        );
+      }
+    }
+
+    const vpaChanged = changedKeys.includes('upiVpa');
+    const bankChanged = changedKeys.some((k) =>
+      [
+        'bankTransferAccountName',
+        'bankTransferAccountNumber',
+        'bankTransferIfsc',
+        'bankTransferBankName',
+      ].includes(k)
+    );
+
+    if (vpaChanged || bankChanged) {
+      const typedConfirm = typeof body.confirmVpaOrBank === 'string' ? body.confirmVpaOrBank.trim() : '';
+      const expectedTarget = vpaChanged
+        ? String(body.upiVpa || '').trim()
+        : String(body.bankTransferAccountNumber || before.bankTransferAccountNumber || '').trim();
+      if (!typedConfirm || typedConfirm !== expectedTarget) {
+        return NextResponse.json(
+          {
+            error: 'Typed confirmation does not match the updated UPI VPA or bank account number.',
+            code: 'CONFIRMATION_REQUIRED',
+          },
+          { status: 422 }
+        );
+      }
+    }
+
+    const hasRestrictedKeys = changedKeys.some((k) => RESTRICTED_SETTING_KEYS.has(k));
     if (hasRestrictedKeys) {
       const allowed = before.contentEditorRoles || DEFAULT_STOREFRONT_CONTENT.contentEditorRoles;
       if (!allowed.includes(session.role)) {
@@ -53,7 +132,47 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
-    const updated = await SettingsService.updateSettings(body as Partial<StudioSettingsDto>);
+    const payload: Partial<StudioSettingsDto> = { ...(body as Partial<StudioSettingsDto>) };
+    delete (payload as Record<string, unknown>).confirmVpaOrBank;
+
+    if (vpaChanged || bankChanged) {
+      payload.isMerchantConfirmed = false;
+      payload.vpaChangedAt = new Date().toISOString();
+      payload.vpaChangedBy = session.userId;
+    }
+
+    if (payload.merchantQrUrl && payload.merchantQrUrl.startsWith('/')) {
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      const cwd = process.cwd();
+      const publicRoot = fs.existsSync(path.join(cwd, 'public'))
+        ? path.join(cwd, 'public')
+        : path.join(cwd, 'apps', 'web', 'public');
+      const rel = payload.merchantQrUrl.replace(/^\/+/, '');
+      const resolved = path.resolve(publicRoot, rel);
+      if (!resolved.startsWith(path.resolve(publicRoot)) || !fs.existsSync(resolved)) {
+        return NextResponse.json(
+          { error: 'Fallback QR image file does not exist in public assets.' },
+          { status: 422 }
+        );
+      }
+    }
+
+    const updated = await SettingsService.updateSettings(payload);
+
+    if (vpaChanged || bankChanged) {
+      await OwnerAlertsService.sendOwnerAlert({
+        event: 'VPA_OR_BANK_CHANGED',
+        subject: 'NAVA Studio Alert: Payment VPA or Bank Details Changed',
+        message: `Payment collection settings (${vpaChanged ? 'UPI VPA' : 'Bank Account'}) were updated by ${session.role}. Live merchant confirmation was automatically cleared.`,
+        actorUserId: session.userId,
+        metadata: {
+          vpaChanged,
+          bankChanged,
+          newVpa: updated.upiVpa,
+        },
+      }).catch(() => {});
+    }
 
     // Audit changed settings keys
     const diffOld: Record<string, unknown> = {};

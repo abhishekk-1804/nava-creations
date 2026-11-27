@@ -64,11 +64,16 @@ test.describe('NAVA V3 Section 5 — Real UPI Configuration & Dynamic QR Only', 
         data: {
           ...origSettings,
           upiVpa: 'atelier.nava@okicici',
+          confirmVpaOrBank: 'atelier.nava@okicici',
           merchantName: 'NAVA BENGALURU',
-          isMerchantConfirmed: true,
         },
       });
       expect(updateRes.ok()).toBe(true);
+      const confirmRes = await request.patch('/api/admin/settings', {
+        headers: { Cookie: cookieHeader },
+        data: { isMerchantConfirmed: true },
+      });
+      expect(confirmRes.ok()).toBe(true);
 
       // 2. Customer adds 1 item & checks out via UPI on a fresh context
       const custCtx = await page.context().browser()!.newContext({ viewport: { width: 390, height: 844 } });
@@ -120,8 +125,14 @@ test.describe('NAVA V3 Section 5 — Real UPI Configuration & Dynamic QR Only', 
     } finally {
       await request.patch('/api/admin/settings', {
         headers: { Cookie: cookieHeader },
-        data: origSettings,
+        data: { ...origSettings, confirmVpaOrBank: origSettings.upiVpa || '' },
       });
+      if (origSettings.isMerchantConfirmed) {
+        await request.patch('/api/admin/settings', {
+          headers: { Cookie: cookieHeader },
+          data: { isMerchantConfirmed: true },
+        });
+      }
     }
   });
 });

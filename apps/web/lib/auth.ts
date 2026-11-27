@@ -5,6 +5,11 @@ import { CONFIG } from './config';
 export interface AdminAuthContext {
   userId: string;
   role: string;
+  sessionId?: string;
+  totpVerifiedAt?: string | null;
+  reauthAt?: string | null;
+  mustChangePassword?: boolean;
+  totpEnabled?: boolean;
 }
 
 /**
@@ -42,10 +47,17 @@ export async function issueAdminSession(metadata?: {
   userId?: string | null;
   allowBootstrap?: boolean;
   bootstrapEmail?: string | null;
+  totpVerified?: boolean;
+  reauthNow?: boolean;
+  maxHours?: number;
 }): Promise<{ sessionToken: string; expiresAt: Date; role: string; userId?: string }> {
   const secret = getAdminAuthSecret();
   const rawId = crypto.randomBytes(24).toString('hex');
-  const expiresAt = new Date(Date.now() + CONFIG.auth.sessionDurationSeconds * 1000);
+  const durationSeconds =
+    metadata?.maxHours && metadata.maxHours >= 1 && metadata.maxHours <= 72
+      ? Math.round(metadata.maxHours * 3600)
+      : CONFIG.auth.sessionDurationSeconds;
+  const expiresAt = new Date(Date.now() + durationSeconds * 1000);
   const expiryTimestamp = expiresAt.getTime().toString();
 
   // Compute HMAC signature over token payload
@@ -89,16 +101,62 @@ export async function issueAdminSession(metadata?: {
         });
       }
 
+      const now = new Date();
+      let isNewDevice = false;
+      if (metadata?.userAgent || metadata?.ipAddress) {
+        const priorMatch = await prisma.adminSession.findFirst({
+          where: {
+            userId: adminUser.id,
+            userAgent: metadata?.userAgent || null,
+            ipAddress: metadata?.ipAddress || null,
+          },
+          select: { id: true },
+        });
+        if (!priorMatch) {
+          const anyPrior = await prisma.adminSession.count({ where: { userId: adminUser.id } });
+          if (anyPrior > 0) {
+            isNewDevice = true;
+          }
+        }
+      }
+
       await prisma.adminSession.create({
         data: {
           userId: adminUser.id,
           sessionTokenHash: tokenHash,
           expiresAt,
+          lastSeenAt: now,
+          totpVerifiedAt: metadata?.totpVerified ? now : null,
+          reauthAt: metadata?.reauthNow ? now : null,
           isRevoked: false,
           userAgent: metadata?.userAgent || null,
           ipAddress: metadata?.ipAddress || null,
         },
       });
+
+      await prisma.user
+        .update({
+          where: { id: adminUser.id },
+          data: { lastLoginAt: now },
+        })
+        .catch(() => {});
+
+      if (isNewDevice) {
+        import('./owner-alerts-service')
+          .then(({ OwnerAlertsService }) =>
+            OwnerAlertsService.sendOwnerAlert({
+              event: 'NEW_DEVICE_LOGIN',
+              subject: 'NAVA Studio Alert: Admin sign-in from new device or IP',
+              message: `Admin account (${adminUser.role}) signed in from IP ${metadata?.ipAddress || 'unknown'} (${metadata?.userAgent || 'unknown device'}).`,
+              actorUserId: adminUser.id,
+              metadata: {
+                ipAddress: metadata?.ipAddress || 'unknown',
+                userAgent: metadata?.userAgent || 'unknown',
+              },
+            })
+          )
+          .catch(() => {});
+      }
 
       return {
         sessionToken,
@@ -185,9 +243,43 @@ async function verifyAdminToken(token: string | null): Promise<AdminAuthContext 
         return null;
       }
 
+      // Enforce configurable idle timeout (default 30 min)
+      let idleMinutes = 30;
+      try {
+        const settingRow = await prisma.storeSetting.findUnique({ where: { key: 'studio_settings' } });
+        if (settingRow?.value) {
+          const parsed = JSON.parse(settingRow.value) as { adminIdleTimeoutMinutes?: number };
+          if (typeof parsed.adminIdleTimeoutMinutes === 'number' && parsed.adminIdleTimeoutMinutes >= 5) {
+            idleMinutes = parsed.adminIdleTimeoutMinutes;
+          }
+        }
+      } catch {
+        // Use default 30 min
+      }
+
+      const now = Date.now();
+      const lastSeen = session.lastSeenAt ? session.lastSeenAt.getTime() : session.createdAt.getTime();
+      if (now - lastSeen > idleMinutes * 60 * 1000) {
+        await prisma.adminSession
+          .update({ where: { id: session.id }, data: { isRevoked: true } })
+          .catch(() => {});
+        return null;
+      }
+
+      if (now - lastSeen > 60_000) {
+        await prisma.adminSession
+          .update({ where: { id: session.id }, data: { lastSeenAt: new Date(now) } })
+          .catch(() => {});
+      }
+
       return {
         userId: session.user.id,
         role: session.user.role,
+        sessionId: session.id,
+        totpVerifiedAt: session.totpVerifiedAt ? session.totpVerifiedAt.toISOString() : null,
+        reauthAt: session.reauthAt ? session.reauthAt.toISOString() : null,
+        mustChangePassword: Boolean(session.user.mustChangePassword),
+        totpEnabled: Boolean(session.user.totpEnabled),
       };
     } catch {
       if (process.env.NODE_ENV === 'production') {

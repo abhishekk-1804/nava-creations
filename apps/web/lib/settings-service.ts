@@ -57,6 +57,13 @@ export interface StudioSettingsDto extends StorefrontContentSettings {
   giftingMinOrderPaise: number;
   quoteValidityDays: number;
   upiLimitThresholdPaise: number;
+  ownerAlertEmail: string;
+  ownerAlertWhatsapp: string;
+  adminIdleTimeoutMinutes: number;
+  adminSessionMaxHours: number;
+  require2faForApprovers: boolean;
+  vpaChangedAt: string | null;
+  vpaChangedBy: string | null;
   updatedAt: string;
 }
 
@@ -116,6 +123,13 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   giftingMinOrderPaise: 500000, // ₹5,000
   quoteValidityDays: 14,
   upiLimitThresholdPaise: 10000000, // ₹1,00,000
+  ownerAlertEmail: '',
+  ownerAlertWhatsapp: '',
+  adminIdleTimeoutMinutes: 30,
+  adminSessionMaxHours: 12,
+  require2faForApprovers: false,
+  vpaChangedAt: null,
+  vpaChangedBy: null,
   ...DEFAULT_STOREFRONT_CONTENT,
   updatedAt: new Date().toISOString(),
 };
@@ -237,6 +251,16 @@ export class SettingsService {
       if (cleanVpa && !/^[\w.\-]+@[\w.\-]+$/.test(cleanVpa)) {
         throw new ValidationError('Please enter a valid UPI VPA format (e.g. business@bank).');
       }
+      const isRealProd = process.env.NODE_ENV === 'production' && process.env.APP_ENV !== 'test';
+      if (
+        isRealProd &&
+        cleanVpa &&
+        ((cleanVpa.toLowerCase().startsWith('nava.creations@') &&
+          cleanVpa.toLowerCase().endsWith('bharatpe')) ||
+          /(test|demo|example)/i.test(cleanVpa))
+      ) {
+        throw new ValidationError('Test or placeholder UPI handles are not permitted in production.');
+      }
       draft.upiVpa = cleanVpa;
     }
 
@@ -246,6 +270,51 @@ export class SettingsService {
 
     if (updates.merchantQrUrl !== undefined) {
       draft.merchantQrUrl = updates.merchantQrUrl.trim();
+    }
+
+    if (updates.ownerAlertEmail !== undefined) {
+      const cleanEmail = updates.ownerAlertEmail.trim().toLowerCase();
+      if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        throw new ValidationError('Owner alert email must be a valid email address.');
+      }
+      draft.ownerAlertEmail = cleanEmail;
+    }
+
+    if (updates.ownerAlertWhatsapp !== undefined) {
+      const rawWa = updates.ownerAlertWhatsapp.trim();
+      const digits = rawWa.replace(/[^\d]/g, '');
+      if (rawWa && (digits.length < 10 || digits.length > 15)) {
+        throw new ValidationError('Owner alert WhatsApp number must contain 10 to 15 digits.');
+      }
+      draft.ownerAlertWhatsapp = rawWa ? `+${digits.startsWith('91') || digits.length > 10 ? digits : '91' + digits}` : '';
+    }
+
+    if (updates.adminIdleTimeoutMinutes !== undefined) {
+      const mins = Math.round(Number(updates.adminIdleTimeoutMinutes));
+      if (!Number.isFinite(mins) || mins < 5 || mins > 240) {
+        throw new ValidationError('Admin idle timeout must be between 5 and 240 minutes.');
+      }
+      draft.adminIdleTimeoutMinutes = mins;
+    }
+
+    if (updates.adminSessionMaxHours !== undefined) {
+      const hrs = Math.round(Number(updates.adminSessionMaxHours));
+      if (!Number.isFinite(hrs) || hrs < 1 || hrs > 72) {
+        throw new ValidationError('Admin session lifetime must be between 1 and 72 hours.');
+      }
+      draft.adminSessionMaxHours = hrs;
+    }
+
+    if (updates.require2faForApprovers !== undefined) {
+      draft.require2faForApprovers = Boolean(updates.require2faForApprovers);
+    }
+
+    if (updates.vpaChangedAt !== undefined) {
+      draft.vpaChangedAt = updates.vpaChangedAt;
+    }
+
+    if (updates.vpaChangedBy !== undefined) {
+      draft.vpaChangedBy = updates.vpaChangedBy;
     }
 
     if (updates.isMerchantConfirmed !== undefined) {

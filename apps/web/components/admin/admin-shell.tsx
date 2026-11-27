@@ -57,6 +57,9 @@ export function AdminShell({
     { label: 'Enquiries', href: '/admin/enquiries', icon: TagIcon },
     { label: 'Content & Appearance', href: '/admin/content', icon: LayersIcon },
     { label: 'Studio Settings', href: '/admin/settings', icon: RefreshCwIcon },
+    { label: 'Staff & Roles', href: '/admin/staff', icon: ShieldCheckIcon },
+    { label: 'Security & 2FA', href: '/admin/security', icon: ShieldCheckIcon },
+    { label: 'Danger Zone', href: '/admin/danger-zone', icon: ExternalLinkIcon },
     { label: 'Audit Logs', href: '/admin/audit', icon: ExternalLinkIcon },
     { label: 'System Health', href: '/admin/system', icon: ExternalLinkIcon },
   ];
