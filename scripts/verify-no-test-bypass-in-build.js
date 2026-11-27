@@ -14,6 +14,7 @@ if (!fs.existsSync(nextServerDir)) {
 const TARGET_FILES = [
   'app/api/auth/login/route.js',
   'app/api/auth/register/route.js',
+  'app/api/admin/auth/route.js',
   'app/api/orders/[orderNumber]/otp/route.js',
   'app/api/orders/[orderNumber]/confirm-upi/route.js',
   'app/api/webhooks/upi-credit/route.js',
@@ -44,6 +45,19 @@ for (const rel of TARGET_FILES) {
       console.error(`[FAIL] Forbidden pattern (${check.label}) detected in production bundle: ${rel}`);
       failures++;
     }
+  }
+}
+
+const adminAuthRouteFile = path.join(nextServerDir, 'app/api/admin/auth/route.js');
+if (fs.existsSync(adminAuthRouteFile)) {
+  const adminAuthBundle = fs.readFileSync(adminAuthRouteFile, 'utf8');
+  if (
+    !adminAuthBundle.includes('test-only-e2e-admin-') ||
+    !adminAuthBundle.includes('ADMIN_BOOTSTRAP_TOKEN') ||
+    !adminAuthBundle.includes('APP_ENV')
+  ) {
+    console.error('[FAIL] Admin auth route is missing the isolated E2E test-token / bootstrap hardening guards.');
+    failures++;
   }
 }
 

@@ -40,7 +40,9 @@ export async function issueAdminSession(metadata?: {
   userAgent?: string | null;
   ipAddress?: string | null;
   userId?: string | null;
-}): Promise<{ sessionToken: string; expiresAt: Date; role: string }> {
+  allowBootstrap?: boolean;
+  bootstrapEmail?: string | null;
+}): Promise<{ sessionToken: string; expiresAt: Date; role: string; userId?: string }> {
   const secret = getAdminAuthSecret();
   const rawId = crypto.randomBytes(24).toString('hex');
   const expiresAt = new Date(Date.now() + CONFIG.auth.sessionDurationSeconds * 1000);
@@ -71,15 +73,17 @@ export async function issueAdminSession(metadata?: {
       }
 
       if (!adminUser) {
-        if (process.env.NODE_ENV === 'production') {
+        if (process.env.NODE_ENV === 'production' && !metadata?.allowBootstrap) {
           throw new Error('No active admin user configured in production database. Bootstrap via scripts/create-admin.js.');
         }
         adminUser = await prisma.user.create({
           data: {
-            email: ['owner', 'nava-creations.internal'].join('@'),
-            phone: '+919886000000',
-            name: 'Studio Owner & Manager',
-            role: 'STORE_MANAGER',
+            email: metadata?.allowBootstrap
+              ? (metadata.bootstrapEmail?.trim().toLowerCase() || `bootstrap-admin-${rawId.slice(0, 8)}@studio.local`)
+              : `dev-owner-${rawId.slice(0, 8)}@studio.local`,
+            phone: metadata?.allowBootstrap ? `+9199${crypto.randomInt(10000000, 99999999)}` : '+919886000000',
+            name: metadata?.allowBootstrap ? 'Studio Owner (Bootstrap)' : 'Studio Owner & Manager',
+            role: metadata?.allowBootstrap ? 'SUPER_ADMIN' : 'STORE_MANAGER',
             isActive: true,
           },
         });
@@ -100,6 +104,7 @@ export async function issueAdminSession(metadata?: {
         sessionToken,
         expiresAt,
         role: adminUser.role,
+        userId: adminUser.id,
       };
     } catch (dbError) {
       // Fallback only if DB call failed in non-production development

@@ -14,11 +14,14 @@ Use this checklist before promoting branch `feat/nava-v2` to production.
 ## 2. Environment Variables & Secrets
 - [ ] `DATABASE_URL` points to the restricted `nava_app` runtime role (RLS enforced, `CREATE = false`).
 - [ ] `DIRECT_URL` is configured only for migrations/admin schema tooling (`nava_migrator`), never used by runtime app requests.
-- [ ] Generate distinct 32+ character cryptographically random secrets for all 4 core secrets (enforced fail-closed at startup):
-  - `ADMIN_AUTH_SECRET`
+- [ ] Generate distinct 32+ character cryptographically random secrets (`openssl rand -hex 32`) stored only in your host's encrypted secret manager (never committed to git, never printed in logs) for all 4 core secrets (enforced fail-closed at startup):
+  - `ADMIN_AUTH_SECRET` (HMAC signing key ONLY — never a login credential in production, never shared with operators, rotated quarterly or immediately on staff departure by updating the secret and restarting)
   - `SESSION_SIGNING_SECRET`
   - `UPI_WEBHOOK_SECRET`
   - `CRON_SECRET`
+- [ ] Optional one-time initial bootstrap only (`ADMIN_BOOTSTRAP_TOKEN`):
+  - If bootstrapping an empty production database before any active admin `User` exists, generate a separate 32+ character random token (`openssl rand -hex 32`, strictly distinct from `ADMIN_AUTH_SECRET`). It works **only** when zero active admin users exist (`SUPER_ADMIN`/`STORE_MANAGER`/`ORDER_OPERATOR`/`CATALOG_EDITOR`), stops accepting logins immediately once 1 active admin exists, and logs an `ADMIN_BOOTSTRAP_LOGIN` audit entry. Remove `ADMIN_BOOTSTRAP_TOKEN` from environment variables immediately after creating the first owner account with `node scripts/create-admin.js`.
+- [ ] Production admin accounts use individual `email + password` credentials created via `node scripts/create-admin.js` (never shared tokens, never seeded `@nava-creations.internal` accounts). To rotate/revoke an administrator, deactivate `User.isActive = false` or update their password via `create-admin.js` and revoke active `AdminSession` rows.
 - [ ] Set `NODE_ENV=production` and confirm `APP_ENV` is NOT `'test'` in production.
 - [ ] Set `NEXT_PUBLIC_SITE_URL` and `NEXT_PUBLIC_APP_URL` to your canonical `https://...` production domain (never `localhost` or `127.0.0.1`).
 - [ ] Set `TRUST_PROXY="true"` only if running behind a sanitized reverse proxy (Vercel/Cloudflare/Nginx/ALB).

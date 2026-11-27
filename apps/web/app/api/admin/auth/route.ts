@@ -4,8 +4,24 @@ import { issueAdminSession, revokeAdminSession } from '@/lib/auth';
 import { CONFIG } from '@/lib/config';
 import { authRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
-import { assertProductionSecrets } from '@/lib/env-validator';
+import { assertProductionSecrets, isLoopbackTestDatabaseUrl } from '@/lib/env-validator';
 import { sanitizeRedirectPath } from '@/lib/redirect-utils';
+
+const ADMIN_ROLES = ['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR', 'CATALOG_EDITOR'] as const;
+
+function constantTimeSecretEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function isIsolatedE2eTestTokenGateActive(configuredSecret: string): boolean {
+  return (
+    process.env.APP_ENV === 'test' &&
+    configuredSecret.startsWith('test-only-e2e-admin-') &&
+    isLoopbackTestDatabaseUrl(process.env.DATABASE_URL)
+  );
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -123,41 +139,68 @@ export async function POST(request: NextRequest) {
     }
 
     let isValid = false;
+    let isBootstrapLogin = false;
     let authenticatedAdminUser: { id: string; role: string } | null = null;
 
-    // Check credential-based admin login (Email + Password)
+    // Primary production credential flow: Email + Password against active admin User record.
+    // Never fall back to ADMIN_AUTH_SECRET when email/account credentials are supplied or rejected.
     if (explicitAccount && secretInput) {
-      try {
+      const { prisma } = await import('@nava/db');
+      const user = await prisma.user.findFirst({
+        where: {
+          email: explicitAccount,
+          role: { in: [...ADMIN_ROLES] },
+          isActive: true,
+        },
+      });
+
+      if (user && user.passwordHash) {
+        const { verifyPassword } = await import('@/lib/customer-auth');
+        const isPasswordValid = await verifyPassword(secretInput, user.passwordHash);
+        if (isPasswordValid) {
+          isValid = true;
+          authenticatedAdminUser = { id: user.id, role: user.role };
+        }
+      }
+    }
+
+    const tokenInputOnly = typeof body.token === 'string' || typeof body.secretKey === 'string';
+    const configuredClean = configuredSecret.trim();
+
+    // Optional one-time bootstrap token: distinct from signing secret, >= 32 chars,
+    // allowed ONLY when zero active admin users exist in the database.
+    const rawBootstrapToken = process.env.ADMIN_BOOTSTRAP_TOKEN?.trim();
+    if (!isValid && !explicitAccount && tokenInputOnly && rawBootstrapToken) {
+      const bootstrapConfigOk =
+        rawBootstrapToken.length >= 32 &&
+        !constantTimeSecretEqual(rawBootstrapToken, configuredClean);
+
+      if (bootstrapConfigOk) {
         const { prisma } = await import('@nava/db');
-        const user = await prisma.user.findFirst({
+        const activeAdminCount = await prisma.user.count({
           where: {
-            email: explicitAccount,
-            role: { in: ['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR', 'CATALOG_EDITOR'] },
+            role: { in: [...ADMIN_ROLES] },
             isActive: true,
           },
         });
 
-        if (user && user.passwordHash) {
-          const { verifyPassword } = await import('@/lib/customer-auth');
-          const isPasswordValid = await verifyPassword(secretInput, user.passwordHash);
-          if (isPasswordValid) {
-            isValid = true;
-            authenticatedAdminUser = { id: user.id, role: user.role };
-          }
+        if (activeAdminCount === 0 && constantTimeSecretEqual(secretInput, rawBootstrapToken)) {
+          isValid = true;
+          isBootstrapLogin = true;
         }
-      } catch (_e) {
-        // Fallback to token check
       }
     }
 
-    // Check token-based / secret-based login if not already authenticated
-    if (!isValid) {
-      const inputBuffer = Buffer.from(secretInput, 'utf8');
-      const secretBuffer = Buffer.from(configuredSecret.trim(), 'utf8');
-
-      isValid =
-        inputBuffer.length === secretBuffer.length &&
-        crypto.timingSafeEqual(inputBuffer, secretBuffer);
+    // Strictly isolated E2E test-token gate: production NEVER accepts ADMIN_AUTH_SECRET as a credential.
+    // Allows E2E rate-limit/auth fixtures sending { token } or { account, secretKey } in test isolation only.
+    if (
+      !isValid &&
+      !body.email &&
+      !body.password &&
+      tokenInputOnly &&
+      isIsolatedE2eTestTokenGateActive(configuredClean)
+    ) {
+      isValid = constantTimeSecretEqual(secretInput, configuredClean);
     }
 
     if (!isValid) {
@@ -196,7 +239,25 @@ export async function POST(request: NextRequest) {
       userAgent,
       ipAddress,
       userId: authenticatedAdminUser?.id,
+      allowBootstrap: isBootstrapLogin,
     });
+
+    if (isBootstrapLogin) {
+      const { prisma } = await import('@nava/db');
+      await prisma.auditLog.create({
+        data: {
+          userId: session.userId ?? null,
+          action: 'ADMIN_BOOTSTRAP_LOGIN',
+          entity: 'ADMIN_AUTH',
+          entityId: session.userId ?? 'bootstrap',
+          newValues: {
+            role: session.role,
+            ipAddress: ipAddress ?? 'unknown',
+            occurredAt: new Date().toISOString(),
+          },
+        },
+      });
+    }
 
     const rawNext =
       (typeof body.next === 'string' ? body.next : null) ??

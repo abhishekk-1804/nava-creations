@@ -50,6 +50,19 @@ function validateSecretField(
   }
 }
 
+export function isLoopbackTestDatabaseUrl(dbUrl: string | undefined): boolean {
+  const clean = dbUrl?.trim();
+  if (!clean) return false;
+  try {
+    const parsed = new URL(clean);
+    const host = parsed.hostname.toLowerCase();
+    const dbName = parsed.pathname.replace(/^\/+/, '').split('/')[0];
+    return (host === '127.0.0.1' || host === 'localhost' || host === '::1') && dbName === 'nava_gateb_test';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Validates critical environment variables and secrets.
  * Enforces strict fail-closed requirements in production.
@@ -66,6 +79,31 @@ export function validateEnvironment(env: Record<string, string | undefined> = pr
     'CRON_SECRET',
   ]) {
     validateSecretField(secretName, env[secretName], isProduction, errors, warnings);
+  }
+
+  // Optional one-time admin bootstrap token: never reusable as signing key and >= 32 chars
+  const bootstrapToken = env.ADMIN_BOOTSTRAP_TOKEN?.trim();
+  if (bootstrapToken) {
+    if (bootstrapToken.length < 32) {
+      errors.push(`ADMIN_BOOTSTRAP_TOKEN must be at least 32 characters when configured (currently ${bootstrapToken.length}).`);
+    }
+    if (WEAK_SECRETS.has(bootstrapToken.toLowerCase())) {
+      errors.push('ADMIN_BOOTSTRAP_TOKEN is configured with a known weak or placeholder value.');
+    }
+    const adminSecret = env.ADMIN_AUTH_SECRET?.trim();
+    if (adminSecret && bootstrapToken === adminSecret) {
+      errors.push('ADMIN_BOOTSTRAP_TOKEN must not match ADMIN_AUTH_SECRET.');
+    }
+  }
+
+  const adminAuthSecret = env.ADMIN_AUTH_SECRET?.trim();
+  if (
+    isProduction &&
+    adminAuthSecret &&
+    adminAuthSecret.startsWith('test-only-e2e-') &&
+    !isLoopbackTestDatabaseUrl(env.DATABASE_URL)
+  ) {
+    errors.push('ADMIN_AUTH_SECRET cannot use the test-only-e2e- prefix outside the isolated loopback nava_gateb_test database.');
   }
 
   // 3. Database URL validation
