@@ -106,6 +106,7 @@ async function main() {
     ...sharedTestEnv,
     NODE_ENV: 'production',
     APP_ENV: 'test',
+    ALLOW_TEST_MOCK_STORAGE: 'true',
     PORT: '3000',
   };
 

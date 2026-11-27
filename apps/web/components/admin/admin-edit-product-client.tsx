@@ -6,21 +6,42 @@ import { useParams } from 'next/navigation';
 import { SAMPLE_PRODUCTS } from '@/lib/sample-data';
 import { AlertCircleIcon, CheckIcon } from '@/components/admin-icons';
 
+export interface AdminEditProductImage {
+  id: string;
+  url: string;
+  altText: string | null;
+  isPrimary: boolean;
+}
+
 export interface AdminEditProductInitial {
   id: string;
   name: string;
+  slug?: string;
+  shortDescription?: string;
   description: string;
+  materialsFinish?: string;
   pricePaise: number;
   compareAtPricePaise: number | null;
+  costPricePaise?: number | null;
   status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
   isFeatured: boolean;
   isGenuineMrp: boolean;
+  isMadeToOrder?: boolean;
+  leadTimeDays?: number | null;
+  isCustomisable?: boolean;
+  codEligibility?: 'INHERIT' | 'ALLOWED' | 'BLOCKED';
+  publishAt?: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  images?: AdminEditProductImage[];
 }
 
 export default function AdminEditProductPage({
   initialProduct,
+  actorRole = 'SUPER_ADMIN',
 }: {
   initialProduct?: AdminEditProductInitial | null;
+  actorRole?: string;
 }) {
   const params = useParams();
   const id = (params?.id as string) || initialProduct?.id || '';
@@ -38,14 +59,38 @@ export default function AdminEditProductPage({
   };
 
   const [name, setName] = useState(product.name);
+  const [slug, setSlug] = useState(initialProduct?.slug || '');
+  const [shortDescription, setShortDescription] = useState(initialProduct?.shortDescription || '');
   const [description, setDescription] = useState(product.description);
+  const [materialsFinish, setMaterialsFinish] = useState(initialProduct?.materialsFinish || '');
   const [priceRupees, setPriceRupees] = useState((product.pricePaise / 100).toString());
   const [mrpRupees, setMrpRupees] = useState(
     product.compareAtPricePaise ? (product.compareAtPricePaise / 100).toString() : ''
   );
+  const [costRupees, setCostRupees] = useState(
+    initialProduct?.costPricePaise != null ? (initialProduct.costPricePaise / 100).toString() : ''
+  );
   const [status, setStatus] = useState<'DRAFT' | 'PUBLISHED' | 'ARCHIVED'>(product.status);
   const [isFeatured, setIsFeatured] = useState(product.isFeatured);
   const [isGenuineMrp, setIsGenuineMrp] = useState(Boolean(product.isGenuineMrp));
+  const [isMadeToOrder, setIsMadeToOrder] = useState(Boolean(initialProduct?.isMadeToOrder));
+  const [leadTimeDays, setLeadTimeDays] = useState(
+    initialProduct?.leadTimeDays != null ? String(initialProduct.leadTimeDays) : ''
+  );
+  const [codEligibility, setCodEligibility] = useState<'INHERIT' | 'ALLOWED' | 'BLOCKED'>(
+    initialProduct?.codEligibility || 'INHERIT'
+  );
+  const [publishAt, setPublishAt] = useState(initialProduct?.publishAt || '');
+  const [seoTitle, setSeoTitle] = useState(initialProduct?.seoTitle || '');
+  const [seoDescription, setSeoDescription] = useState(initialProduct?.seoDescription || '');
+  const [images, setImages] = useState<AdminEditProductImage[]>(initialProduct?.images || []);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  const [deleteConfirmName, setDeleteConfirmName] = useState('');
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +125,8 @@ export default function AdminEditProductPage({
     const pricePaise = Math.round(priceNum * 100);
     const mrpPaise =
       mrpRupees && !isNaN(parseFloat(mrpRupees)) ? Math.round(parseFloat(mrpRupees) * 100) : null;
+    const costPricePaise =
+      costRupees && !isNaN(parseFloat(costRupees)) ? Math.round(parseFloat(costRupees) * 100) : null;
 
     try {
       const res = await fetch(`/api/admin/catalog/products/${id}`, {
@@ -87,12 +134,22 @@ export default function AdminEditProductPage({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: name.trim(),
+          slug: slug.trim() || undefined,
+          shortDescription: shortDescription.trim() || null,
           description: description.trim() || undefined,
+          materialsFinish: materialsFinish.trim() || null,
           pricePaise,
           compareAtPricePaise: mrpPaise,
+          costPricePaise,
           status,
           isFeatured,
           isGenuineMrp,
+          isMadeToOrder,
+          leadTimeDays: leadTimeDays ? parseInt(leadTimeDays, 10) : null,
+          codEligibility,
+          publishAt: publishAt ? new Date(publishAt).toISOString() : null,
+          seoTitle: seoTitle.trim() || null,
+          seoDescription: seoDescription.trim() || null,
         }),
       });
 
@@ -249,6 +306,13 @@ export default function AdminEditProductPage({
           </div>
 
           <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">Short Description</label>
+            <input
+              type="text"
+              value={shortDescription}
+              onChange={(e) => setShortDescription(e.target.value)}
+              className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none mb-3"
+            />
             <label className="block text-xs font-semibold text-stone-700 mb-1">Description</label>
             <textarea
               rows={4}
@@ -256,6 +320,166 @@ export default function AdminEditProductPage({
               onChange={(e) => setDescription(e.target.value)}
               className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none"
             />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-stone-100">
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">URL Slug</label>
+              <input
+                type="text"
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
+                data-testid="admin-product-slug"
+                className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none font-mono"
+              />
+              <p className="text-[11px] text-stone-500 mt-1">Changing the slug creates a 301/308 redirect from the old URL.</p>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Scheduled Publish (optional)</label>
+              <input
+                type="datetime-local"
+                value={publishAt}
+                onChange={(e) => setPublishAt(e.target.value)}
+                data-testid="admin-product-publish-at"
+                className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Materials &amp; Finish</label>
+              <input
+                type="text"
+                value={materialsFinish}
+                onChange={(e) => setMaterialsFinish(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">COD Eligibility Override</label>
+              <select
+                value={codEligibility}
+                onChange={(e) => setCodEligibility(e.target.value as 'INHERIT' | 'ALLOWED' | 'BLOCKED')}
+                className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none"
+              >
+                <option value="INHERIT">Inherit store rules</option>
+                <option value="ALLOWED">Always allow (within store cap)</option>
+                <option value="BLOCKED">Block COD for this product</option>
+              </select>
+            </div>
+            {(actorRole === 'SUPER_ADMIN' || actorRole === 'STORE_MANAGER') && (
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">Cost Price (INR, internal only)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={costRupees}
+                  onChange={(e) => setCostRupees(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none"
+                />
+              </div>
+            )}
+            <div className="flex items-center gap-3 pt-4">
+              <input
+                type="checkbox"
+                id="isMadeToOrder"
+                checked={isMadeToOrder}
+                onChange={(e) => setIsMadeToOrder(e.target.checked)}
+                className="rounded text-brand-maroon focus:ring-brand-maroon"
+              />
+              <label htmlFor="isMadeToOrder" className="text-xs text-stone-800 font-medium">
+                Made to Order
+              </label>
+              {isMadeToOrder && (
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="Lead days"
+                  value={leadTimeDays}
+                  onChange={(e) => setLeadTimeDays(e.target.value)}
+                  className="w-24 px-2 py-1 text-xs border border-stone-300 rounded"
+                />
+              )}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">SEO Title</label>
+              <input
+                type="text"
+                value={seoTitle}
+                onChange={(e) => setSeoTitle(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">SEO Description</label>
+              <input
+                type="text"
+                value={seoDescription}
+                onChange={(e) => setSeoDescription(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-stone-100 space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-stone-700">Product Photos ({images.length})</label>
+              <label className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 border border-stone-300 rounded text-xs font-semibold text-stone-800 cursor-pointer">
+                {uploadingPhoto ? 'Uploading...' : 'Upload Photo (WebP/JPEG/PNG)'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/avif"
+                  className="hidden"
+                  disabled={uploadingPhoto}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setUploadingPhoto(true);
+                    setError(null);
+                    try {
+                      const fd = new FormData();
+                      fd.append('file', file);
+                      fd.append('productId', id);
+                      const upRes = await fetch('/api/admin/media/upload', { method: 'POST', body: fd });
+                      const upData = await upRes.json().catch(() => ({}));
+                      if (!upRes.ok) throw new Error(upData.error || 'Upload failed');
+                      if (upData.image) {
+                        setImages((prev) => [...prev, upData.image]);
+                      }
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Photo upload failed');
+                    } finally {
+                      setUploadingPhoto(false);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+              </label>
+            </div>
+            {images.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                {images.map((img) => (
+                  <div key={img.id} className="relative border border-stone-200 rounded p-1.5 bg-stone-50">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={img.url} alt={img.altText || name} className="w-full h-24 object-cover rounded" />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setError(null);
+                        const delRes = await fetch(`/api/admin/media/${img.id}`, { method: 'DELETE' });
+                        const delData = await delRes.json().catch(() => ({}));
+                        if (!delRes.ok) {
+                          setError(delData.error || 'Could not remove photo');
+                          return;
+                        }
+                        setImages((prev) => prev.filter((x) => x.id !== img.id));
+                      }}
+                      className="mt-1 w-full py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 rounded"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -275,6 +499,82 @@ export default function AdminEditProductPage({
           </button>
         </div>
       </form>
+
+      {actorRole === 'SUPER_ADMIN' && (
+        <div className="bg-red-50/70 border border-red-200 rounded-xl p-6 space-y-3" data-testid="product-danger-zone">
+          <h2 className="text-sm font-semibold text-red-900">Danger Zone — Permanent Delete</h2>
+          <p className="text-xs text-red-800">
+            Permanently deletes this product, variants, and stored photos. Blocked (HTTP 409) if referenced by any order or quote.
+          </p>
+          {deleteError && (
+            <div className="p-2.5 bg-white border border-red-300 rounded text-xs text-red-700">{deleteError}</div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <input
+              type="text"
+              placeholder={`Type "${product.name}" to confirm`}
+              value={deleteConfirmName}
+              onChange={(e) => setDeleteConfirmName(e.target.value)}
+              className="px-3 py-2 text-xs border border-red-300 rounded bg-white"
+            />
+            <input
+              type="text"
+              placeholder="Reason for permanent deletion (min 5 chars)"
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              className="px-3 py-2 text-xs border border-red-300 rounded bg-white"
+            />
+            <input
+              type="password"
+              placeholder="Admin password (if re-auth required)"
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+              className="px-3 py-2 text-xs border border-red-300 rounded bg-white"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={deleteLoading}
+            onClick={async () => {
+              setDeleteLoading(true);
+              setDeleteError(null);
+              try {
+                if (deletePassword.trim()) {
+                  const reauthRes = await fetch('/api/admin/reauth', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password: deletePassword }),
+                  });
+                  if (!reauthRes.ok) {
+                    const rErr = await reauthRes.json().catch(() => ({}));
+                    throw new Error(rErr.error || 'Password re-authentication failed');
+                  }
+                }
+                const delRes = await fetch(`/api/admin/catalog/products/${id}/permanent-delete`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    confirmName: deleteConfirmName.trim(),
+                    reason: deleteReason.trim(),
+                  }),
+                });
+                const delData = await delRes.json().catch(() => ({}));
+                if (!delRes.ok) {
+                  throw new Error(delData.message || delData.error || 'Permanent delete failed');
+                }
+                window.location.href = '/admin/products';
+              } catch (err) {
+                setDeleteError(err instanceof Error ? err.message : 'Permanent delete failed');
+              } finally {
+                setDeleteLoading(false);
+              }
+            }}
+            className="px-4 py-2 bg-red-700 text-white rounded text-xs font-semibold hover:bg-red-800 disabled:opacity-50"
+          >
+            {deleteLoading ? 'Deleting...' : 'Permanently Delete Product'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

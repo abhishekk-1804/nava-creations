@@ -165,6 +165,20 @@ export function validateEnvironment(env: Record<string, string | undefined> = pr
     warnings.push('MERCHANT_UPI_VPA is unset; direct UPI checkout remains disabled until configured.');
   }
 
+  const s3Vars = ['S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY', 'MEDIA_PUBLIC_BASE_URL'] as const;
+  const setS3Vars = s3Vars.filter((k) => Boolean(env[k]?.trim()));
+  if (setS3Vars.length > 0 && setS3Vars.length < s3Vars.length) {
+    const missingS3 = s3Vars.filter((k) => !env[k]?.trim());
+    errors.push(`Partial S3/R2 media configuration; missing: ${missingS3.join(', ')}.`);
+  } else if (isProduction && setS3Vars.length === 0) {
+    warnings.push('S3/R2 media storage is not configured; product image uploads are disabled.');
+  }
+
+  const isTestGate = env.APP_ENV === 'test' && isLoopbackTestDatabaseUrl(env.DATABASE_URL);
+  if (isProduction && !isTestGate && env.ALLOW_TEST_MOCK_STORAGE === 'true') {
+    errors.push('ALLOW_TEST_MOCK_STORAGE=true is strictly forbidden in production.');
+  }
+
   return {
     isValid: errors.length === 0,
     errors,

@@ -61,6 +61,19 @@ if (fs.existsSync(adminAuthRouteFile)) {
   }
 }
 
+const mediaUploadRouteFile = path.join(nextServerDir, 'app/api/admin/media/upload/route.js');
+if (fs.existsSync(mediaUploadRouteFile)) {
+  const mediaBundle = fs.readFileSync(mediaUploadRouteFile, 'utf8');
+  if (
+    !mediaBundle.includes('ALLOW_TEST_MOCK_STORAGE') ||
+    !mediaBundle.includes('nava_gateb_test') ||
+    !mediaBundle.includes('APP_ENV')
+  ) {
+    console.error('[FAIL] Media upload route is missing the isolated test-gate guard for mock image storage.');
+    failures++;
+  }
+}
+
 function walkJsFiles(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

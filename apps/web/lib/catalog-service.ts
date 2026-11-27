@@ -54,15 +54,43 @@ export class DatabaseUnavailableError extends Error {
 export interface CreateProductInput {
   name: string;
   slug?: string;
+  shortDescription?: string | null;
   description?: string;
+  highlights?: string[];
+  materialsFinish?: string | null;
+  occasionTags?: string[];
+  colourTags?: string[];
+  careInstructions?: string | null;
+  boxContents?: string | null;
   sku?: string;
   pricePaise: number;
   compareAtPricePaise?: number | null;
+  costPricePaise?: number | null;
   categoryId: string;
   isFeatured?: boolean;
   isGenuineMrp?: boolean;
+  isMadeToOrder?: boolean;
+  leadTimeDays?: number | null;
+  isCustomisable?: boolean;
+  weightGrams?: number | null;
+  packageSize?: string | null;
+  giftEligible?: boolean;
+  bulkEligible?: boolean;
+  codEligibility?: 'INHERIT' | 'ALLOWED' | 'BLOCKED';
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  publishAt?: string | Date | null;
+  hideSoldOutSizes?: boolean;
   status?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
   initialStock?: number;
+  images?: {
+    url: string;
+    publicId?: string | null;
+    altText?: string | null;
+    width?: number | null;
+    height?: number | null;
+    isPrimary?: boolean;
+  }[];
   variants?: {
     sku: string;
     title: string;
@@ -70,18 +98,41 @@ export interface CreateProductInput {
     colour?: string;
     pricePaise: number;
     mrpPaise: number;
+    costPricePaise?: number | null;
+    lowStockThreshold?: number | null;
     initialStock?: number;
   }[];
 }
 
 export interface UpdateProductInput {
   name?: string;
+  slug?: string;
+  shortDescription?: string | null;
   description?: string;
+  highlights?: string[];
+  materialsFinish?: string | null;
+  occasionTags?: string[];
+  colourTags?: string[];
+  careInstructions?: string | null;
+  boxContents?: string | null;
   categoryId?: string;
   pricePaise?: number;
   compareAtPricePaise?: number | null;
+  costPricePaise?: number | null;
   isFeatured?: boolean;
   isGenuineMrp?: boolean;
+  isMadeToOrder?: boolean;
+  leadTimeDays?: number | null;
+  isCustomisable?: boolean;
+  weightGrams?: number | null;
+  packageSize?: string | null;
+  giftEligible?: boolean;
+  bulkEligible?: boolean;
+  codEligibility?: 'INHERIT' | 'ALLOWED' | 'BLOCKED';
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  publishAt?: string | Date | null;
+  hideSoldOutSizes?: boolean;
   status?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 }
 
@@ -257,7 +308,11 @@ export class CatalogService {
       return buildPaginatedResult(paginated, total, page, limit);
     }
 
-    const andConditions: any[] = [{ status: 'PUBLISHED' }];
+    const now = new Date();
+    const andConditions: any[] = [
+      { status: 'PUBLISHED' },
+      { OR: [{ publishAt: null }, { publishAt: { lte: now } }] },
+    ];
 
     if (options.categoryId) {
       andConditions.push({
@@ -539,7 +594,7 @@ export class CatalogService {
       },
     });
 
-    if (!prod || prod.status !== 'PUBLISHED') {
+    if (!prod || prod.status !== 'PUBLISHED' || (prod.publishAt && prod.publishAt > new Date())) {
       return null;
     }
 
@@ -1159,21 +1214,70 @@ export class CatalogService {
       throw new ConflictError(`Product with slug "${slug}" already exists`);
     }
 
+    const targetStatus = input.status || 'DRAFT';
+    if (targetStatus === 'PUBLISHED' && (!input.images || input.images.length === 0)) {
+      throw new ValidationError('Cannot publish a product without at least one photo.');
+    }
+
+    const parsedPublishAt = input.publishAt ? new Date(input.publishAt) : null;
+    if (parsedPublishAt && Number.isNaN(parsedPublishAt.getTime())) {
+      throw new ValidationError('Invalid publishAt timestamp.');
+    }
+
     const created = await prisma.$transaction(async (tx) => {
       const prod = await tx.product.create({
         data: {
           name: input.name.trim(),
           slug,
+          shortDescription: input.shortDescription ?? null,
           description: input.description,
+          highlights: input.highlights ?? [],
+          materialsFinish: input.materialsFinish ?? null,
+          occasionTags: input.occasionTags ?? [],
+          colourTags: input.colourTags ?? [],
+          careInstructions: input.careInstructions ?? null,
+          boxContents: input.boxContents ?? null,
           sku: input.sku,
           pricePaise: pricing.value.price.paise,
           compareAtPricePaise: pricing.value.compareAtPrice?.paise ?? null,
-          status: input.status || 'DRAFT',
+          costPricePaise: input.costPricePaise ?? null,
+          status: targetStatus,
           isFeatured: input.isFeatured ?? false,
           isGenuineMrp: Boolean(input.isGenuineMrp ?? false),
+          isMadeToOrder: Boolean(input.isMadeToOrder ?? false),
+          leadTimeDays: input.leadTimeDays ?? null,
+          isCustomisable: Boolean(input.isCustomisable ?? false),
+          weightGrams: input.weightGrams ?? null,
+          packageSize: input.packageSize ?? null,
+          giftEligible: input.giftEligible ?? true,
+          bulkEligible: input.bulkEligible ?? true,
+          codEligibility: input.codEligibility ?? 'INHERIT',
+          seoTitle: input.seoTitle ?? null,
+          seoDescription: input.seoDescription ?? null,
+          publishAt: parsedPublishAt,
+          hideSoldOutSizes: Boolean(input.hideSoldOutSizes ?? false),
           categoryId: input.categoryId,
         },
       });
+
+      if (input.images && input.images.length > 0) {
+        for (let i = 0; i < input.images.length; i++) {
+          const img = input.images[i];
+          if (!img) continue;
+          await tx.productImage.create({
+            data: {
+              productId: prod.id,
+              url: img.url,
+              publicId: img.publicId ?? null,
+              altText: img.altText ?? null,
+              width: img.width ?? null,
+              height: img.height ?? null,
+              displayOrder: i,
+              isPrimary: img.isPrimary ?? i === 0,
+            },
+          });
+        }
+      }
 
       if (input.variants && input.variants.length > 0) {
         for (const v of input.variants) {
@@ -1222,8 +1326,64 @@ export class CatalogService {
       return prod;
     });
 
-    const full = await this.getProductBySlug(created.slug);
-    return full!;
+    const full = await prisma.product.findUnique({
+      where: { id: created.id },
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        images: { orderBy: [{ isPrimary: 'desc' }, { displayOrder: 'asc' }] },
+        variants: { where: { isActive: true }, include: { inventoryItem: true } },
+        collections: { include: { collection: { select: { id: true, name: true, slug: true } } } },
+      },
+    });
+    if (!full) throw new NotFoundError('Created product not found');
+    return {
+      id: full.id,
+      name: full.name,
+      slug: full.slug,
+      description: full.description,
+      sku: full.sku,
+      pricePaise: full.pricePaise,
+      compareAtPricePaise: full.compareAtPricePaise,
+      isGenuineMrp: full.isGenuineMrp,
+      status: full.status,
+      isFeatured: full.isFeatured,
+      isAvailable: full.isAvailable,
+      categoryId: full.categoryId,
+      category: full.category,
+      images: full.images,
+      variants: full.variants.map((v) => ({
+        id: v.id,
+        sku: v.sku,
+        title: v.title,
+        size: v.size,
+        colour: v.colour,
+        pricePaise: v.pricePaise,
+        mrpPaise: v.mrpPaise,
+        weightGrams: v.weightGrams,
+        isActive: v.isActive,
+        availableStock: v.inventoryItem
+          ? InventoryValidator.calculateAvailableStock(v.inventoryItem)
+          : 0,
+      })),
+      collections: full.collections.map((cp) => cp.collection),
+      createdAt: full.createdAt,
+      updatedAt: full.updatedAt,
+    } as unknown as ProductDto;
+  }
+
+  /**
+   * Resolves a historical product slug redirect if the target product is currently published and live.
+   */
+  static async getSlugRedirect(oldSlug: string): Promise<string | null> {
+    if (!isDatabaseAvailable() || !oldSlug?.trim()) return null;
+    const redirect = await prisma.slugRedirect.findUnique({
+      where: { oldSlug: oldSlug.trim() },
+      include: { product: { select: { slug: true, status: true, publishAt: true } } },
+    });
+    if (!redirect || !redirect.product) return null;
+    if (redirect.product.status !== 'PUBLISHED') return null;
+    if (redirect.product.publishAt && redirect.product.publishAt > new Date()) return null;
+    return redirect.product.slug;
   }
 
   /**
@@ -1231,18 +1391,50 @@ export class CatalogService {
    */
   static async updateProduct(id: string, input: UpdateProductInput): Promise<void> {
     checkDatabaseConfigured();
-    const existing = await prisma.product.findUnique({ where: { id } });
+    const existing = await prisma.product.findUnique({
+      where: { id },
+      include: { _count: { select: { images: true } } },
+    });
     if (!existing) {
       throw new NotFoundError(`Product with ID ${id} not found`);
     }
 
+    if (input.status === 'PUBLISHED' && existing._count.images === 0) {
+      throw new ValidationError('Cannot publish a product without at least one photo.');
+    }
+
     const data: any = {};
     if (input.name) data.name = input.name.trim();
+    if (input.shortDescription !== undefined) data.shortDescription = input.shortDescription;
     if (input.description !== undefined) data.description = input.description;
+    if (input.highlights !== undefined) data.highlights = input.highlights;
+    if (input.materialsFinish !== undefined) data.materialsFinish = input.materialsFinish;
+    if (input.occasionTags !== undefined) data.occasionTags = input.occasionTags;
+    if (input.colourTags !== undefined) data.colourTags = input.colourTags;
+    if (input.careInstructions !== undefined) data.careInstructions = input.careInstructions;
+    if (input.boxContents !== undefined) data.boxContents = input.boxContents;
     if (input.categoryId) data.categoryId = input.categoryId;
+    if (input.costPricePaise !== undefined) data.costPricePaise = input.costPricePaise;
     if (input.isFeatured !== undefined) data.isFeatured = input.isFeatured;
     if (input.isGenuineMrp !== undefined) data.isGenuineMrp = Boolean(input.isGenuineMrp);
-    if (input.status) data.status = input.status;
+    if (input.isMadeToOrder !== undefined) data.isMadeToOrder = Boolean(input.isMadeToOrder);
+    if (input.leadTimeDays !== undefined) data.leadTimeDays = input.leadTimeDays;
+    if (input.isCustomisable !== undefined) data.isCustomisable = Boolean(input.isCustomisable);
+    if (input.weightGrams !== undefined) data.weightGrams = input.weightGrams;
+    if (input.packageSize !== undefined) data.packageSize = input.packageSize;
+    if (input.giftEligible !== undefined) data.giftEligible = Boolean(input.giftEligible);
+    if (input.bulkEligible !== undefined) data.bulkEligible = Boolean(input.bulkEligible);
+    if (input.codEligibility !== undefined) data.codEligibility = input.codEligibility;
+    if (input.seoTitle !== undefined) data.seoTitle = input.seoTitle;
+    if (input.seoDescription !== undefined) data.seoDescription = input.seoDescription;
+    if (input.hideSoldOutSizes !== undefined) data.hideSoldOutSizes = Boolean(input.hideSoldOutSizes);
+    if (input.publishAt !== undefined) {
+      data.publishAt = input.publishAt ? new Date(input.publishAt) : null;
+    }
+    if (input.status) {
+      data.status = input.status;
+      if (input.status !== 'ARCHIVED') data.archivedAt = null;
+    }
 
     if (input.pricePaise !== undefined) {
       const compare = input.compareAtPricePaise !== undefined ? input.compareAtPricePaise : existing.compareAtPricePaise;
@@ -1252,14 +1444,34 @@ export class CatalogService {
       data.compareAtPricePaise = pricing.value.compareAtPrice?.paise ?? null;
     }
 
-    await prisma.product.update({
-      where: { id },
-      data,
+    let nextSlug: string | null = null;
+    if (input.slug && generateSlug(input.slug) !== existing.slug) {
+      nextSlug = generateSlug(input.slug);
+      const conflict = await prisma.product.findUnique({ where: { slug: nextSlug } });
+      if (conflict && conflict.id !== id) {
+        throw new ConflictError(`Product with slug "${nextSlug}" already exists`);
+      }
+      data.slug = nextSlug;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.product.update({ where: { id }, data });
+      if (nextSlug) {
+        await tx.slugRedirect.upsert({
+          where: { oldSlug: existing.slug },
+          create: { oldSlug: existing.slug, newSlug: nextSlug, productId: id },
+          update: { newSlug: nextSlug, productId: id },
+        });
+        await tx.slugRedirect.updateMany({
+          where: { productId: id },
+          data: { newSlug: nextSlug },
+        });
+      }
     });
   }
 
   /**
-   * Archives a product (soft retirement).
+   * Archives a product (soft retirement) and removes its variants from open carts.
    */
   static async archiveProduct(id: string): Promise<void> {
     checkDatabaseConfigured();
@@ -1268,10 +1480,57 @@ export class CatalogService {
       throw new NotFoundError(`Product with ID ${id} not found`);
     }
 
-    await prisma.product.update({
-      where: { id },
-      data: { status: 'ARCHIVED' },
+    await prisma.$transaction(async (tx) => {
+      await tx.product.update({
+        where: { id },
+        data: { status: 'ARCHIVED', archivedAt: new Date() },
+      });
+      await tx.cartItem.deleteMany({
+        where: { variant: { productId: id } },
+      });
     });
+  }
+
+  /**
+   * Permanently deletes a product only when it has zero order or quote references.
+   * Returns deleted image key prefixes for storage cleanup by the caller.
+   * Throws ConflictError (HTTP 409) if referenced by any order or quote.
+   */
+  static async permanentDeleteProduct(id: string): Promise<string[]> {
+    checkDatabaseConfigured();
+    const existing = await prisma.product.findUnique({
+      where: { id },
+      include: { images: { select: { publicId: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundError(`Product with ID ${id} not found`);
+    }
+
+    const [orderRefCount, quoteRefCount] = await Promise.all([
+      prisma.orderItem.count({ where: { variant: { productId: id } } }),
+      prisma.quoteItem.count({ where: { productId: id } }),
+    ]);
+
+    if (orderRefCount > 0 || quoteRefCount > 0) {
+      throw new ConflictError(
+        `Cannot permanently delete "${existing.name}": referenced by ${orderRefCount} order line(s) and ${quoteRefCount} quote line(s). Archive it instead.`
+      );
+    }
+
+    const keyPrefixes = existing.images
+      .map((img) => img.publicId)
+      .filter((k): k is string => Boolean(k));
+
+    await prisma.$transaction(async (tx) => {
+      await tx.inventoryItem.deleteMany({
+        where: { variant: { productId: id } },
+      });
+      await tx.cartItem.deleteMany({
+        where: { variant: { productId: id } },
+      });
+      await tx.product.delete({ where: { id } });
+    });
+    return keyPrefixes;
   }
 
   /**

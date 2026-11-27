@@ -176,26 +176,49 @@ model Product {
   id                  String        @id @default(uuid())
   name                String
   slug                String        @unique
+  shortDescription    String?       @map("short_description")
   description         String?
+  highlights          String[]      @default([])
+  materialsFinish     String?       @map("materials_finish")
+  occasionTags        String[]      @default([]) @map("occasion_tags")
+  colourTags          String[]      @default([]) @map("colour_tags")
+  careInstructions    String?       @map("care_instructions")
+  boxContents         String?       @map("box_contents")
   sku                 String?
   pricePaise          Int           @default(0) @map("price_paise")
   compareAtPricePaise Int?          @map("compare_at_price_paise")
+  costPricePaise      Int?          @map("cost_price_paise")
   isGenuineMrp        Boolean       @default(false) @map("is_genuine_mrp")
   status              ProductStatus @default(DRAFT)
   isFeatured          Boolean       @default(false) @map("is_featured")
   isAvailable         Boolean       @default(true) @map("is_available")
+  isMadeToOrder       Boolean       @default(false) @map("is_made_to_order")
+  leadTimeDays        Int?          @map("lead_time_days")
+  isCustomisable      Boolean       @default(false) @map("is_customisable")
+  weightGrams         Int?          @map("weight_grams")
+  packageSize         String?       @map("package_size")
+  giftEligible        Boolean       @default(true) @map("gift_eligible")
+  bulkEligible        Boolean       @default(true) @map("bulk_eligible")
+  codEligibility      String        @default("INHERIT") @map("cod_eligibility")
+  seoTitle            String?       @map("seo_title")
+  seoDescription      String?       @map("seo_description")
+  publishAt           DateTime?     @map("publish_at")
+  hideSoldOutSizes    Boolean       @default(false) @map("hide_sold_out_sizes")
+  archivedAt          DateTime?     @map("archived_at")
   categoryId          String        @map("category_id")
   createdAt           DateTime      @default(now()) @map("created_at")
   updatedAt           DateTime      @updatedAt @map("updated_at")
 
-  category    Category            @relation(fields: [categoryId], references: [id])
-  variants    ProductVariant[]
-  images      ProductImage[]
-  collections CollectionProduct[]
+  category      Category            @relation(fields: [categoryId], references: [id])
+  variants      ProductVariant[]
+  images        ProductImage[]
+  collections   CollectionProduct[]
+  slugRedirects SlugRedirect[]
 
   @@index([categoryId])
   @@index([status])
   @@index([isFeatured])
+  @@index([publishAt])
   @@map("products")
 }
 
@@ -248,18 +271,20 @@ model CollectionProduct {
 }
 
 model ProductVariant {
-  id          String   @id @default(uuid())
-  productId   String   @map("product_id")
-  sku         String   @unique
-  title       String
-  size        String?
-  colour      String?
-  pricePaise  Int      @map("price_paise")
-  mrpPaise    Int      @map("mrp_paise")
-  weightGrams Int?     @map("weight_grams")
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id                String   @id @default(uuid())
+  productId         String   @map("product_id")
+  sku               String   @unique
+  title             String
+  size              String?
+  colour            String?
+  pricePaise        Int      @map("price_paise")
+  mrpPaise          Int      @map("mrp_paise")
+  costPricePaise    Int?     @map("cost_price_paise")
+  lowStockThreshold Int?     @map("low_stock_threshold")
+  weightGrams       Int?     @map("weight_grams")
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
 
   product          Product                    @relation(fields: [productId], references: [id], onDelete: Cascade)
   inventoryItem    InventoryItem?
@@ -853,4 +878,17 @@ model WalletLedger {
   @@index([customerId, createdAt])
   @@index([orderReference])
   @@map("wallet_ledger")
+}
+
+model SlugRedirect {
+  id        String   @id @default(uuid())
+  oldSlug   String   @unique @map("old_slug")
+  newSlug   String   @map("new_slug")
+  productId String   @map("product_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("slug_redirects")
 }

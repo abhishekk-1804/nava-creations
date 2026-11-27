@@ -69,3 +69,17 @@ If unset, customer notifications stay safely recorded in `QUEUED` state (`whatsa
   - Generate a 32-byte base64 key: `openssl rand -base64 32` and store it in your host secret manager.
   - **Rotation:** To rotate `ADMIN_TOTP_ENCRYPTION_KEY`, temporarily disable 2FA for enrolled admins (or re-encrypt `users.totp_secret_encrypted` offline), update the env var, restart the server, and have admins re-enroll in `/admin/security`.
 - **UPI VPA Single Source of Truth:** Studio Settings in PostgreSQL (`SettingsService.getSettings().upiVpa`) is the authoritative runtime UPI VPA (seeded from `MERCHANT_UPI_VPA` only when DB is empty). Changes require `SUPER_ADMIN`, 5-minute password re-auth, and typed confirmation, and automatically clear `isMerchantConfirmed`.
+
+## V5 Part 2 — Cloudflare R2 / S3-Compatible Image Storage
+- Set all five environment variables in production (never set `ALLOW_TEST_MOCK_STORAGE` in production):
+  - `S3_ENDPOINT` (e.g. `https://<account_id>.r2.cloudflarestorage.com`)
+  - `S3_BUCKET` (e.g. `nava-media-prod`)
+  - `S3_ACCESS_KEY_ID`
+  - `S3_SECRET_ACCESS_KEY`
+  - `MEDIA_PUBLIC_BASE_URL` (custom domain mapped to the bucket, e.g. `https://media.navacreations.com` — automatically added to `next/image` `remotePatterns` in `next.config.mjs`)
+  - `S3_REGION` (optional, defaults to `auto`)
+- **Manual Real-Bucket Smoke Test (before go-live):**
+  1. Configure the 5 R2 env vars in `.env.production` and restart the server.
+  2. Visit `/admin/system` and confirm **Media Storage Engine** shows `Cloudflare R2 / S3 Active`.
+  3. Upload a JPEG/PNG on `/admin/products/[id]` -> verify 3 WebP variants (`-full.webp`, `-card.webp`, `-thumb.webp`) appear in the R2 bucket with random UUID keys and stripped EXIF metadata, and render on the storefront PDP.
+  4. Remove the test photo and confirm the objects are deleted from the R2 bucket.

@@ -34,6 +34,8 @@ Migrations included on `feat/nava-v2`:
 1. `packages/db/prisma/migrations/2026112501_v2_security_and_payment_state/migration.sql` — additive `orders` columns (`payment_state`, `timer_paused_at`, `verification_deadline_at`, `legacy_order_number`, `idempotency_key`), `payments_verified_transaction_id_key` unique index on `payments(verified_transaction_id)`, and `otp_verifications` table.
 2. `packages/db/prisma/migrations/2026112502_wallet_ledger_table/migration.sql` — normalized `wallet_ledger` table with positive-amount & direction checks, unique `idempotency_key`, idempotent backfill from legacy `audit_logs` (`entity = 'WALLET_LEDGER'`), and `nava_app` RLS policies.
 3. `packages/db/prisma/migrations/2026112601_v3_product_genuine_mrp/migration.sql` — additive `products.is_genuine_mrp BOOLEAN NOT NULL DEFAULT false` column for V3 honest MRP strike-through & discount gating.
+4. `packages/db/prisma/migrations/2026112701_v5_part1_security_and_staff/migration.sql` — V5 Part 1 additive columns on `users` (`totp_secret_encrypted`, `totp_enabled`, `totp_recovery_hashes`, `must_change_password`, `last_login_at`) and `admin_sessions` (`last_seen_at`, `totp_verified_at`, `reauth_at`).
+5. `packages/db/prisma/migrations/2026112702_v5_part2_products_and_media/migration.sql` — V5 Part 2 additive columns on `products` & `product_variants` plus `slug_redirects` table with `nava_app_all` RLS policy.
 
 ```bash
 # Apply to target real database using DIRECT_URL (nava_migrator / table owner)

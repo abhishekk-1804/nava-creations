@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdminSession } from '@/lib/auth';
 import { CatalogService, DatabaseUnavailableError } from '@/lib/catalog-service';
-import { ValidationError, NotFoundError } from '@nava/shared';
+import { ValidationError, NotFoundError, ConflictError } from '@nava/shared';
 
 export async function PUT(
   request: NextRequest,
@@ -32,6 +32,9 @@ export async function PUT(
     }
     if (error instanceof NotFoundError) {
       return NextResponse.json({ error: error.message }, { status: 404 });
+    }
+    if (error instanceof ConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
     }
 
     const message = error instanceof Error ? error.message : 'Internal Server Error';
@@ -64,6 +67,9 @@ export async function DELETE(
     }
     if (error instanceof NotFoundError) {
       return NextResponse.json({ error: error.message }, { status: 404 });
+    }
+    if (error instanceof ConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
     }
 
     const message = error instanceof Error ? error.message : 'Internal Server Error';

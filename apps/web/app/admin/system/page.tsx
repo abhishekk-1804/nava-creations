@@ -2,12 +2,14 @@ import React from 'react';
 import Link from 'next/link';
 import { ShieldCheckIcon, AlertCircleIcon, ExternalLinkIcon } from '@/components/admin-icons';
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
+import { getImageStorageStatus } from '@/lib/image-storage';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminSystemPage() {
   await requireAdminPageSession();
   const isDbConfigured = Boolean(process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('placeholder'));
+  const mediaStatus = getImageStorageStatus();
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -96,10 +98,16 @@ export default async function AdminSystemPage() {
 
           <div className="flex items-center justify-between p-3 bg-stone-50 rounded border border-stone-200">
             <div className="flex items-center gap-2.5">
-              <AlertCircleIcon className="w-4 h-4 text-brand-darkGold" />
+              {mediaStatus.configured ? (
+                <ShieldCheckIcon className="w-4 h-4 text-emerald-600" />
+              ) : (
+                <AlertCircleIcon className="w-4 h-4 text-amber-600" />
+              )}
               <span className="font-medium text-stone-900">Media Storage Engine</span>
             </div>
-            <span className="text-stone-500">MockImageStorageAdapter Active (Cloudinary ready)</span>
+            <span className="text-stone-500" data-testid="media-storage-status">
+              {mediaStatus.label}
+            </span>
           </div>
         </div>
       </div>

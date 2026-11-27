@@ -1,3 +1,13 @@
+const mediaBaseUrl = process.env.MEDIA_PUBLIC_BASE_URL?.trim();
+let mediaHostname = null;
+if (mediaBaseUrl) {
+  try {
+    mediaHostname = new URL(mediaBaseUrl).hostname;
+  } catch {
+    mediaHostname = null;
+  }
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -5,6 +15,7 @@ const nextConfig = {
   // so crawlers, curl/HTTP checks, and Lighthouse see <title>, description, and canonical in initial HTML.
   htmlLimitedBots: /.*/,
   transpilePackages: ['@nava/domain', '@nava/shared', '@nava/db'],
+  serverExternalPackages: ['sharp'],
   typescript: {
     ignoreBuildErrors: false,
   },
@@ -22,6 +33,14 @@ const nextConfig = {
         protocol: 'https',
         hostname: 'res.cloudinary.com',
       },
+      ...(mediaHostname
+        ? [
+            {
+              protocol: 'https',
+              hostname: mediaHostname,
+            },
+          ]
+        : []),
     ],
   },
   async headers() {

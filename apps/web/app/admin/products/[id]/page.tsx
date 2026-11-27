@@ -10,7 +10,7 @@ export default async function WrappedPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireAdminPageSession();
+  const session = await requireAdminPageSession();
   const { id } = await params;
 
   let initialProduct: AdminEditProductInitial | null = null;
@@ -20,29 +20,56 @@ export default async function WrappedPage({
       select: {
         id: true,
         name: true,
+        slug: true,
+        shortDescription: true,
         description: true,
+        materialsFinish: true,
         pricePaise: true,
         compareAtPricePaise: true,
+        costPricePaise: true,
         status: true,
         isFeatured: true,
         isGenuineMrp: true,
+        isMadeToOrder: true,
+        leadTimeDays: true,
+        isCustomisable: true,
+        codEligibility: true,
+        publishAt: true,
+        seoTitle: true,
+        seoDescription: true,
+        images: {
+          orderBy: [{ isPrimary: 'desc' }, { displayOrder: 'asc' }],
+          select: { id: true, url: true, altText: true, isPrimary: true },
+        },
       },
     });
     if (dbProduct) {
       initialProduct = {
         id: dbProduct.id,
         name: dbProduct.name,
+        slug: dbProduct.slug,
+        shortDescription: dbProduct.shortDescription || '',
         description: dbProduct.description || '',
+        materialsFinish: dbProduct.materialsFinish || '',
         pricePaise: dbProduct.pricePaise,
         compareAtPricePaise: dbProduct.compareAtPricePaise,
+        costPricePaise: dbProduct.costPricePaise,
         status: dbProduct.status,
         isFeatured: dbProduct.isFeatured,
         isGenuineMrp: Boolean(dbProduct.isGenuineMrp),
+        isMadeToOrder: dbProduct.isMadeToOrder,
+        leadTimeDays: dbProduct.leadTimeDays,
+        isCustomisable: dbProduct.isCustomisable,
+        codEligibility: (dbProduct.codEligibility as 'INHERIT' | 'ALLOWED' | 'BLOCKED') || 'INHERIT',
+        publishAt: dbProduct.publishAt ? dbProduct.publishAt.toISOString().slice(0, 16) : '',
+        seoTitle: dbProduct.seoTitle || '',
+        seoDescription: dbProduct.seoDescription || '',
+        images: dbProduct.images,
       };
     }
   } catch (err) {
     console.warn('[AdminEditProductPage] Could not preload DB product:', err);
   }
 
-  return <AdminEditProductPageClient initialProduct={initialProduct} />;
+  return <AdminEditProductPageClient initialProduct={initialProduct} actorRole={session.role} />;
 }

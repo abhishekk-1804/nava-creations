@@ -4,6 +4,7 @@ import { CatalogService } from '@/lib/catalog-service';
 import { PlusIcon } from '@/components/admin-icons';
 import { SafeImage } from '@/components/safe-image';
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
+import { AdminProductsBulkBar } from '@/components/admin/admin-products-bulk-bar';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +34,16 @@ export default async function AdminProductsPage() {
           <span>Add New Piece</span>
         </Link>
       </div>
+
+      {/* Bulk Actions & Export */}
+      <AdminProductsBulkBar
+        products={products.map((p) => ({
+          id: p.id,
+          name: p.name,
+          pricePaise: p.pricePaise,
+          status: p.status,
+        }))}
+      />
 
       {/* Products Table */}
       <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">

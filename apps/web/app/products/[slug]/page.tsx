@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { CatalogService } from '@/lib/catalog-service';
 import { ReviewService } from '@/lib/review-service';
 import { SettingsService } from '@/lib/settings-service';
@@ -10,8 +10,8 @@ import { ProductDetailView } from '@/components/product-detail-view';
 import { ChevronRightIcon } from '@/components/icons';
 import { safeJsonLd } from '@/lib/json-ld';
 
-// Edge-cached ISR: Revalidate product details every hour
-export const revalidate = 3600;
+// Dynamic rendering so scheduled publishAt, archival, and slug redirects take effect immediately
+export const dynamic = 'force-dynamic';
 
 interface ProductPageProps {
   params: Promise<{ slug: string }>;
@@ -22,7 +22,11 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
   const product = await CatalogService.getProductBySlug(slug);
 
   if (!product) {
-    return { title: 'Piece Not Found | NAVA CREATIONS' };
+    const redirectedSlug = await CatalogService.getSlugRedirect(slug);
+    if (redirectedSlug) {
+      permanentRedirect(`/products/${redirectedSlug}`);
+    }
+    notFound();
   }
 
   return {
@@ -65,6 +69,10 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
   const product = await CatalogService.getProductBySlug(slug);
 
   if (!product) {
+    const redirectedSlug = await CatalogService.getSlugRedirect(slug);
+    if (redirectedSlug) {
+      permanentRedirect(`/products/${redirectedSlug}`);
+    }
     notFound();
   }
 
