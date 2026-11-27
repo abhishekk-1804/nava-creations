@@ -16,7 +16,7 @@ export async function requireAdminPageSession(
 ): Promise<AdminAuthContext> {
   const session = await verifyAdminServerSession();
   if (!session || !requiredRoles.includes(session.role)) {
-    redirect('/admin/login');
+    redirect('/admin/login?reauth=1');
   }
   return session;
 }

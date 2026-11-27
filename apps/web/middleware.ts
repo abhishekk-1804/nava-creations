@@ -12,6 +12,16 @@ import { assertProductionSecrets } from './lib/env-validator';
  * 4. Injects strict HTTP security response headers (CSP, HSTS, frame options).
  * 5. Enforces fail-closed production environment configuration before sensitive routes.
  */
+function hasValidSignedTokenShape(token: string | undefined): boolean {
+  if (!token) return false;
+  const trimmed = token.trim();
+  if (trimmed.length < 32) return false;
+  const parts = trimmed.split('.');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return false;
+  const expiryMs = Number(parts[1]);
+  return Number.isFinite(expiryMs) && expiryMs > Date.now();
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -75,26 +85,31 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // Customer session resolution (Supabase User OR verified local/test session cookie)
+  // Customer session resolution (Supabase User OR unexpired signed local/test session cookie)
   const customerCookieName = process.env.CUSTOMER_COOKIE_NAME || 'nava_customer_session';
   const customerSessionCookie = request.cookies.get(customerCookieName);
   const hasCustomerSession = Boolean(
     supabaseUser ||
-    (customerSessionCookie && customerSessionCookie.value && customerSessionCookie.value.trim().length >= 32)
+    hasValidSignedTokenShape(customerSessionCookie?.value)
   );
 
-  // Admin session resolution (Strict Studio Admin: Supabase Admin Role OR verified studio session cookie)
+  // Admin session resolution (Strict Studio Admin: Supabase Admin Role OR unexpired signed studio session cookie)
   // CRITICAL ZERO-TRUST FIX: Never treat generic supabaseUser.role === 'authenticated' as an admin.
   const adminCookieName = process.env.SESSION_COOKIE_NAME || 'nava_admin_session';
   const adminSessionCookie = request.cookies.get(adminCookieName);
   const hasAdminSession = Boolean(
     (supabaseUser && (supabaseUser.user_metadata?.role === 'SUPER_ADMIN' || supabaseUser.user_metadata?.role === 'STORE_MANAGER')) ||
-    (adminSessionCookie && adminSessionCookie.value && adminSessionCookie.value.trim().length >= 32)
+    hasValidSignedTokenShape(adminSessionCookie?.value)
   );
 
   // 2. Customer Login Route Handling:
   // If an authenticated customer visits /login, automatically redirect them to /account (or original redirect target)
-  if (pathname === '/login' && hasCustomerSession) {
+  if (
+    pathname === '/login' &&
+    hasCustomerSession &&
+    !request.nextUrl.searchParams.has('reauth') &&
+    !request.nextUrl.searchParams.has('error')
+  ) {
     const { sanitizeRedirectPath } = await import('@/lib/redirect-utils');
     const destination = sanitizeRedirectPath(request.nextUrl.searchParams.get('redirect'), '/account');
     return NextResponse.redirect(new URL(destination, request.url));
@@ -102,7 +117,11 @@ export async function middleware(request: NextRequest) {
 
   // Admin Login Route Handling:
   // If an authenticated admin visits /admin/login, redirect to safe ?next=/?redirect= or /admin
-  if (pathname === '/admin/login' && hasAdminSession) {
+  if (
+    pathname === '/admin/login' &&
+    hasAdminSession &&
+    !request.nextUrl.searchParams.has('reauth')
+  ) {
     const { sanitizeRedirectPath } = await import('@/lib/redirect-utils');
     const rawTarget =
       request.nextUrl.searchParams.get('next') ?? request.nextUrl.searchParams.get('redirect');

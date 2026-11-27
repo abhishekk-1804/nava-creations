@@ -52,7 +52,43 @@ export function StudioAdminLink({ variant, onNavigate }: StudioAdminLinkProps) {
     };
   }, [pathname]);
 
-  if (!isAdmin || shouldHideStudioAdminLink(pathname)) {
+  if (shouldHideStudioAdminLink(pathname)) {
+    return null;
+  }
+
+  if (!isAdmin) {
+    if (variant === 'desktop') {
+      return (
+        <Link
+          href="/admin/login"
+          data-testid="storefront-studio-signin-link"
+          aria-label="Studio Sign In"
+          title="Studio Sign In"
+          className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[44px] rounded-full text-stone-600 hover:text-brand-maroon hover:bg-brand-cream/80 text-xs font-medium transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-maroon"
+        >
+          <ShieldCheckIcon className="w-4 h-4 flex-shrink-0" />
+          <span className="hidden xl:inline">Studio</span>
+        </Link>
+      );
+    }
+
+    if (variant === 'mobile') {
+      return (
+        <Link
+          href="/admin/login"
+          onClick={onNavigate}
+          data-testid="mobile-drawer-studio-signin-link"
+          className="flex items-center justify-between py-3 px-3 min-h-[44px] rounded border border-stone-200 bg-white/70 text-stone-700 hover:bg-brand-cream hover:text-brand-maroon font-medium text-sm transition-colors"
+        >
+          <span className="flex items-center gap-2.5">
+            <ShieldCheckIcon className="w-4 h-4 flex-shrink-0" />
+            <span>Studio Sign In</span>
+          </span>
+          <ChevronRightIcon className="w-4 h-4 flex-shrink-0" />
+        </Link>
+      );
+    }
+
     return null;
   }
 

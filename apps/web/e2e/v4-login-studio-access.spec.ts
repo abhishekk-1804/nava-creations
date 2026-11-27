@@ -265,4 +265,120 @@ test.describe('NAVA V4 UX Fix — Studio Sign-In Link & Safe Post-Login Redirect
 
     await ctx.close();
   });
+
+  test('6. Customer /login Email+Password & Google button -> lands cleanly on /account with stable tabs, header Account state, and unauth redirect', async ({
+    browser,
+  }) => {
+    const dbUrl = process.env.DATABASE_URL;
+    expect(dbUrl).toBeTruthy();
+    const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
+    const email = 'v4-cust-account-stable@nava-creations.test';
+    const password = 'CustomerStable!2026';
+    const passwordHash = await hashPassword(password);
+
+    try {
+      await prisma.user.upsert({
+        where: { email },
+        update: { role: 'CUSTOMER', isActive: true, passwordHash, name: 'Radhika Test' },
+        create: {
+          email,
+          name: 'Radhika Test',
+          phone: '+919800007766',
+          role: 'CUSTOMER',
+          isActive: true,
+          passwordHash,
+        },
+      });
+
+      const ctx = await browser.newContext();
+      const page = await ctx.newPage();
+
+      const consoleErrors: string[] = [];
+      const pageErrors: string[] = [];
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') consoleErrors.push(msg.text());
+      });
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+
+      // Unauthenticated /account redirects once to /login?redirect=%2Faccount
+      await page.goto('http://localhost:3000/account');
+      await expect(page).toHaveURL(/\/login\?redirect=%2Faccount/);
+
+      // /login renders Email+Password and "Continue with Google" immediately; clicking Google handles gracefully
+      await expect(page.locator('#identifier')).toBeVisible();
+      await expect(page.locator('#password')).toBeVisible();
+      const googleBtn = page.locator('[data-testid="google-signin-btn"]');
+      await expect(googleBtn).toBeVisible();
+      await expect(googleBtn).toContainText('Continue with Google');
+      await googleBtn.click();
+      await expect(page.locator('[data-testid="login-error-banner"]')).toBeVisible();
+
+      // Sign in with Email + Password -> lands cleanly on /account
+      await page.fill('#identifier', email);
+      await page.fill('#password', password);
+      await page.click('button[type="submit"]:has-text("Sign In")');
+      await expect(page).toHaveURL(/\/account$/, { timeout: 10000 });
+
+      // /account stays stably visible over 1.5s with working tabs & header Account state
+      const heading = page.locator('h1');
+      await expect(heading).toContainText('Welcome back, Radhika Test');
+      await page.waitForTimeout(1500);
+      await expect(page).toHaveURL(/\/account$/);
+      await expect(heading).toContainText('Welcome back, Radhika Test');
+
+      await expect(page.locator('[data-testid="header-account-link"]')).toHaveAttribute('data-authenticated', 'true');
+      await expect(page.locator('[data-testid="header-account-active-dot"]')).toBeVisible();
+
+      // Verify tabs work smoothly
+      await page.locator('[data-testid="wallet-tab-btn"]').click();
+      await expect(page.locator('text=NAVA Wallet')).toBeVisible();
+      await page.getByRole('button', { name: 'Saved Addresses' }).click();
+      await expect(page.getByRole('button', { name: /Add New Address/i })).toBeVisible();
+      await page.getByRole('button', { name: 'Profile Information' }).click();
+      await expect(page.locator('[data-testid="whatsapp-opt-out-toggle"]')).toBeVisible();
+
+      expect(consoleErrors).toEqual([]);
+      expect(pageErrors).toEqual([]);
+      await ctx.close();
+    } finally {
+      await prisma.customerSession.deleteMany({ where: { user: { email } } });
+      await prisma.user.deleteMany({ where: { email } });
+      await prisma.$disconnect();
+    }
+  });
+
+  test('7. Navbar Studio link opens /admin/login stably (even with stale admin cookie), signs in, and upgrades to Studio Admin pill', async ({
+    browser,
+  }) => {
+    const ctx = await browser.newContext();
+    await ctx.addCookies([
+      {
+        name: 'nava_admin_session',
+        value: 'stale_expired_cookie_value_at_least_32_characters_long',
+        domain: 'localhost',
+        path: '/',
+      },
+    ]);
+    const page = await ctx.newPage();
+
+    await page.goto('http://localhost:3000/');
+    const studioLink = page.locator('[data-testid="storefront-studio-signin-link"]');
+    await expect(studioLink).toBeVisible();
+    await studioLink.click();
+
+    await expect(page).toHaveURL(/\/admin\/login/);
+    const emailInput = page.locator('#admin-login-email');
+    await expect(emailInput).toBeVisible();
+    await page.waitForTimeout(1500);
+    await expect(emailInput).toBeVisible();
+
+    await emailInput.fill('admin@nava-creations.internal');
+    await page.fill('#admin-login-password', 'Admin@Nava2026!');
+    await page.getByRole('button', { name: /Authenticate Studio Session/i }).click();
+    await expect(page).toHaveURL(/\/admin$/);
+
+    await page.goto('http://localhost:3000/');
+    await expect(page.locator('[data-testid="storefront-studio-admin-link"]')).toBeVisible();
+    await ctx.close();
+  });
 });

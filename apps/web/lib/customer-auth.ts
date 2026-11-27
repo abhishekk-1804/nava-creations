@@ -311,7 +311,37 @@ export async function verifyCustomerServerSession(): Promise<CustomerAuthContext
     const { cookies } = await import('next/headers');
     const cookieStore = await cookies();
     const token = cookieStore.get(CUSTOMER_SESSION_COOKIE)?.value || null;
-    return verifyCustomerTokenString(token);
+    const localSession = await verifyCustomerTokenString(token);
+    if (localSession) {
+      return localSession;
+    }
+
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (
+      supabaseUrl &&
+      supabaseAnonKey &&
+      !supabaseUrl.includes('placeholder') &&
+      !supabaseAnonKey.includes('placeholder') &&
+      supabaseUrl.startsWith('http')
+    ) {
+      const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+        cookies: {
+          getAll() {
+            return cookieStore.getAll();
+          },
+          setAll() {
+            // Read-only inside Server Components
+          },
+        },
+      });
+      const { data: { user }, error } = await supabase.auth.getUser();
+      if (!error && user) {
+        return await syncSupabaseUserToDatabase(user);
+      }
+    }
+
+    return null;
   } catch {
     return null;
   }

@@ -1,8 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
-import { syncSupabaseUserToDatabase } from '@/lib/customer-auth';
+import {
+  syncSupabaseUserToDatabase,
+  issueCustomerSession,
+  autoLinkGuestOrders,
+  CUSTOMER_SESSION_COOKIE,
+  CUSTOMER_SESSION_DURATION,
+} from '@/lib/customer-auth';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 import { sanitizeRedirectPath } from '@/lib/redirect-utils';
+import { resolveClientIp } from '@/lib/proxy-trust';
 
 /**
  * Supabase OAuth & OTP PKCE Authentication Callback Handler
@@ -39,9 +46,28 @@ export async function GET(request: NextRequest) {
       const { data, error } = await supabase.auth.exchangeCodeForSession(code);
 
       if (!error && data?.user) {
-        // Synchronize customer identity into PostgreSQL users table
+        // Synchronize customer identity into PostgreSQL and issue signed customer session cookie
         try {
-          await syncSupabaseUserToDatabase(data.user);
+          const synced = await syncSupabaseUserToDatabase(data.user);
+          const { clientIp } = resolveClientIp(request);
+          const session = await issueCustomerSession(synced.userId, {
+            userAgent: request.headers.get('user-agent'),
+            ipAddress: clientIp,
+          });
+          await autoLinkGuestOrders({
+            userId: synced.userId,
+            email: synced.email,
+            phone: synced.phone,
+          }).catch(() => {});
+          redirectResponse.cookies.set({
+            name: CUSTOMER_SESSION_COOKIE,
+            value: session.sessionToken,
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            path: '/',
+            maxAge: CUSTOMER_SESSION_DURATION,
+          });
         } catch (dbErr) {
           console.warn('[AUTH_CALLBACK] Customer database synchronization deferred:', dbErr);
         }

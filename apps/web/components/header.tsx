@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCart } from '@/lib/cart-context';
@@ -24,6 +24,22 @@ export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isCustomerSignedIn, setIsCustomerSignedIn] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/session-status', { method: 'GET', cache: 'no-store', credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : { authenticated: false }))
+      .then((data: { authenticated?: boolean }) => {
+        if (active) setIsCustomerSignedIn(Boolean(data?.authenticated));
+      })
+      .catch(() => {
+        if (active) setIsCustomerSignedIn(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
 
   const navLinks = [
     { label: 'Shop All', href: '/shop' },
@@ -120,11 +136,20 @@ export function Header() {
               <Link
                 href="/account"
                 prefetch={true}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-stone-700 hover:text-brand-maroon hover:bg-brand-cream/80 transition-colors focus:outline-none"
+                data-testid="header-account-link"
+                data-authenticated={isCustomerSignedIn ? 'true' : 'false'}
+                className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-stone-700 hover:text-brand-maroon hover:bg-brand-cream/80 transition-colors focus:outline-none"
                 aria-label="My Account"
-                title="My Account"
+                title={isCustomerSignedIn ? 'My Account (Signed in)' : 'My Account / Sign in'}
               >
                 <UserIcon className="w-5 h-5" />
+                {isCustomerSignedIn && (
+                  <span
+                    aria-hidden="true"
+                    data-testid="header-account-active-dot"
+                    className="absolute top-2 right-2 w-2 h-2 rounded-full bg-emerald-600 ring-2 ring-brand-ivory"
+                  />
+                )}
               </Link>
 
               {/* Studio Admin Link (Hydrated only for signed-in Admin sessions) */}
@@ -226,7 +251,7 @@ export function Header() {
                 >
                   <span className="flex items-center gap-2.5">
                     <UserIcon className="w-4 h-4 text-brand-maroon" />
-                    <span>My Account / Login</span>
+                    <span>{isCustomerSignedIn ? 'My Account' : 'My Account / Login'}</span>
                   </span>
                   <ChevronRightIcon className="w-4 h-4 text-brand-maroon" />
                 </Link>
