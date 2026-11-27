@@ -18,7 +18,12 @@ const HIGH_RISK_SETTING_KEYS = new Set([
   'bankTransferThresholdPaise',
   'paymentApproverRoles',
   'isMerchantConfirmed',
+  'upiEnabled',
+  'bankTransferEnabled',
   'codEnabled',
+  'codBlockedPincodes',
+  'codRiskPhones',
+  'codBlockCustomised',
   'ownerAlertEmail',
   'ownerAlertWhatsapp',
 ]);

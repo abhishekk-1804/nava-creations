@@ -499,7 +499,12 @@ async function seedDemoCatalog() {
     const updatedSettings = {
       ...settingsObj,
       isMerchantConfirmed: true,
+      upiEnabled: true,
+      bankTransferEnabled: true,
       codEnabled: true,
+      codBlockedPincodes: [],
+      codRiskPhones: [],
+      codBlockCustomised: true,
       upiVpa: 'nava.creations@bharatpe',
       merchantName: 'NAVA CREATIONS',
       freeShippingThresholdPaise: 199900,

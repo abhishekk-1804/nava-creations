@@ -19,7 +19,12 @@ export interface StudioSettingsDto extends StorefrontContentSettings {
   merchantName: string;
   merchantQrUrl: string;
   isMerchantConfirmed: boolean;
+  upiEnabled: boolean;
+  bankTransferEnabled: boolean;
   codEnabled: boolean;
+  codBlockedPincodes: string[];
+  codRiskPhones: string[];
+  codBlockCustomised: boolean;
   codMaxPaise: number;
   codCourierChargePaise: number;
   codOtpThresholdPaise: number;
@@ -85,7 +90,12 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   merchantName: CONFIG.payment.merchantName,
   merchantQrUrl: CONFIG.payment.merchantQrUrl || '',
   isMerchantConfirmed: CONFIG.payment.isMerchantConfirmed,
+  upiEnabled: true,
+  bankTransferEnabled: true,
   codEnabled: CONFIG.payment.codEnabled,
+  codBlockedPincodes: [],
+  codRiskPhones: [],
+  codBlockCustomised: true,
   codMaxPaise: CONFIG.payment.codMaxPaise,
   codCourierChargePaise: CONFIG.payment.codCourierChargePaise,
   codOtpThresholdPaise: 250000, // ₹2,500
@@ -321,8 +331,36 @@ export class SettingsService {
       draft.isMerchantConfirmed = Boolean(updates.isMerchantConfirmed);
     }
 
+    if (updates.upiEnabled !== undefined) {
+      draft.upiEnabled = Boolean(updates.upiEnabled);
+    }
+
+    if (updates.bankTransferEnabled !== undefined) {
+      draft.bankTransferEnabled = Boolean(updates.bankTransferEnabled);
+    }
+
     if (updates.codEnabled !== undefined) {
       draft.codEnabled = Boolean(updates.codEnabled);
+    }
+
+    if (!draft.upiEnabled && !draft.codEnabled && !draft.bankTransferEnabled) {
+      throw new ValidationError('At least one payment method (UPI, COD, or Bank Transfer) must remain enabled.');
+    }
+
+    if (updates.codBlockedPincodes !== undefined) {
+      draft.codBlockedPincodes = Array.isArray(updates.codBlockedPincodes)
+        ? updates.codBlockedPincodes.map((p) => String(p).replace(/\D/g, '').slice(0, 6)).filter((p) => p.length === 6)
+        : [];
+    }
+
+    if (updates.codRiskPhones !== undefined) {
+      draft.codRiskPhones = Array.isArray(updates.codRiskPhones)
+        ? updates.codRiskPhones.map((p) => String(p).replace(/\D/g, '').slice(-10)).filter((p) => p.length === 10)
+        : [];
+    }
+
+    if (updates.codBlockCustomised !== undefined) {
+      draft.codBlockCustomised = Boolean(updates.codBlockCustomised);
     }
 
     if (updates.codMaxPaise !== undefined) {

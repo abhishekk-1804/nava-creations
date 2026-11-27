@@ -31,7 +31,12 @@ export default function AdminSettingsPage() {
   const [merchantQrUrl, setMerchantQrUrl] = useState('');
   const [isMerchantConfirmed, setIsMerchantConfirmed] = useState(false);
 
+  const [upiEnabled, setUpiEnabled] = useState(true);
+  const [bankTransferEnabled, setBankTransferEnabled] = useState(true);
   const [codEnabled, setCodEnabled] = useState(false);
+  const [codBlockedPincodesText, setCodBlockedPincodesText] = useState('');
+  const [codRiskPhonesText, setCodRiskPhonesText] = useState('');
+  const [codBlockCustomised, setCodBlockCustomised] = useState(true);
   const [codMaxRupees, setCodMaxRupees] = useState('');
   const [codCourierChargeRupees, setCodCourierChargeRupees] = useState('');
   const [freeShippingThresholdRupees, setFreeShippingThresholdRupees] = useState('');
@@ -96,7 +101,12 @@ export default function AdminSettingsPage() {
         setMerchantName(s.merchantName || '');
         setMerchantQrUrl(s.merchantQrUrl || '');
         setIsMerchantConfirmed(Boolean(s.isMerchantConfirmed));
+        setUpiEnabled(s.upiEnabled !== false);
+        setBankTransferEnabled(s.bankTransferEnabled !== false);
         setCodEnabled(Boolean(s.codEnabled));
+        setCodBlockedPincodesText(Array.isArray(s.codBlockedPincodes) ? s.codBlockedPincodes.join(', ') : '');
+        setCodRiskPhonesText(Array.isArray(s.codRiskPhones) ? s.codRiskPhones.join(', ') : '');
+        setCodBlockCustomised(s.codBlockCustomised !== false);
         setCodMaxRupees((s.codMaxPaise / 100).toString());
         setCodCourierChargeRupees((s.codCourierChargePaise / 100).toString());
         setFreeShippingThresholdRupees((s.freeShippingThresholdPaise / 100).toString());
@@ -173,7 +183,12 @@ export default function AdminSettingsPage() {
         merchantName: merchantName.trim(),
         merchantQrUrl: merchantQrUrl.trim(),
         isMerchantConfirmed,
+        upiEnabled,
+        bankTransferEnabled,
         codEnabled,
+        codBlockedPincodes: codBlockedPincodesText.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean),
+        codRiskPhones: codRiskPhonesText.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean),
+        codBlockCustomised,
         codMaxPaise: Math.round((parseFloat(codMaxRupees) || 0) * 100),
         codCourierChargePaise: Math.round((parseFloat(codCourierChargeRupees) || 0) * 100),
         freeShippingThresholdPaise: Math.round((parseFloat(freeShippingThresholdRupees) || 0) * 100),
@@ -227,7 +242,12 @@ export default function AdminSettingsPage() {
         'bankTransferThresholdPaise',
         'paymentApproverRoles',
         'isMerchantConfirmed',
+        'upiEnabled',
+        'bankTransferEnabled',
         'codEnabled',
+        'codBlockedPincodes',
+        'codRiskPhones',
+        'codBlockCustomised',
         'ownerAlertEmail',
         'ownerAlertWhatsapp',
       ];
@@ -679,24 +699,79 @@ export default function AdminSettingsPage() {
               </div>
             </div>
 
-            <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 flex items-center justify-between">
-              <div>
-                <span className="text-xs font-semibold text-stone-900 block">
-                  Enable Cash on Delivery (COD) Checkout Option
-                </span>
-                <span className="text-[11px] text-stone-500 block mt-0.5">
-                  When enabled, buyers can choose COD up to the ceiling limit with an additional courier fee.
-                </span>
+            <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-semibold text-stone-900 block">
+                    Enable Cash on Delivery (COD) Checkout Option
+                  </span>
+                  <span className="text-[11px] text-stone-500 block mt-0.5">
+                    When enabled, buyers can choose COD up to the ceiling limit with server-side pincode/product/risk rules.
+                  </span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={codEnabled}
+                    onChange={(e) => setCodEnabled(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={codEnabled}
-                  onChange={(e) => setCodEnabled(e.target.checked)}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
-              </label>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-stone-200">
+                <label className="flex items-center gap-2 text-xs text-stone-800">
+                  <input
+                    type="checkbox"
+                    checked={upiEnabled}
+                    onChange={(e) => setUpiEnabled(e.target.checked)}
+                    className="rounded text-brand-maroon"
+                  />
+                  Enable UPI QR Payment
+                </label>
+                <label className="flex items-center gap-2 text-xs text-stone-800">
+                  <input
+                    type="checkbox"
+                    checked={bankTransferEnabled}
+                    onChange={(e) => setBankTransferEnabled(e.target.checked)}
+                    className="rounded text-brand-maroon"
+                  />
+                  Enable Direct Bank Transfer (NEFT/RTGS)
+                </label>
+                <label className="flex items-center gap-2 text-xs text-stone-800 md:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={codBlockCustomised}
+                    onChange={(e) => setCodBlockCustomised(e.target.checked)}
+                    className="rounded text-brand-maroon"
+                  />
+                  Block COD for Made-to-Order / Customised items
+                </label>
+                <div>
+                  <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                    COD Blocked Pincodes (comma-separated 6-digit)
+                  </label>
+                  <input
+                    type="text"
+                    value={codBlockedPincodesText}
+                    onChange={(e) => setCodBlockedPincodesText(e.target.value)}
+                    placeholder="560099, 110001"
+                    className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                    COD Risk Phone Numbers (internal, comma-separated)
+                  </label>
+                  <input
+                    type="text"
+                    value={codRiskPhonesText}
+                    onChange={(e) => setCodRiskPhonesText(e.target.value)}
+                    placeholder="9876500001"
+                    className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>

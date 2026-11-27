@@ -515,6 +515,11 @@ model Payment {
   bankReference         String?       @map("bank_reference")
   courierAwb            String?       @map("courier_awb")
   collectedAt           DateTime?     @map("collected_at")
+  codRemittanceStatus   String?       @map("cod_remittance_status")
+  codRemittanceRef      String?       @map("cod_remittance_ref")
+  codRemittedAt         DateTime?     @map("cod_remitted_at")
+  codRemittedPaise      Int?          @map("cod_remitted_paise")
+  codRemittedByUserId   String?       @map("cod_remitted_by_user_id")
   createdAt             DateTime      @default(now()) @map("created_at")
   updatedAt             DateTime      @updatedAt @map("updated_at")
 

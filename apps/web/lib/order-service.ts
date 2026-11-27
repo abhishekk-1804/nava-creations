@@ -28,6 +28,7 @@ import {
 import { ValidationError, NotFoundError, ConflictError } from '@nava/shared';
 import { isDatabaseAvailable, CatalogService } from './catalog-service';
 import { PaymentService, UpiPaymentInstructionsResult, CodOrderResult } from './payment-service';
+import { evaluateCodEligibility } from './cod-eligibility';
 import { InventoryReservationService } from './inventory-reservation-service';
 import { PromotionService } from './promotion-service';
 import { SettingsService } from './settings-service';
@@ -621,6 +622,9 @@ export class OrderService {
         expiresAt: new Date(Date.now() + 86400000),
       } as any;
     } else if (input.paymentMethod === 'UPI_MERCHANT_QR') {
+      if (settings.upiEnabled === false) {
+        throw new ValidationError('UPI payment is currently disabled by store management.');
+      }
       if (!PaymentService.isUpiConfigured()) {
         throw new ValidationError(
           'Merchant UPI collection is not yet configured or approved by the business owner. Please select Cash on Delivery or contact our atelier via WhatsApp.'
@@ -635,6 +639,9 @@ export class OrderService {
         amountPaise: payablePaise,
       });
     } else if (input.paymentMethod === 'NET_BANKING_DIRECT') {
+      if (settings.bankTransferEnabled === false) {
+        throw new ValidationError('Direct bank transfer is currently disabled by store management.');
+      }
       if (payablePaise < settings.bankTransferThresholdPaise) {
         throw new ValidationError(
           `Direct bank transfer is enabled for orders of ₹${(settings.bankTransferThresholdPaise / 100).toLocaleString('en-IN')} or above.`
@@ -643,21 +650,25 @@ export class OrderService {
       initialOrderStatus = 'AWAITING_PAYMENT_VERIFICATION';
       initialPaymentStatus = 'INITIATED';
     } else {
-      // Cash on Delivery — Fail-Closed Invariant Validation (Gate C 3C)
-      const isCodEnabled = settings.codEnabled && CONFIG.payment.codEnabled;
-      const isPolicyApproved = CONFIG.payment.codPolicyApproved;
-      const maxCodPaise = settings.codMaxPaise || CONFIG.payment.codMaxPaise || 500000;
-
-      if (!isCodEnabled) {
-        throw new ValidationError('Cash on Delivery is currently disabled by store management.');
-      }
-      if (!isPolicyApproved) {
-        throw new ValidationError('Cash on Delivery policy is not approved by store management.');
-      }
-      if (payablePaise > maxCodPaise) {
-        throw new ValidationError(
-          `Cash on Delivery is only permitted for orders up to ₹${(maxCodPaise / 100).toLocaleString('en-IN')}. Current total: ₹${(payablePaise / 100).toLocaleString('en-IN')}. Please select UPI QR payment.`
-        );
+      // Cash on Delivery — Server-Side COD Eligibility Engine
+      const variantIds = input.items.map((i) => i.variantId);
+      const variantRows = await prisma.productVariant.findMany({
+        where: { id: { in: variantIds } },
+        include: {
+          product: {
+            select: { id: true, name: true, codEligibility: true, isMadeToOrder: true, isCustomisable: true },
+          },
+        },
+      });
+      const codCheck = evaluateCodEligibility({
+        settings,
+        payablePaise,
+        postalCode: input.shippingAddress.postalCode,
+        customerPhone: input.shippingAddress.phone,
+        products: variantRows.map((v) => v.product),
+      });
+      if (!codCheck.eligible) {
+        throw new ValidationError(codCheck.reason || 'Cash on Delivery is unavailable for this order.');
       }
 
       initialOrderStatus = 'PENDING_PAYMENT';
@@ -947,21 +958,23 @@ export class OrderService {
     const cleanGiftMessage = input.giftMessage ? sanitizeText(input.giftMessage).slice(0, 250) : null;
     const cleanCompanyName = input.companyName ? sanitizeText(input.companyName).slice(0, 120) : null;
 
-    if (input.paymentMethod === 'UPI_MERCHANT_QR' && !PaymentService.isUpiConfigured()) {
-      throw new ValidationError('Merchant UPI collection is not yet configured.');
+    if (input.paymentMethod === 'UPI_MERCHANT_QR' && (settings.upiEnabled === false || !PaymentService.isUpiConfigured())) {
+      throw new ValidationError('Merchant UPI collection is not enabled or configured.');
     }
-    if (input.paymentMethod === 'NET_BANKING_DIRECT' && quote.totalPaise < settings.bankTransferThresholdPaise) {
+    if (input.paymentMethod === 'NET_BANKING_DIRECT' && (settings.bankTransferEnabled === false || quote.totalPaise < settings.bankTransferThresholdPaise)) {
       throw new ValidationError(
         `Direct bank transfer is enabled only for orders of ₹${(settings.bankTransferThresholdPaise / 100).toLocaleString('en-IN')} or above.`
       );
     }
     if (input.paymentMethod === 'COD') {
-      if (!settings.codEnabled || !CONFIG.payment.codEnabled || !CONFIG.payment.codPolicyApproved) {
-        throw new ValidationError('Cash on Delivery is unavailable.');
-      }
-      const maxCod = settings.codMaxPaise || CONFIG.payment.codMaxPaise || 500000;
-      if (quote.totalPaise > maxCod) {
-        throw new ValidationError(`COD applies up to ₹${(maxCod / 100).toLocaleString('en-IN')}. Choose UPI or Bank Transfer.`);
+      const codCheck = evaluateCodEligibility({
+        settings,
+        payablePaise: quote.totalPaise,
+        postalCode: input.shippingAddress.postalCode,
+        customerPhone: quote.customerPhone,
+      });
+      if (!codCheck.eligible) {
+        throw new ValidationError(codCheck.reason || 'Cash on Delivery is unavailable.');
       }
     }
 
