@@ -66,6 +66,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Security & 2FA', href: '/admin/security', icon: ShieldCheckIcon },
       { label: 'Audit Logs', href: '/admin/audit', icon: ExternalLinkIcon },
       { label: 'System Health', href: '/admin/system', icon: ExternalLinkIcon },
+      { label: 'Go-Live Readiness', href: '/admin/readiness', icon: ShieldCheckIcon },
       { label: 'Danger Zone', href: '/admin/danger-zone', icon: ExternalLinkIcon },
     ],
   },
