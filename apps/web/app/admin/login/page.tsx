@@ -1,11 +1,15 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { LockIcon, ArrowRightIcon, AlertCircleIcon, CheckIcon } from '@/components/icons';
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import { sanitizeRedirectPath } from '@/lib/redirect-utils';
 
-export default function AdminLoginPage() {
+function AdminLoginForm() {
+  const searchParams = useSearchParams();
+  const rawNext = searchParams.get('next');
   const [authMode, setAuthMode] = useState<'credentials' | 'token'>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -14,7 +18,7 @@ export default function AdminLoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  // If already authenticated as administrator, redirect to /admin
+  // If already authenticated as administrator, redirect to safe ?next= or /admin
   useEffect(() => {
     let isMounted = true;
     async function checkExistingAdmin() {
@@ -23,7 +27,7 @@ export default function AdminLoginPage() {
           const supabase = createClient();
           const { data: { session } } = await supabase.auth.getSession();
           if (session?.user && isMounted) {
-            window.location.href = '/admin';
+            window.location.href = sanitizeRedirectPath(rawNext, '/admin');
             return;
           }
         }
@@ -36,7 +40,7 @@ export default function AdminLoginPage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [rawNext]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,16 +63,18 @@ export default function AdminLoginPage() {
         }
 
         if (data?.session) {
-          // Establish server-side admin session cookie for legacy API handlers
-          await fetch('/api/admin/auth', {
+          // Establish server-side admin session cookie & validate redirect target on server
+          const authRes = await fetch('/api/admin/auth', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: cleanEmail, password }),
-          }).catch(() => {});
+            body: JSON.stringify({ email: cleanEmail, password, next: rawNext }),
+          }).catch(() => null);
+          const authData = authRes ? await authRes.json().catch(() => ({})) : {};
+          const target = sanitizeRedirectPath(authData.redirectTo ?? rawNext, '/admin');
 
           setSuccess(true);
           setTimeout(() => {
-            window.location.href = '/admin';
+            window.location.href = target;
           }, 200);
           return;
         }
@@ -77,8 +83,8 @@ export default function AdminLoginPage() {
       // Fallback for local prototype verification / test runner environments
       const payload =
         authMode === 'credentials' && cleanEmail
-          ? { email: cleanEmail, password }
-          : { token: (token || password).trim() };
+          ? { email: cleanEmail, password, next: rawNext }
+          : { token: (token || password).trim(), next: rawNext };
 
       const res = await fetch('/api/admin/auth', {
         method: 'POST',
@@ -91,9 +97,10 @@ export default function AdminLoginPage() {
         throw new Error(data.error || 'Authentication failed');
       }
 
+      const target = sanitizeRedirectPath(data.redirectTo, '/admin');
       setSuccess(true);
       setTimeout(() => {
-        window.location.href = '/admin';
+        window.location.href = target;
       }, 200);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
@@ -235,5 +242,19 @@ export default function AdminLoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function AdminLoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-stone-900 flex items-center justify-center text-xs text-stone-400">
+          Loading studio sign-in...
+        </div>
+      }
+    >
+      <AdminLoginForm />
+    </Suspense>
   );
 }

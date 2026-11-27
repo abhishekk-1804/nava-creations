@@ -5,6 +5,7 @@ import { CONFIG } from '@/lib/config';
 import { authRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
 import { assertProductionSecrets } from '@/lib/env-validator';
+import { sanitizeRedirectPath } from '@/lib/redirect-utils';
 
 export async function POST(request: NextRequest) {
   try {
@@ -197,11 +198,18 @@ export async function POST(request: NextRequest) {
       userId: authenticatedAdminUser?.id,
     });
 
+    const rawNext =
+      typeof body.next === 'string'
+        ? body.next
+        : request.nextUrl.searchParams.get('next');
+    const redirectTo = sanitizeRedirectPath(rawNext, '/admin');
+
     const response = NextResponse.json({
       success: true,
       message: 'Administrative session established',
       role: session.role,
       expiresAt: session.expiresAt.toISOString(),
+      redirectTo,
     });
 
     response.cookies.set({

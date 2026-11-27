@@ -214,3 +214,8 @@
 
 ## V4 Section 9 & 10 — Documentation & Final Certification
 - **Handover Documentation (`docs/MANUAL_TEST_PLAN.md`, `docs/LAUNCH_CHECKLIST.md`, `docs/FINAL_REPORT_4.md`):** Added V4 manual QA walkthroughs (Studio Admin link, `/admin/content`, gifting/bulk controls, Owner Dashboard, and mobile `/admin/payments` bottom-sheet flow), V4 launch checklist items, and compiled `FINAL_REPORT_4.md` with commit hashes, `23 / 23` mutation results, updated test notes, and pre-launch owner actions.
+
+## V4 UX Fix — Studio Sign-In Link & Safe Post-Login Redirect
+- **Customer Login Discovery (`app/login/page.tsx`):** Added low-emphasis `"Studio team? Sign in here"` link (`min-h-[44px]`, keyboard focusable, WCAG AA contrast) pointing to `/admin/login` without altering customer authentication logic, cookies, or APIs.
+- **Server-Enforced Safe `?next=` Redirect (`app/api/admin/auth/route.ts`, `app/admin/login/page.tsx`):** Validated `next` on the server via `sanitizeRedirectPath(rawNext, '/admin')`, returning `redirectTo` and falling back to `/admin` for unsafe paths (`//evil.com`, `/\evil.com`, `http://`, `javascript:`).
+- **Certification (`e2e/v4-login-studio-access.spec.ts`):** Verified link presence/accessibility/contrast, default & safe `?next=` redirects, unsafe `?next=` fallback to `/admin`, negative test proving customer `/login` with admin credentials never sets `nava_admin_session` or unlocks `/admin`, and storefront `"Studio Admin"` visibility only after `/admin/login`.

@@ -293,6 +293,15 @@ function LoginForm() {
                 Join Atelier Account
               </Link>
             </div>
+            <div className="mt-2 pt-2 border-t border-stone-100 text-center">
+              <Link
+                href="/admin/login"
+                data-testid="studio-team-login-link"
+                className="inline-flex items-center justify-center min-h-[44px] px-2 text-xs text-stone-600 hover:text-brand-maroon underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-maroon rounded"
+              >
+                Studio team? Sign in here
+              </Link>
+            </div>
           </div>
         </div>
       </div>
