@@ -64,6 +64,21 @@ export interface StudioSettingsDto extends StorefrontContentSettings {
   upiLimitThresholdPaise: number;
   ownerAlertEmail: string;
   ownerAlertWhatsapp: string;
+  alertQuietStartIst: string;
+  alertQuietEndIst: string;
+  dailySummaryHourIst: string;
+  alertEvents: {
+    utrSubmitted: boolean;
+    paymentWaitingHours: number;
+    newEnquiry: boolean;
+    quoteAccepted: boolean;
+    lowStock: boolean;
+    failedNotification: boolean;
+    newReview: boolean;
+    highValueOrder: boolean;
+    newAdminDevice: boolean;
+  };
+  bankMatcherEnabled: boolean;
   adminIdleTimeoutMinutes: number;
   adminSessionMaxHours: number;
   require2faForApprovers: boolean;
@@ -135,6 +150,21 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   upiLimitThresholdPaise: 10000000, // ₹1,00,000
   ownerAlertEmail: '',
   ownerAlertWhatsapp: '',
+  alertQuietStartIst: '22:00',
+  alertQuietEndIst: '07:00',
+  dailySummaryHourIst: '09:00',
+  alertEvents: {
+    utrSubmitted: true,
+    paymentWaitingHours: 4,
+    newEnquiry: true,
+    quoteAccepted: true,
+    lowStock: true,
+    failedNotification: true,
+    newReview: true,
+    highValueOrder: true,
+    newAdminDevice: true,
+  },
+  bankMatcherEnabled: false,
   adminIdleTimeoutMinutes: 30,
   adminSessionMaxHours: 12,
   require2faForApprovers: false,
@@ -361,6 +391,25 @@ export class SettingsService {
 
     if (updates.codBlockCustomised !== undefined) {
       draft.codBlockCustomised = Boolean(updates.codBlockCustomised);
+    }
+
+    if (updates.alertQuietStartIst !== undefined) {
+      draft.alertQuietStartIst = String(updates.alertQuietStartIst || '').trim();
+    }
+    if (updates.alertQuietEndIst !== undefined) {
+      draft.alertQuietEndIst = String(updates.alertQuietEndIst || '').trim();
+    }
+    if (updates.dailySummaryHourIst !== undefined) {
+      draft.dailySummaryHourIst = String(updates.dailySummaryHourIst || '09:00').trim();
+    }
+    if (updates.alertEvents !== undefined && typeof updates.alertEvents === 'object') {
+      draft.alertEvents = {
+        ...draft.alertEvents,
+        ...updates.alertEvents,
+      };
+    }
+    if (updates.bankMatcherEnabled !== undefined) {
+      draft.bankMatcherEnabled = Boolean(updates.bankMatcherEnabled);
     }
 
     if (updates.codMaxPaise !== undefined) {

@@ -24,6 +24,35 @@ export function AdminShell({
 }) {
   const pathname = usePathname();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [unreadAlerts, setUnreadAlerts] = useState(0);
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [notifications, setNotifications] = useState<
+    { id: string; title: string; message: string; linkUrl: string | null; isRead: boolean; createdAt: string }[]
+  >([]);
+
+  useEffect(() => {
+    if (pathname === '/admin/login') return;
+    let active = true;
+    const loadAlerts = async () => {
+      try {
+        const res = await fetch('/api/admin/notifications', { cache: 'no-store' });
+        if (!res.ok || !active) return;
+        const data = await res.json();
+        if (active) {
+          setUnreadAlerts(Number(data.unreadCount) || 0);
+          setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
+        }
+      } catch {
+        // Ignore network errors on background poll
+      }
+    };
+    loadAlerts();
+    const timer = setInterval(loadAlerts, 30000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [pathname]);
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -142,6 +171,71 @@ export function AdminShell({
                 Studio Administration
               </span>
             </Link>
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="admin-notification-bell"
+                onClick={() => setAlertsOpen((v) => !v)}
+                aria-label="Owner notifications"
+                className="relative min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-stone-200 hover:bg-stone-800"
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                </svg>
+                {unreadAlerts > 0 && (
+                  <span
+                    data-testid="admin-notification-badge"
+                    className="absolute top-1.5 right-1.5 px-1.5 py-0.5 text-[10px] font-bold bg-red-600 text-white rounded-full leading-none"
+                  >
+                    {unreadAlerts}
+                  </span>
+                )}
+              </button>
+              {alertsOpen && (
+                <div
+                  data-testid="admin-notification-dropdown"
+                  className="absolute left-0 mt-2 w-72 bg-white text-stone-900 rounded-xl shadow-xl border border-stone-200 z-50 p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between border-b border-stone-100 pb-2">
+                    <span className="text-xs font-semibold">Alerts ({unreadAlerts} unread)</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch('/api/admin/notifications', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ action: 'mark_all_read' }),
+                        });
+                        setUnreadAlerts(0);
+                        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+                      }}
+                      className="text-[11px] text-brand-maroon font-semibold hover:underline"
+                    >
+                      Mark all read
+                    </button>
+                  </div>
+                  <div className="max-h-64 overflow-y-auto space-y-2 text-xs">
+                    {notifications.length === 0 ? (
+                      <p className="text-stone-500 py-2">No notifications yet.</p>
+                    ) : (
+                      notifications.slice(0, 8).map((n) => (
+                        <Link
+                          key={n.id}
+                          href={n.linkUrl || '/admin'}
+                          onClick={() => setAlertsOpen(false)}
+                          className={`block p-2 rounded border ${
+                            n.isRead ? 'bg-stone-50 border-stone-100' : 'bg-amber-50 border-amber-200'
+                          }`}
+                        >
+                          <div className="font-semibold text-stone-900">{n.title}</div>
+                          <div className="text-[11px] text-stone-600 line-clamp-2">{n.message}</div>
+                        </Link>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setMobileNavOpen(false)}

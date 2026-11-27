@@ -62,6 +62,11 @@ export function AdminPaymentQueueClient({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [queueFilter, setQueueFilter] = useState<'ALL' | 'LATE' | 'OVERDUE_24H' | 'AMOUNT_MISMATCH'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(true);
+  const [matchedOrderNumbers, setMatchedOrderNumbers] = useState<Record<string, string>>({});
+  const [matcherCsv, setMatcherCsv] = useState('');
+  const [matcherCols, setMatcherCols] = useState({ amountColumn: 'Amount', referenceColumn: 'Reference' });
+  const [matcherStatus, setMatcherStatus] = useState<string | null>(null);
 
   const formatPrice = (paise: number) =>
     new Intl.NumberFormat('en-IN', {
@@ -90,6 +95,14 @@ export function AdminPaymentQueueClient({
   useEffect(() => {
     fetchQueue();
   }, []);
+
+  useEffect(() => {
+    if (!autoRefreshEnabled) return;
+    const timer = setInterval(() => {
+      fetchQueue();
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [autoRefreshEnabled]);
 
   const executeRowDecision = async (lateResolution?: 'REFUND' | 'BACKORDER') => {
     if (!confirmDecision) return;
@@ -252,14 +265,95 @@ export function AdminPaymentQueueClient({
             ))}
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs text-stone-700 cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="payment-queue-autorefresh"
+                checked={autoRefreshEnabled}
+                onChange={(e) => setAutoRefreshEnabled(e.target.checked)}
+                className="rounded text-brand-maroon"
+              />
+              Auto-refresh (30s)
+            </label>
+            <input
+              type="text"
+              data-testid="payment-queue-search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search UTR, order ID, customer..."
+              className="text-xs border border-stone-300 rounded-lg px-3 py-1.5 bg-white text-stone-900 min-w-[220px]"
+            />
+          </div>
+        </div>
+
+        {/* Optional Bank Statement CSV Matcher (never auto-approves) */}
+        <div className="px-5 py-3 bg-stone-50/70 border-b border-stone-200 flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-semibold text-stone-700">Bank Statement Matcher (optional):</span>
           <input
             type="text"
-            data-testid="payment-queue-search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search UTR, order ID, customer..."
-            className="text-xs border border-stone-300 rounded-lg px-3 py-1.5 bg-white text-stone-900 min-w-[220px]"
+            value={matcherCols.amountColumn}
+            onChange={(e) => setMatcherCols((p) => ({ ...p, amountColumn: e.target.value }))}
+            placeholder="Amount column"
+            className="w-28 px-2 py-1 border border-stone-300 rounded bg-white"
           />
+          <input
+            type="text"
+            value={matcherCols.referenceColumn}
+            onChange={(e) => setMatcherCols((p) => ({ ...p, referenceColumn: e.target.value }))}
+            placeholder="Ref/UTR column"
+            className="w-28 px-2 py-1 border border-stone-300 rounded bg-white"
+          />
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            aria-label="Upload bank statement CSV"
+            data-testid="bank-matcher-file-input"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const text = await file.text();
+              setMatcherCsv(text);
+            }}
+            className="text-[11px]"
+          />
+          <button
+            type="button"
+            data-testid="bank-matcher-run-btn"
+            disabled={!matcherCsv}
+            onClick={async () => {
+              setMatcherStatus(null);
+              const res = await fetch('/api/admin/payments/bank-match', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  csvText: matcherCsv,
+                  amountColumn: matcherCols.amountColumn,
+                  referenceColumn: matcherCols.referenceColumn,
+                }),
+              });
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                setMatcherStatus(data.error || 'Matcher failed');
+                return;
+              }
+              const map: Record<string, string> = {};
+              for (const m of data.matches || []) {
+                map[m.orderNumber] = m.statementRef;
+              }
+              setMatchedOrderNumbers(map);
+              setMatcherStatus(`Matched ${Object.keys(map).length} pending order(s). Manual approval still required.`);
+            }}
+            className="px-3 py-1.5 bg-stone-800 text-white rounded font-semibold disabled:opacity-40"
+          >
+            Match CSV
+          </button>
+          {matcherStatus && <span className="text-stone-700" data-testid="bank-matcher-status">{matcherStatus}</span>}
+          {Object.keys(matchedOrderNumbers).length > 0 && (
+            <span className="px-2 py-0.5 bg-emerald-100 text-emerald-900 rounded font-semibold" data-testid="statement-match-badge">
+              Statement match: {Object.keys(matchedOrderNumbers).join(', ')}
+            </span>
+          )}
         </div>
 
         {(() => {

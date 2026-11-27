@@ -897,3 +897,19 @@ model SlugRedirect {
   @@index([productId])
   @@map("slug_redirects")
 }
+
+model AdminNotification {
+  id             String   @id @default(uuid())
+  eventType      String   @map("event_type")
+  title          String
+  message        String
+  severity       String   @default("INFO")
+  linkUrl        String?  @map("link_url")
+  isRead         Boolean  @default(false) @map("is_read")
+  channel        String   @default("IN_APP")
+  deliveryStatus String   @default("DELIVERED") @map("delivery_status")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([isRead, createdAt])
+  @@map("admin_notifications")
+}

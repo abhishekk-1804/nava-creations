@@ -37,6 +37,7 @@ Migrations included on `feat/nava-v2`:
 4. `packages/db/prisma/migrations/2026112701_v5_part1_security_and_staff/migration.sql` — V5 Part 1 additive columns on `users` (`totp_secret_encrypted`, `totp_enabled`, `totp_recovery_hashes`, `must_change_password`, `last_login_at`) and `admin_sessions` (`last_seen_at`, `totp_verified_at`, `reauth_at`).
 5. `packages/db/prisma/migrations/2026112702_v5_part2_products_and_media/migration.sql` — V5 Part 2 additive columns on `products` & `product_variants` plus `slug_redirects` table with `nava_app_all` RLS policy.
 6. `packages/db/prisma/migrations/2026112703_v5_part3_cod_and_payment_methods/migration.sql` — V5 Part 3 additive COD courier remittance columns on `payments` (`cod_remittance_status`, `cod_remittance_ref`, `cod_remitted_at`, `cod_remitted_paise`, `cod_remitted_by_user_id`).
+7. `packages/db/prisma/migrations/2026112704_v5_part5_owner_alerts/migration.sql` — V5 Part 5 `admin_notifications` table with `nava_app_all` RLS policy.
 
 ```bash
 # Apply to target real database using DIRECT_URL (nava_migrator / table owner)
