@@ -71,6 +71,43 @@ export default function CheckoutPage() {
     gstin: '',
   });
   const [giftOptionsOpen, setGiftOptionsOpen] = useState(false);
+  const [codEligibility, setCodEligibility] = useState<{ eligible: boolean; reason: string | null }>({
+    eligible: true,
+    reason: null,
+  });
+
+  useEffect(() => {
+    if (items.length === 0) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/checkout/cod-eligibility', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            postalCode: formData.postalCode,
+            phone: formData.phone,
+            payablePaise: subtotalPaise,
+            productIds: items.map((item) => item.productId),
+          }),
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { eligible: boolean; reason: string | null };
+        if (!cancelled) {
+          setCodEligibility({ eligible: Boolean(data.eligible), reason: data.reason || null });
+          if (!data.eligible && formData.paymentMethod === 'COD') {
+            setFormData((prev) => ({ ...prev, paymentMethod: 'UPI_MERCHANT_QR' }));
+          }
+        }
+      } catch {
+        // Non-blocking fallback; server still enforces on order creation
+      }
+    }, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [formData.postalCode, formData.phone, subtotalPaise, items, formData.paymentMethod]);
 
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
@@ -745,6 +782,7 @@ export default function CheckoutPage() {
   }
 
   const codDisabledByCap = totalPayablePaise > paymentSettings.codMaxPaise;
+  const codDisabled = codDisabledByCap || !codEligibility.eligible;
   const primaryButtonLabel = isSubmitting
     ? 'Processing Order...'
     : isFullyPaidByWallet
@@ -1352,14 +1390,14 @@ export default function CheckoutPage() {
                     formData.paymentMethod === 'COD'
                       ? 'border-brand-maroon bg-brand-cream/40 ring-1 ring-brand-maroon'
                       : 'border-stone-200 hover:border-stone-300'
-                  } ${codDisabledByCap ? 'opacity-65' : ''}`}
+                  } ${codDisabled ? 'opacity-65' : ''}`}
                 >
                   <label className="flex items-start gap-3 p-4 cursor-pointer min-h-[44px]">
                     <input
                       type="radio"
                       name="paymentMethod"
                       value="COD"
-                      disabled={codDisabledByCap}
+                      disabled={codDisabled}
                       checked={formData.paymentMethod === 'COD'}
                       onChange={handleInputChange}
                       className="mt-1 text-brand-maroon focus:ring-brand-maroon h-4 w-4"
@@ -1375,15 +1413,17 @@ export default function CheckoutPage() {
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-stone-600">
+                      <p className="text-xs text-stone-600" data-testid={codDisabled ? 'cod-ineligible-reason' : undefined}>
                         {codDisabledByCap
-                          ? `Available for orders up to ${formatPrice(paymentSettings.codMaxPaise)}.`
+                          ? `Available for orders up to ${formatPrice(paymentSettings.codMaxPaise)}. Please pay via UPI.`
+                          : !codEligibility.eligible && codEligibility.reason
+                          ? codEligibility.reason
                           : 'Pay in cash when your parcel arrives.'}
                       </p>
                     </div>
                   </label>
 
-                  {formData.paymentMethod === 'COD' && !codDisabledByCap && (
+                  {formData.paymentMethod === 'COD' && !codDisabled && (
                     <div className="px-4 pb-4 pt-2 border-t border-brand-sand/50 space-y-2.5 text-xs">
                       {needsCodOtpSafeguard ? (
                         <div

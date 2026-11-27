@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdminSession } from '@/lib/auth';
 import { CatalogService, DatabaseUnavailableError } from '@/lib/catalog-service';
+import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
+import { prisma } from '@nava/db';
 import { ValidationError, NotFoundError } from '@nava/shared';
 
 export async function POST(
@@ -25,6 +27,11 @@ export async function POST(
     const { variantId } = await params;
     const body = await request.json();
     await CatalogService.updateInventory(variantId, body.availableQty, body.safetyStock);
+    const variant = await prisma.productVariant.findUnique({
+      where: { id: variantId },
+      select: { product: { select: { slug: true } } },
+    });
+    revalidateCatalogPaths([variant?.product?.slug]);
     return NextResponse.json({ success: true, message: 'Inventory updated successfully' }, { status: 200 });
   } catch (error) {
     if (error instanceof DatabaseUnavailableError) {

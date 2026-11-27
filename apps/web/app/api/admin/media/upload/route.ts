@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@nava/db';
 import { ValidationError } from '@nava/shared';
 import { verifyAdminSession } from '@/lib/auth';
+import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
 import {
   getImageStorageAdapter,
   processAndValidateImage,
@@ -59,6 +60,8 @@ export async function POST(request: NextRequest) {
           isPrimary: makePrimary,
         },
       });
+      const prod = await prisma.product.findUnique({ where: { id: productId }, select: { slug: true } });
+      revalidateCatalogPaths([prod?.slug]);
     }
 
     return NextResponse.json(

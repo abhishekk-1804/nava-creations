@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdminSession } from '@/lib/auth';
 import { CatalogService, DatabaseUnavailableError } from '@/lib/catalog-service';
+import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
 import { ValidationError, ConflictError, NotFoundError } from '@nava/shared';
 
 export async function POST(request: NextRequest) {
@@ -16,6 +17,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const product = await CatalogService.createProduct(body);
+    revalidateCatalogPaths([product.slug]);
     return NextResponse.json({ product }, { status: 201 });
   } catch (error) {
     if (error instanceof DatabaseUnavailableError) {

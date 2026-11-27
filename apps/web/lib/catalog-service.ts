@@ -1456,6 +1456,21 @@ export class CatalogService {
 
     await prisma.$transaction(async (tx) => {
       await tx.product.update({ where: { id }, data });
+      if (data.pricePaise !== undefined) {
+        const activeVariants = await tx.productVariant.findMany({
+          where: { productId: id, isActive: true },
+          select: { id: true },
+        });
+        if (activeVariants.length === 1 && activeVariants[0]) {
+          await tx.productVariant.update({
+            where: { id: activeVariants[0].id },
+            data: {
+              pricePaise: data.pricePaise,
+              ...(data.compareAtPricePaise !== undefined ? { mrpPaise: data.compareAtPricePaise ?? data.pricePaise } : {}),
+            },
+          });
+        }
+      }
       if (nextSlug) {
         await tx.slugRedirect.upsert({
           where: { oldSlug: existing.slug },

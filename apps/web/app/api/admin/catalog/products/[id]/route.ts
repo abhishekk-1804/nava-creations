@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdminSession } from '@/lib/auth';
 import { CatalogService, DatabaseUnavailableError } from '@/lib/catalog-service';
+import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
+import { prisma } from '@nava/db';
 import { ValidationError, NotFoundError, ConflictError } from '@nava/shared';
 
 export async function PUT(
@@ -17,8 +19,11 @@ export async function PUT(
 
   try {
     const { id } = await params;
+    const before = await prisma.product.findUnique({ where: { id }, select: { slug: true } });
     const body = await request.json();
     await CatalogService.updateProduct(id, body);
+    const after = await prisma.product.findUnique({ where: { id }, select: { slug: true } });
+    revalidateCatalogPaths([before?.slug, after?.slug]);
     return NextResponse.json({ success: true, message: 'Product updated successfully' }, { status: 200 });
   } catch (error) {
     if (error instanceof DatabaseUnavailableError) {
@@ -56,7 +61,9 @@ export async function DELETE(
 
   try {
     const { id } = await params;
+    const before = await prisma.product.findUnique({ where: { id }, select: { slug: true } });
     await CatalogService.archiveProduct(id);
+    revalidateCatalogPaths([before?.slug]);
     return NextResponse.json({ success: true, message: 'Product archived successfully' }, { status: 200 });
   } catch (error) {
     if (error instanceof DatabaseUnavailableError) {

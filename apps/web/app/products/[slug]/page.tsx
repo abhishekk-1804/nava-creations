@@ -10,8 +10,8 @@ import { ProductDetailView } from '@/components/product-detail-view';
 import { ChevronRightIcon } from '@/components/icons';
 import { safeJsonLd } from '@/lib/json-ld';
 
-// Dynamic rendering so scheduled publishAt, archival, and slug redirects take effect immediately
-export const dynamic = 'force-dynamic';
+// Time-based ISR (1 hour) paired with on-demand revalidatePath() on product/image/stock mutations
+export const revalidate = 3600;
 
 interface ProductPageProps {
   params: Promise<{ slug: string }>;

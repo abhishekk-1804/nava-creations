@@ -3,11 +3,28 @@ import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
 import { verifyPassword } from '@/lib/customer-auth';
 import { verifyTotpCode, verifyAndConsumeRecoveryCode } from '@/lib/totp-service';
+import { MemoryRateLimiter } from '@/lib/rate-limiter';
+import { resolveClientIp } from '@/lib/proxy-trust';
+
+const reauthLimiter = new MemoryRateLimiter();
+const REAUTH_MAX_ATTEMPTS = 5;
+const REAUTH_WINDOW_MS = 15 * 60 * 1000;
+const UNIFORM_REAUTH_ERROR = 'Invalid credentials for re-authentication.';
 
 export async function POST(request: NextRequest) {
   const session = await verifyAdminSession(request);
   if (!session || !session.sessionId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const clientIp = resolveClientIp(request).clientIp;
+  const limitKey = `admin-reauth:${session.userId}:${clientIp}`;
+  const currentCheck = reauthLimiter.check(limitKey, REAUTH_MAX_ATTEMPTS, REAUTH_WINDOW_MS);
+  if (!currentCheck.allowed) {
+    return NextResponse.json(
+      { error: 'Too many failed re-authentication attempts. Please try again later.' },
+      { status: 429, headers: { 'Retry-After': String(currentCheck.resetInSeconds) } }
+    );
   }
 
   const body = (await request.json().catch(() => ({}))) as {
@@ -17,7 +34,8 @@ export async function POST(request: NextRequest) {
   };
   const password = typeof body.password === 'string' ? body.password : '';
   if (!password) {
-    return NextResponse.json({ error: 'Current password is required for re-authentication.' }, { status: 400 });
+    reauthLimiter.recordFailure(limitKey, REAUTH_WINDOW_MS);
+    return NextResponse.json({ error: UNIFORM_REAUTH_ERROR }, { status: 401 });
   }
 
   const user = await prisma.user.findUnique({
@@ -33,12 +51,14 @@ export async function POST(request: NextRequest) {
   });
 
   if (!user || !user.isActive || !user.passwordHash) {
-    return NextResponse.json({ error: 'Password re-authentication is unavailable for this account.' }, { status: 403 });
+    reauthLimiter.recordFailure(limitKey, REAUTH_WINDOW_MS);
+    return NextResponse.json({ error: UNIFORM_REAUTH_ERROR }, { status: 401 });
   }
 
   const ok = await verifyPassword(password, user.passwordHash);
   if (!ok) {
-    return NextResponse.json({ error: 'Incorrect password.' }, { status: 401 });
+    reauthLimiter.recordFailure(limitKey, REAUTH_WINDOW_MS);
+    return NextResponse.json({ error: UNIFORM_REAUTH_ERROR }, { status: 401 });
   }
 
   if (user.totpEnabled && user.totpSecretEncrypted) {
@@ -50,9 +70,12 @@ export async function POST(request: NextRequest) {
         ? await verifyAndConsumeRecoveryCode(user.id, rec)
         : false;
     if (!valid2fa) {
-      return NextResponse.json({ error: 'Valid 2FA code required for re-authentication.' }, { status: 401 });
+      reauthLimiter.recordFailure(limitKey, REAUTH_WINDOW_MS);
+      return NextResponse.json({ error: UNIFORM_REAUTH_ERROR }, { status: 401 });
     }
   }
+
+  reauthLimiter.reset(limitKey);
 
   const now = new Date();
   await prisma.adminSession.update({

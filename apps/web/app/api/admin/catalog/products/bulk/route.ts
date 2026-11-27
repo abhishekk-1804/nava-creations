@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
+import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
 
 const ALLOWED_ROLES = new Set(['SUPER_ADMIN', 'STORE_MANAGER', 'CATALOG_EDITOR']);
 const REAUTH_WINDOW_MS = 5 * 60 * 1000;
@@ -53,6 +54,7 @@ export async function POST(request: NextRequest) {
       where: { id: { in: productIds } },
       data: { status: 'PUBLISHED', archivedAt: null },
     });
+    revalidateCatalogPaths([]);
     return NextResponse.json({ success: true, updatedCount: productIds.length });
   }
 
@@ -66,6 +68,7 @@ export async function POST(request: NextRequest) {
         where: { variant: { productId: { in: productIds } } },
       });
     });
+    revalidateCatalogPaths([]);
     return NextResponse.json({ success: true, updatedCount: productIds.length });
   }
 
@@ -133,6 +136,7 @@ export async function POST(request: NextRequest) {
       });
     });
 
+    revalidateCatalogPaths([]);
     return NextResponse.json({ success: true, updatedCount: previewItems.length, items: previewItems });
   }
 

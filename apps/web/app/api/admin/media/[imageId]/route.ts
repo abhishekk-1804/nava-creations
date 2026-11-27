@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
+import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
 import { getImageStorageAdapter } from '@/lib/image-storage';
 
 const ALLOWED_ROLES = new Set(['SUPER_ADMIN', 'STORE_MANAGER', 'CATALOG_EDITOR']);
@@ -26,7 +27,7 @@ export async function DELETE(
   // Prevent removing the last photo from a published product
   const product = await prisma.product.findUnique({
     where: { id: img.productId },
-    select: { status: true, _count: { select: { images: true } } },
+    select: { slug: true, status: true, _count: { select: { images: true } } },
   });
   if (product?.status === 'PUBLISHED' && product._count.images <= 1) {
     return NextResponse.json(
@@ -45,5 +46,6 @@ export async function DELETE(
   }
 
   await prisma.productImage.delete({ where: { id: imageId } });
+  revalidateCatalogPaths([product?.slug]);
   return NextResponse.json({ success: true });
 }
