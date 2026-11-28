@@ -49,3 +49,52 @@ export async function DELETE(
   revalidateCatalogPaths([product?.slug]);
   return NextResponse.json({ success: true });
 }
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ imageId: string }> }
+) {
+  const session = await verifyAdminSession(request);
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  if (!ALLOWED_ROLES.has(session.role)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+
+  const { imageId } = await params;
+  const img = await prisma.productImage.findUnique({ where: { id: imageId } });
+  if (!img) {
+    return NextResponse.json({ error: 'Image not found' }, { status: 404 });
+  }
+
+  const body = (await request.json().catch(() => ({}))) as {
+    isPrimary?: boolean;
+    displayOrder?: number;
+    altText?: string | null;
+  };
+
+  if (body.isPrimary) {
+    await prisma.productImage.updateMany({
+      where: { productId: img.productId },
+      data: { isPrimary: false },
+    });
+  }
+
+  const updated = await prisma.productImage.update({
+    where: { id: imageId },
+    data: {
+      ...(body.isPrimary !== undefined ? { isPrimary: Boolean(body.isPrimary) } : {}),
+      ...(typeof body.displayOrder === 'number' ? { displayOrder: Math.round(body.displayOrder) } : {}),
+      ...(body.altText !== undefined ? { altText: body.altText ? String(body.altText).trim() : null } : {}),
+    },
+  });
+
+  const product = await prisma.product.findUnique({
+    where: { id: img.productId },
+    select: { slug: true },
+  });
+  revalidateCatalogPaths([product?.slug]);
+
+  return NextResponse.json({ success: true, image: updated });
+}

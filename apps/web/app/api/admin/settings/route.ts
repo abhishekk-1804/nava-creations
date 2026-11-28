@@ -22,6 +22,8 @@ const HIGH_RISK_SETTING_KEYS = new Set([
   'bankTransferEnabled',
   'codEnabled',
   'codBlockedPincodes',
+  'codAllowedPincodes',
+  'codBlockedCategoryIds',
   'codRiskPhones',
   'codBlockCustomised',
   'ownerAlertEmail',

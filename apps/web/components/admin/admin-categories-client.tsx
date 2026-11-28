@@ -70,6 +70,13 @@ export default function AdminCategoriesPage() {
       setErrorMessage('Please provide a category name.');
       return;
     }
+    const normalizedNew = newName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    const nearDup = categories.find(
+      (c) => c.name.toLowerCase().replace(/[^a-z0-9]/g, '') === normalizedNew
+    );
+    if (nearDup && !window.confirm(`A similar category "${nearDup.name}" already exists. Create anyway?`)) {
+      return;
+    }
 
     setIsSubmitting(true);
     try {

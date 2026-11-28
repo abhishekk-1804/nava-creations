@@ -362,25 +362,35 @@ export default function AdminOrdersPage() {
           </Link>
           {[
             { label: 'All', value: 'ALL' },
+            { label: 'Pending Payment', value: 'PENDING_PAYMENT' },
             { label: 'Awaiting Verification', value: 'AWAITING_PAYMENT_VERIFICATION' },
             { label: 'Confirmed', value: 'PAYMENT_CONFIRMED' },
             { label: 'Processing', value: 'PROCESSING' },
             { label: 'Shipped', value: 'SHIPPED' },
+            { label: 'Delivered', value: 'DELIVERED' },
             { label: 'Returns & Exchanges', value: 'RETURN_REQUESTED' },
             { label: 'Cancelled', value: 'CANCELLED' },
-          ].map((tab) => (
-            <button
-              key={tab.value}
-              onClick={() => React.startTransition(() => setStatusFilter(tab.value))}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                statusFilter === tab.value
-                  ? 'bg-brand-maroon text-white shadow-sm'
-                  : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-50'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+          ].map((tab) => {
+            const tabCount =
+              tab.value === 'ALL'
+                ? orders.length
+                : orders.filter((o) => o.status === tab.value).length;
+            return (
+              <button
+                key={tab.value}
+                type="button"
+                data-testid={`orders-tab-${tab.value.toLowerCase()}`}
+                onClick={() => setStatusFilter(tab.value)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  statusFilter === tab.value
+                    ? 'bg-brand-maroon text-white'
+                    : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
+                }`}
+              >
+                {tab.label} ({tabCount})
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -515,6 +525,34 @@ export default function AdminOrdersPage() {
             >
               <span>Bulk Shipping Labels</span>
             </Link>
+            <button
+              type="button"
+              data-testid="orders-bulk-mark-packed-btn"
+              onClick={async () => {
+                const eligible = orders
+                  .filter((o) => o.status === 'PAYMENT_CONFIRMED' || (o.paymentMethod === 'COD' && o.status === 'PENDING_PAYMENT'))
+                  .map((o) => o.orderNumber);
+                if (eligible.length === 0) {
+                  setActionMessage('No confirmed/COD pending orders to mark as packed.');
+                  return;
+                }
+                const res = await fetch('/api/admin/orders/bulk', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ orderNumbers: eligible, action: 'MARK_PACKED' }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok) {
+                  setActionMessage(`Marked ${data.updatedCount} order(s) as Processing / Packed.`);
+                  fetchOrders(statusFilter);
+                } else {
+                  setErrorMessage(data.error || 'Bulk mark packed failed');
+                }
+              }}
+              className="px-3 py-1.5 bg-blue-700 text-white rounded-lg text-xs font-semibold hover:bg-blue-800 shadow-sm"
+            >
+              Bulk Mark Packed
+            </button>
           </div>
         </div>
 
@@ -968,7 +1006,20 @@ export default function AdminOrdersPage() {
                   <option value="BlueDart Express">BlueDart Express (Air Priority)</option>
                   <option value="Delhivery">Delhivery Direct</option>
                   <option value="DTDC Express">DTDC Express Premium</option>
+                  <option value="India Post">India Post Speed Post</option>
                 </select>
+                {courierAwb.trim() && (
+                  <p className="text-[11px] text-stone-600 mt-1" data-testid="courier-tracking-preview">
+                    Tracking URL:{' '}
+                    {selectedCourier.includes('BlueDart')
+                      ? `https://www.bluedart.com/tracking?trackFor=0&trackNo=${encodeURIComponent(courierAwb.trim())}`
+                      : selectedCourier.includes('Delhivery')
+                      ? `https://www.delhivery.com/track/package/${encodeURIComponent(courierAwb.trim())}`
+                      : selectedCourier.includes('DTDC')
+                      ? `https://www.dtdc.in/tracking.asp?strCnno=${encodeURIComponent(courierAwb.trim())}`
+                      : `https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx?consignment=${encodeURIComponent(courierAwb.trim())}`}
+                  </p>
+                )}
               </div>
 
               <div>

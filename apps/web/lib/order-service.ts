@@ -656,7 +656,7 @@ export class OrderService {
         where: { id: { in: variantIds } },
         include: {
           product: {
-            select: { id: true, name: true, codEligibility: true, isMadeToOrder: true, isCustomisable: true },
+            select: { id: true, name: true, categoryId: true, codEligibility: true, isMadeToOrder: true, isCustomisable: true },
           },
         },
       });

@@ -13,6 +13,8 @@ import {
 export interface StudioSettingsDto extends StorefrontContentSettings {
   whatsappNumber: string;
   whatsappDisplay: string;
+  whatsappSecondaryNumber: string;
+  whatsappSecondaryDisplay: string;
   supportPhone?: string;
   instagramHandle: string;
   upiVpa: string;
@@ -23,6 +25,8 @@ export interface StudioSettingsDto extends StorefrontContentSettings {
   bankTransferEnabled: boolean;
   codEnabled: boolean;
   codBlockedPincodes: string[];
+  codAllowedPincodes: string[];
+  codBlockedCategoryIds: string[];
   codRiskPhones: string[];
   codBlockCustomised: boolean;
   codMaxPaise: number;
@@ -110,6 +114,8 @@ const globalForSettings = globalThis as unknown as {
 const BASELINE_SETTINGS: StudioSettingsDto = {
   whatsappNumber: CONFIG.whatsapp.number,
   whatsappDisplay: CONFIG.whatsapp.displayNumber,
+  whatsappSecondaryNumber: CONFIG.studioDesk.number,
+  whatsappSecondaryDisplay: CONFIG.studioDesk.displayNumber,
   instagramHandle: CONFIG.social.instagramHandle,
   upiVpa: CONFIG.payment.upiVpa || '',
   merchantName: CONFIG.payment.merchantName,
@@ -119,6 +125,8 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   bankTransferEnabled: true,
   codEnabled: CONFIG.payment.codEnabled,
   codBlockedPincodes: [],
+  codAllowedPincodes: [],
+  codBlockedCategoryIds: [],
   codRiskPhones: [],
   codBlockCustomised: true,
   codMaxPaise: CONFIG.payment.codMaxPaise,
@@ -402,6 +410,26 @@ export class SettingsService {
       draft.codBlockedPincodes = Array.isArray(updates.codBlockedPincodes)
         ? updates.codBlockedPincodes.map((p) => String(p).replace(/\D/g, '').slice(0, 6)).filter((p) => p.length === 6)
         : [];
+    }
+
+    if (updates.codAllowedPincodes !== undefined) {
+      draft.codAllowedPincodes = Array.isArray(updates.codAllowedPincodes)
+        ? updates.codAllowedPincodes.map((p) => String(p).replace(/\D/g, '').slice(0, 6)).filter((p) => p.length === 6)
+        : [];
+    }
+
+    if (updates.codBlockedCategoryIds !== undefined) {
+      draft.codBlockedCategoryIds = Array.isArray(updates.codBlockedCategoryIds)
+        ? updates.codBlockedCategoryIds.map((c) => String(c).trim()).filter(Boolean)
+        : [];
+    }
+
+    if (updates.whatsappSecondaryNumber !== undefined) {
+      draft.whatsappSecondaryNumber = String(updates.whatsappSecondaryNumber || '').replace(/\D/g, '').slice(0, 15);
+    }
+
+    if (updates.whatsappSecondaryDisplay !== undefined) {
+      draft.whatsappSecondaryDisplay = String(updates.whatsappSecondaryDisplay || '').trim();
     }
 
     if (updates.codRiskPhones !== undefined) {

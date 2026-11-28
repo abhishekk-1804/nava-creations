@@ -33,6 +33,8 @@ export interface AdminEditProductInitial {
   publishAt?: string;
   seoTitle?: string;
   seoDescription?: string;
+  tags?: string[];
+  weightGrams?: number | null;
   images?: AdminEditProductImage[];
 }
 
@@ -83,6 +85,10 @@ export default function AdminEditProductPage({
   const [publishAt, setPublishAt] = useState(initialProduct?.publishAt || '');
   const [seoTitle, setSeoTitle] = useState(initialProduct?.seoTitle || '');
   const [seoDescription, setSeoDescription] = useState(initialProduct?.seoDescription || '');
+  const [tagsText, setTagsText] = useState((initialProduct?.tags || []).join(', '));
+  const [weightGrams, setWeightGrams] = useState(
+    initialProduct?.weightGrams != null ? String(initialProduct.weightGrams) : ''
+  );
   const [images, setImages] = useState<AdminEditProductImage[]>(initialProduct?.images || []);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
@@ -150,6 +156,8 @@ export default function AdminEditProductPage({
           publishAt: publishAt ? new Date(publishAt).toISOString() : null,
           seoTitle: seoTitle.trim() || null,
           seoDescription: seoDescription.trim() || null,
+          tags: tagsText.split(',').map((t) => t.trim()).filter(Boolean),
+          weightGrams: weightGrams.trim() ? parseInt(weightGrams, 10) : null,
         }),
       });
 
@@ -417,6 +425,27 @@ export default function AdminEditProductPage({
               )}
             </div>
             <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Tags (comma-separated)</label>
+              <input
+                type="text"
+                value={tagsText}
+                onChange={(e) => setTagsText(e.target.value)}
+                placeholder="bridal, kundan, silk-thread"
+                className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Weight (grams)</label>
+              <input
+                type="number"
+                min={0}
+                value={weightGrams}
+                onChange={(e) => setWeightGrams(e.target.value)}
+                placeholder="e.g. 120"
+                className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none"
+              />
+            </div>
+            <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">SEO Title</label>
               <input
                 type="text"
@@ -437,8 +466,22 @@ export default function AdminEditProductPage({
           </div>
 
           <div className="pt-2 border-t border-stone-100 space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-semibold text-stone-700">Product Photos ({images.length})</label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <label className="block text-xs font-semibold text-stone-700">Product Photos ({images.length})</label>
+                <span
+                  data-testid="product-photos-checklist"
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                    images.length >= 3
+                      ? 'bg-emerald-100 text-emerald-900'
+                      : images.length >= 1
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'bg-rose-100 text-rose-900'
+                  }`}
+                >
+                  Photos {images.length}/4 {images.length < 3 ? '(add more angles)' : 'Ready'}
+                </span>
+              </div>
               <label className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 border border-stone-300 rounded text-xs font-semibold text-stone-800 cursor-pointer">
                 {uploadingPhoto ? 'Uploading...' : 'Upload Photo (WebP/JPEG/PNG)'}
                 <input
@@ -472,27 +515,124 @@ export default function AdminEditProductPage({
               </label>
             </div>
             {images.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                {images.map((img) => (
-                  <div key={img.id} className="relative border border-stone-200 rounded p-1.5 bg-stone-50">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+                {images.map((img, idx) => (
+                  <div key={img.id} className="relative border border-stone-200 rounded-lg p-2 bg-stone-50 space-y-1.5">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={img.url} alt={img.altText || name} className="w-full h-24 object-cover rounded" />
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setError(null);
-                        const delRes = await fetch(`/api/admin/media/${img.id}`, { method: 'DELETE' });
-                        const delData = await delRes.json().catch(() => ({}));
-                        if (!delRes.ok) {
-                          setError(delData.error || 'Could not remove photo');
-                          return;
-                        }
-                        setImages((prev) => prev.filter((x) => x.id !== img.id));
+                    <input
+                      type="text"
+                      defaultValue={img.altText || ''}
+                      placeholder="Alt text..."
+                      aria-label={`Alt text for photo ${idx + 1}`}
+                      onBlur={async (e) => {
+                        const val = e.target.value.trim();
+                        await fetch(`/api/admin/media/${img.id}`, {
+                          method: 'PATCH',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ altText: val }),
+                        });
+                        setImages((prev) => prev.map((x) => (x.id === img.id ? { ...x, altText: val } : x)));
+                      }}
+                      className="w-full px-2 py-1 text-[11px] border border-stone-300 rounded bg-white"
+                    />
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={img.isPrimary}
+                        onClick={async () => {
+                          const res = await fetch(`/api/admin/media/${img.id}`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ isPrimary: true }),
+                          });
+                          if (res.ok) {
+                            setImages((prev) => prev.map((x) => ({ ...x, isPrimary: x.id === img.id })));
+                          }
+                        }}
+                        className={`px-2 py-1 rounded text-[10px] font-semibold ${
+                          img.isPrimary ? 'bg-brand-maroon text-white' : 'bg-white border border-stone-300 text-stone-700'
+                        }`}
+                      >
+                        {img.isPrimary ? 'Primary' : 'Set Primary'}
+                      </button>
+                      {idx > 0 && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const prevImg = images[idx - 1];
+                            if (!prevImg) return;
+                            await Promise.all([
+                              fetch(`/api/admin/media/${img.id}`, {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ displayOrder: idx - 1 }),
+                              }),
+                              fetch(`/api/admin/media/${prevImg.id}`, {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ displayOrder: idx }),
+                              }),
+                            ]);
+                            setImages((prev) => {
+                              const copy = [...prev];
+                              const item = copy.splice(idx, 1)[0];
+                              if (item) copy.splice(idx - 1, 0, item);
+                              return copy;
+                            });
+                          }}
+                          className="px-1.5 py-1 rounded text-[10px] bg-white border border-stone-300 text-stone-700"
+                        >
+                          &larr;
+                        </button>
+                      )}
+                      {idx < images.length - 1 && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextImg = images[idx + 1];
+                            if (!nextImg) return;
+                            await Promise.all([
+                              fetch(`/api/admin/media/${img.id}`, {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ displayOrder: idx + 1 }),
+                              }),
+                              fetch(`/api/admin/media/${nextImg.id}`, {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ displayOrder: idx }),
+                              }),
+                            ]);
+                            setImages((prev) => {
+                              const copy = [...prev];
+                              const item = copy.splice(idx, 1)[0];
+                              if (item) copy.splice(idx + 1, 0, item);
+                              return copy;
+                            });
+                          }}
+                          className="px-1.5 py-1 rounded text-[10px] bg-white border border-stone-300 text-stone-700"
+                        >
+                          &rarr;
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setError(null);
+                          const delRes = await fetch(`/api/admin/media/${img.id}`, { method: 'DELETE' });
+                          const delData = await delRes.json().catch(() => ({}));
+                          if (!delRes.ok) {
+                            setError(delData.error || 'Could not remove photo');
+                            return;
+                          }
+                          setImages((prev) => prev.filter((x) => x.id !== img.id));
                       }}
                       className="mt-1 w-full py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 rounded"
                     >
                       Remove
                     </button>
+                    </div>
                   </div>
                 ))}
               </div>

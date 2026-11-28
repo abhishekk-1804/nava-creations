@@ -72,6 +72,13 @@ export async function PATCH(
       ? settings.paymentApproverRoles
       : ['SUPER_ADMIN', 'STORE_MANAGER'];
 
+    if (targetStatus === 'PAYMENT_CONFIRMED' && settings.require2faForApprovers && !session.totpVerifiedAt) {
+      return NextResponse.json(
+        { error: '2FA_REQUIRED', message: 'Two-factor authentication is required for payment approvers.' },
+        { status: 403 }
+      );
+    }
+
     assertOrderActionAllowed({
       order,
       targetStatus,

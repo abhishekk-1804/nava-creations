@@ -4,6 +4,7 @@ import { CONFIG } from './config';
 export interface CodProductRuleInput {
   id?: string;
   name?: string;
+  categoryId?: string | null;
   codEligibility?: string | null;
   isMadeToOrder?: boolean;
   isCustomisable?: boolean;
@@ -17,7 +18,10 @@ export interface CodEligibilityInput {
     | 'codBlockedPincodes'
     | 'codRiskPhones'
     | 'codBlockCustomised'
-  >;
+  > & {
+    codAllowedPincodes?: string[];
+    codBlockedCategoryIds?: string[];
+  };
   payablePaise: number;
   postalCode?: string | null;
   customerPhone?: string | null;
@@ -56,6 +60,7 @@ export function evaluateCodEligibility(input: CodEligibilityInput): CodEligibili
     };
   }
 
+  const blockedCats = Array.isArray(settings.codBlockedCategoryIds) ? settings.codBlockedCategoryIds : [];
   const products = input.products || [];
   for (const prod of products) {
     const rule = (prod.codEligibility || 'INHERIT').toUpperCase();
@@ -63,6 +68,12 @@ export function evaluateCodEligibility(input: CodEligibilityInput): CodEligibili
       return {
         eligible: false,
         reason: 'Cash on Delivery is unavailable for one or more selected pieces. Please pay via UPI or Bank Transfer.',
+      };
+    }
+    if (rule !== 'ALLOWED' && prod.categoryId && blockedCats.includes(prod.categoryId)) {
+      return {
+        eligible: false,
+        reason: 'Cash on Delivery is unavailable for this category. Please pay via UPI or Bank Transfer.',
       };
     }
     if (settings.codBlockCustomised && rule !== 'ALLOWED' && (prod.isMadeToOrder || prod.isCustomisable)) {
@@ -79,6 +90,13 @@ export function evaluateCodEligibility(input: CodEligibilityInput): CodEligibili
     return {
       eligible: false,
       reason: `Cash on Delivery is unavailable for pincode ${cleanPin}. Please pay via UPI or Bank Transfer.`,
+    };
+  }
+  const allowedPins = Array.isArray(settings.codAllowedPincodes) ? settings.codAllowedPincodes : [];
+  if (cleanPin && allowedPins.length > 0 && !allowedPins.includes(cleanPin)) {
+    return {
+      eligible: false,
+      reason: `Cash on Delivery is not enabled for pincode ${cleanPin}. Please pay via UPI or Bank Transfer.`,
     };
   }
 

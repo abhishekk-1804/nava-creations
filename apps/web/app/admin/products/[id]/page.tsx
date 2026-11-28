@@ -37,9 +37,15 @@ export default async function WrappedPage({
         publishAt: true,
         seoTitle: true,
         seoDescription: true,
+        occasionTags: true,
         images: {
           orderBy: [{ isPrimary: 'desc' }, { displayOrder: 'asc' }],
           select: { id: true, url: true, altText: true, isPrimary: true },
+        },
+        variants: {
+          take: 1,
+          orderBy: { createdAt: 'asc' },
+          select: { weightGrams: true },
         },
       },
     });
@@ -64,6 +70,8 @@ export default async function WrappedPage({
         publishAt: dbProduct.publishAt ? dbProduct.publishAt.toISOString().slice(0, 16) : '',
         seoTitle: dbProduct.seoTitle || '',
         seoDescription: dbProduct.seoDescription || '',
+        tags: Array.isArray(dbProduct.occasionTags) ? dbProduct.occasionTags : [],
+        weightGrams: dbProduct.variants?.[0]?.weightGrams ?? null,
         images: dbProduct.images,
       };
     }

@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
     productIds.length > 0
       ? await prisma.product.findMany({
           where: { id: { in: productIds } },
-          select: { id: true, name: true, codEligibility: true, isMadeToOrder: true, isCustomisable: true },
+          select: { id: true, name: true, categoryId: true, codEligibility: true, isMadeToOrder: true, isCustomisable: true },
         })
       : [];
 

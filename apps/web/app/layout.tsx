@@ -113,6 +113,9 @@ export default async function RootLayout({
               enabled: announcementActive,
               text: resolvedAnnouncementText,
               linkPath: settings.announcementLinkPath,
+              whatsappDisplay: [settings.whatsappDisplay, settings.whatsappSecondaryDisplay]
+                .filter(Boolean)
+                .join(' | '),
             }}
             storePaused={{
               paused: settings.storeStatus === 'PAUSED',

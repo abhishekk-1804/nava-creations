@@ -20,6 +20,7 @@ export default function AdminPromotionsPage() {
   const [newMinOrder, setNewMinOrder] = useState('2000');
   const [newMaxDiscount, setNewMaxDiscount] = useState('500');
   const [newUsageLimit, setNewUsageLimit] = useState('100');
+  const [searchQuery, setSearchQuery] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const fetchCoupons = async () => {
@@ -151,13 +152,22 @@ export default function AdminPromotionsPage() {
 
       {/* Coupons Table */}
       <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-stone-100 flex items-center justify-between">
+        <div className="p-4 border-b border-stone-100 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <TagIcon className="w-4 h-4 text-brand-maroon" />
             <h2 className="font-serif text-sm font-semibold text-stone-900">
               Active &amp; Scheduled Offers ({coupons.length})
             </h2>
           </div>
+          <input
+            type="search"
+            aria-label="Search promotions"
+            data-testid="promotions-search-input"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search coupon code..."
+            className="px-3 py-1.5 text-xs border border-stone-300 rounded-lg bg-white"
+          />
         </div>
 
         <div className="overflow-x-auto">
@@ -187,7 +197,13 @@ export default function AdminPromotionsPage() {
                   </td>
                 </tr>
               ) : (
-                coupons.map((c) => (
+                coupons
+                  .filter((c) =>
+                    searchQuery.trim()
+                      ? `${c.code} ${c.description || ''}`.toLowerCase().includes(searchQuery.trim().toLowerCase())
+                      : true
+                  )
+                  .map((c) => (
                   <tr key={c.id} className="hover:bg-stone-50/70 transition-colors">
                     <td className="p-3.5">
                       <span className="font-mono font-bold text-stone-900 text-sm tracking-wider block">

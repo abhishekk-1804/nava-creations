@@ -384,6 +384,7 @@ export default function AdminEnquiriesPage() {
 
                         {enq.status === 'NEW' && (
                           <button
+                            type="button"
                             onClick={() => handleUpdateStatus(enq.enquiryNumber, 'CONTACTED')}
                             className="px-2 py-1 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded text-[11px] font-medium transition-colors"
                           >
@@ -391,8 +392,20 @@ export default function AdminEnquiriesPage() {
                           </button>
                         )}
 
-                        {enq.status !== 'WON' && enq.status !== 'CONVERTED' && enq.status !== 'CLOSED' && (
+                        {enq.status === 'QUOTED' && (
                           <button
+                            type="button"
+                            onClick={() => handleUpdateStatus(enq.enquiryNumber, 'WON')}
+                            className="px-2 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 rounded text-[11px] font-semibold transition-colors"
+                          >
+                            Mark Accepted
+                          </button>
+                        )}
+
+                        {enq.status === 'WON' && (
+                          <button
+                            type="button"
+                            data-testid={`convert-enquiry-btn-${enq.enquiryNumber}`}
                             onClick={() => handleUpdateStatus(enq.enquiryNumber, 'CONVERTED')}
                             className="px-2 py-1 bg-brand-cream hover:bg-brand-sand text-brand-maroon rounded text-[11px] font-semibold transition-colors"
                           >

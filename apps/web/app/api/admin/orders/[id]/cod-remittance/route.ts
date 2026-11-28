@@ -25,6 +25,12 @@ export async function POST(
       { status: 403 }
     );
   }
+  if (settings.require2faForApprovers && !session.totpVerifiedAt) {
+    return NextResponse.json(
+      { error: '2FA_REQUIRED', message: 'Two-factor authentication is required for payment approvers.' },
+      { status: 403 }
+    );
+  }
 
   const { id } = await params;
   const body = (await request.json().catch(() => ({}))) as {
