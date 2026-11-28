@@ -25,7 +25,7 @@ export default function ShippingPolicyPage() {
 
         {/* Operational Notice */}
         <div className="bg-amber-50 border-l-4 border-amber-500 p-4 mb-8 text-xs text-amber-900 rounded-r space-y-1">
-          <p className="font-semibold uppercase tracking-wider text-[11px] text-amber-800">
+          <p className="font-semibold tracking-wide text-xs text-amber-800">
             Operational Notice &bull; Delivery Timelines Confirmed Prior to Dispatch
           </p>
           <p>

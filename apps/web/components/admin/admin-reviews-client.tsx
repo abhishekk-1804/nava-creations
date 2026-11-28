@@ -102,7 +102,7 @@ export default function AdminReviewsClient({ adminRole }: { adminRole: string })
                   : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
               }`}
             >
-              {st}
+              {st === 'PUBLISHED' ? 'Published' : st === 'HIDDEN' ? 'Hidden' : st === 'REJECTED' ? 'Rejected' : 'All'}
             </button>
           ))}
         </div>
@@ -142,7 +142,11 @@ export default function AdminReviewsClient({ adminRole }: { adminRole: string })
                           : 'bg-rose-100 text-rose-800'
                       }`}
                     >
-                      {rev.moderationStatus}
+                      {rev.moderationStatus === 'PUBLISHED'
+                        ? 'Published'
+                        : rev.moderationStatus === 'HIDDEN'
+                        ? 'Hidden'
+                        : 'Rejected'}
                     </span>
                     {rev.verifiedPurchase && (
                       <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-stone-100 text-stone-700 border border-stone-200">

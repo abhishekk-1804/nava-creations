@@ -115,8 +115,8 @@ export default function AdminNewProductPage() {
       <div className="flex items-center justify-between border-b border-stone-200 pb-4">
         <div>
           <h1 className="font-serif text-2xl font-medium text-stone-900">Add New Jewellery Piece</h1>
-          <p className="text-xs text-stone-500 mt-1">
-            Configure catalog details, pricing in paise, bangle size variants, and initial workshop stock.
+          <p className="text-xs text-stone-600 mt-1">
+            Configure product details, pricing in rupees, bangle size options, and initial stock.
           </p>
         </div>
         <Link
@@ -218,7 +218,7 @@ export default function AdminNewProductPage() {
         {/* Pricing & Publication */}
         <div className="bg-white p-6 rounded-xl border border-stone-200 shadow-sm space-y-4">
           <h2 className="text-sm font-semibold text-stone-900 uppercase tracking-wider border-b border-stone-100 pb-2">
-            2. Server-Authoritative Pricing (INR)
+            2. Selling Price &amp; MRP (₹)
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -235,8 +235,8 @@ export default function AdminNewProductPage() {
                 placeholder="e.g. 1499"
                 className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none"
               />
-              <span className="text-[10px] text-stone-400 mt-0.5 block">
-                Stored internally as integer paise (e.g. 149900).
+              <span className="text-[10px] text-stone-500 mt-0.5 block">
+                Enter whole rupees (e.g. 1499).
               </span>
             </div>
 
@@ -266,8 +266,8 @@ export default function AdminNewProductPage() {
                 onChange={(e) => setStatus(e.target.value as 'DRAFT' | 'PUBLISHED')}
                 className="w-full px-3 py-2 text-xs border border-stone-300 rounded bg-white focus:border-brand-maroon focus:outline-none"
               >
-                <option value="DRAFT">DRAFT (Unpublished / Internal)</option>
-                <option value="PUBLISHED">PUBLISHED (Live on Storefront)</option>
+                <option value="DRAFT">Draft (Unpublished / Internal)</option>
+                <option value="PUBLISHED">Published (Live on Storefront)</option>
               </select>
             </div>
 
@@ -395,14 +395,14 @@ export default function AdminNewProductPage() {
           </div>
         </div>
 
-        {/* Media / Cloudinary Abstraction */}
+        {/* Product Gallery */}
         <div className="bg-white p-6 rounded-xl border border-stone-200 shadow-sm space-y-4">
           <h2 className="text-sm font-semibold text-stone-900 uppercase tracking-wider border-b border-stone-100 pb-2">
-            4. Image Storage Reference
+            4. Product Images
           </h2>
           <div>
             <label className="block text-xs font-semibold text-stone-700 mb-1">
-              Primary Image CDN / Object Storage URL
+              Primary Image URL
             </label>
             <input
               type="url"
@@ -411,8 +411,8 @@ export default function AdminNewProductPage() {
               placeholder="https://images.unsplash.com/... or https://res.cloudinary.com/..."
               className="w-full px-3 py-2 text-xs border border-stone-300 rounded focus:border-brand-maroon focus:outline-none"
             />
-            <span className="text-[10px] text-stone-400 mt-1 block">
-              Integrates with ImageStorageService abstraction. Raw image binaries are not stored in PostgreSQL.
+            <span className="text-[10px] text-stone-500 mt-1 block">
+              Product gallery photo stored in studio object storage.
             </span>
           </div>
         </div>

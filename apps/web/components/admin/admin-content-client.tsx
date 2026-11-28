@@ -18,6 +18,7 @@ import { AnnouncementBar } from '@/components/announcement-bar';
 import { HeroShowcase } from '@/components/hero-showcase';
 import { CheckIcon, AlertCircleIcon, RefreshCwIcon } from '@/components/admin-icons';
 import { SparklesIcon } from '@/components/icons';
+import { humanizeRole } from '@/lib/human-labels';
 
 interface ContentChangeEntry {
   id: string;
@@ -831,7 +832,7 @@ export default function AdminContentClient() {
                     {entry.field} &bull; <span className="text-brand-maroon">{entry.action}</span>
                   </div>
                   <div className="text-stone-600">
-                    By {entry.actorName} ({entry.actorRole}) &bull;{' '}
+                    By {entry.actorName} ({humanizeRole(entry.actorRole)}) &bull;{' '}
                     {new Date(entry.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
                   </div>
                   <div className="text-stone-500 truncate max-w-2xl">

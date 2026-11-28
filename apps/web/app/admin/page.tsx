@@ -7,6 +7,7 @@ import { SettingsService } from '@/lib/settings-service';
 import { ExecutiveAnalytics } from '@/components/admin/executive-analytics';
 import { AdminCronHealthBanner } from '@/components/admin/admin-cron-health-banner';
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
+import { humanizeProductStatus, humanizeRecentActivitySentence, humanizeRole } from '@/lib/human-labels';
 import {
   PackageIcon,
   LayersIcon,
@@ -93,8 +94,8 @@ export default async function AdminDashboardPage({
       {/* Executive Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-200 pb-5">
         <div>
-          <span className="text-[11px] font-semibold uppercase tracking-widest text-brand-darkGold block mb-1">
-            Studio Command Centre &bull; {session.role.replace(/_/g, ' ')}
+          <span className="text-[11px] font-semibold tracking-wider text-brand-darkGold block mb-1">
+            Studio Command Centre &bull; {humanizeRole(session.role)}
           </span>
           <h1 className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 tracking-tight">
             Studio Overview — Owner Dashboard
@@ -405,10 +406,8 @@ export default async function AdminDashboardPage({
           <ul className="divide-y divide-stone-100 text-xs">
             {recentActivity.map((act) => (
               <li key={act.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                <div>
-                  <span className="font-semibold text-stone-900">{act.action}</span>{' '}
-                  <span className="text-stone-600">on {act.entity}</span>{' '}
-                  <span className="text-stone-500">by {act.actorName} ({act.actorRole})</span>
+                <div className="text-stone-800">
+                  {humanizeRecentActivitySentence(act)}
                 </div>
                 <span className="text-stone-500 whitespace-nowrap">
                   {new Date(act.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
@@ -549,7 +548,7 @@ export default async function AdminDashboardPage({
                   <td className="p-3">
                     <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800 inline-flex items-center gap-1">
                       <CheckIcon className="w-3 h-3" />
-                      <span>{p.status}</span>
+                      <span>{humanizeProductStatus(p.status)}</span>
                     </span>
                   </td>
                 </tr>

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { formatIndianDateTime } from '@/lib/format-utils';
+import { humanizeAuditEntity } from '@/lib/human-labels';
 
 interface AuditRow {
   id: string;
@@ -196,8 +197,8 @@ export default function AdminAuditClient({ actorRole = 'STORE_MANAGER' }: { acto
                         {row.actorLabel || 'System'}
                       </td>
                       <td className="p-3.5 text-stone-900">{row.sentence || row.action}</td>
-                      <td className="p-3.5 whitespace-nowrap text-xs font-mono text-stone-700">
-                        {row.entity}
+                      <td className="p-3.5 whitespace-nowrap text-xs font-medium text-stone-700">
+                        {humanizeAuditEntity(row.entity)}
                       </td>
                       <td className="p-3.5 text-right whitespace-nowrap">
                         <button

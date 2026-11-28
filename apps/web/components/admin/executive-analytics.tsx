@@ -39,7 +39,7 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
 
   // Interactive What-If Simulator State
   const [simDiscount, setSimDiscount] = useState<number>(10); // 0% to 30%
-  const [simRoas, setSimRoas] = useState<number>(4.8); // 2.0x to 8.0x
+  const [simRoas, setSimRoas] = useState<number>(3.0); // 2.0x to 8.0x
   const [simUpiShare, setSimUpiShare] = useState<number>(80); // 40% to 95%
 
   const formatRupees = (amount: number): string => {
@@ -249,10 +249,10 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
 
         {/* Card 3: Total Orders */}
         <div className="bg-white p-6 rounded-2xl border border-stone-200/90 shadow-sm hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-stone-500 mb-2">
-            <span>Total Orders Placed</span>
+          <div className="flex items-center justify-between text-xs font-semibold tracking-wider text-stone-500 mb-2">
+            <span className="uppercase">Total Orders Placed</span>
             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200/60">
-              Non-cancelled
+              Active &amp; completed
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-serif font-bold text-stone-900 tracking-tight" data-testid="kpi-total-orders">
@@ -377,8 +377,21 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
                 </PieChart>
               </ResponsiveContainer>
             </div>
-            <div className="mt-2 text-[11px] text-stone-500 font-medium text-center">
-              <span className="font-bold text-brand-maroon">{analytics.paymentSplit[0]?.sharePercent || 82}%</span> orders verified instantly via merchant UPI QR.
+            <div className="mt-2 text-[11px] text-stone-600 font-medium text-center">
+              {(() => {
+                if (periodFilteredData.totalOrders <= 0 || analytics.paymentSplit.length === 0) {
+                  return 'No sales yet';
+                }
+                const upiRow = analytics.paymentSplit.find((p) => p.name?.toLowerCase().includes('upi'));
+                const topRow = upiRow || analytics.paymentSplit[0];
+                return topRow ? (
+                  <>
+                    <span className="font-bold text-brand-maroon">{topRow.sharePercent}%</span> via {topRow.name}
+                  </>
+                ) : (
+                  'No sales yet'
+                );
+              })()}
             </div>
           </div>
 
@@ -470,7 +483,7 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
               </tr>
               <tr className="bg-stone-50/40 text-stone-700">
                 <td className="py-2.5 px-4 pl-8">Less: Artisanal COGS (from Product Cost)</td>
-                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">Product / Variant costPricePaise</td>
+                <td className="py-2.5 px-4 font-mono text-[11px] text-stone-600">Product &amp; variant unit cost</td>
                 <td className="py-2.5 px-4 text-right font-mono text-red-700">
                   {analytics.hasMissingCost || analytics.grossProfitRupees == null
                     ? 'Cost missing'
@@ -645,7 +658,7 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
             />
             <div className="flex justify-between text-[10px] text-stone-400">
               <span>2.0x (High CAC)</span>
-              <span>4.8x (Baseline)</span>
+              <span>5.0x (Mid)</span>
               <span>8.0x (Viral)</span>
             </div>
           </div>

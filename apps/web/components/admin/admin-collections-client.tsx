@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { TagIcon, ExternalLinkIcon, PlusIcon, RefreshCwIcon, AlertCircleIcon } from '@/components/admin-icons';
+import { humanizeProductStatus } from '@/lib/human-labels';
 import { CheckIcon } from '@/components/icons';
 import { CollectionDto, CollectionStatus } from '@nava/domain';
 
@@ -200,7 +201,7 @@ export default function AdminCollectionsPage() {
                           : 'bg-amber-100 text-amber-800'
                       }`}
                     >
-                      {col.status}
+                      {humanizeProductStatus(col.status)}
                     </span>
                   </div>
                 </div>

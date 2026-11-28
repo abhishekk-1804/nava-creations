@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { formatIndianDate } from '@/lib/format-utils';
+import { humanizeRole } from '@/lib/human-labels';
 
 interface SessionRow {
   id: string;
@@ -171,7 +172,7 @@ export function AdminSecurityClient({
           Account Security, 2FA &amp; Active Sessions
         </h1>
         <p className="text-sm text-stone-600 mt-1">
-          Role: {role} · Manage your password, authenticator 2FA, and signed-in devices.
+          Role: {humanizeRole(role)} · Manage your password, authenticator 2FA, and signed-in devices.
         </p>
       </div>
 

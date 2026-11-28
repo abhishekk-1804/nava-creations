@@ -4,6 +4,7 @@ import { prisma } from '@nava/db';
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
 import { SettingsService } from '@/lib/settings-service';
 import { getImageStorageStatus } from '@/lib/image-storage';
+import { humanizeRole } from '@/lib/human-labels';
 import { ShieldCheckIcon, AlertCircleIcon } from '@/components/admin-icons';
 
 export const dynamic = 'force-dynamic';
@@ -113,8 +114,10 @@ export default async function AdminReadinessPage() {
       status: storage.configured && storage.adapter === 's3' ? 'PASS' : 'WARN',
       detail:
         storage.configured && storage.adapter === 's3'
-          ? 'S3/R2 adapter configured.'
-          : `Running on ${storage.adapter} adapter (${storage.configured ? 'local' : 'not configured for production R2/S3'}).`,
+          ? 'Cloudflare R2 / S3 storage configured.'
+          : storage.configured
+          ? 'Using local staging storage instead of production R2 / S3 storage.'
+          : 'Production image storage (R2 / S3) is not configured.',
       fixHref: '/admin/system',
       fixLabel: 'Review Storage Config',
     },
@@ -135,8 +138,8 @@ export default async function AdminReadinessPage() {
       status: twoFaEnabledCount > 0 ? 'PASS' : 'WARN',
       detail:
         twoFaEnabledCount > 0
-          ? `${twoFaEnabledCount} SUPER_ADMIN account(s) protected by 2FA.`
-          : 'Enable 2FA on your SUPER_ADMIN account before launch.',
+          ? `${twoFaEnabledCount} ${humanizeRole('SUPER_ADMIN')} account(s) protected by 2FA.`
+          : `Enable 2FA on your ${humanizeRole('SUPER_ADMIN')} account before launch.`,
       fixHref: '/admin/security',
       fixLabel: 'Enable 2FA',
     },
@@ -179,7 +182,7 @@ export default async function AdminReadinessPage() {
       detail:
         missingCostCount === 0
           ? 'All published products have cost prices for margin tracking.'
-          : `${missingCostCount} published product(s) missing costPricePaise.`,
+          : `${missingCostCount} published product(s) missing cost price.`,
       fixHref: '/admin/products',
       fixLabel: 'Update Product Costs',
     },

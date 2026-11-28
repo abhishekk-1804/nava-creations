@@ -77,7 +77,7 @@ export default function ReturnsPolicyPage() {
               <div>
                 <h3 className="font-semibold text-stone-900 text-xs uppercase tracking-wider">A. Pre-Dispatch Cancellation</h3>
                 <p className="text-xs text-stone-600 mt-1">
-                  You may cancel your order at any time before it enters <code>SHIPPED</code> status by notifying us via WhatsApp or email. Upon pre-dispatch cancellation, your full prepaid amount is queued for refund, and reserved inventory is immediately returned to workshop stock.
+                  You may cancel your order at any time before it enters shipped status by notifying us via WhatsApp or email. Upon pre-dispatch cancellation, your full prepaid amount is queued for refund, and reserved inventory is immediately returned to workshop stock.
                 </p>
               </div>
               <div>

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ShoppingBagIcon, AlertCircleIcon } from '@/components/admin-icons';
 import { CheckIcon } from '@/components/icons';
 import { OrderDto } from '@/lib/order-service';
+import { humanizeOrderStatus, humanizePaymentStatus } from '@/lib/human-labels';
 import {
   exportOrdersToPdf,
 } from '@/lib/export-reports';
@@ -362,13 +363,13 @@ export default function AdminOrdersPage() {
           </Link>
           {[
             { label: 'All', value: 'ALL' },
-            { label: 'Pending Payment', value: 'PENDING_PAYMENT' },
-            { label: 'Awaiting Verification', value: 'AWAITING_PAYMENT_VERIFICATION' },
-            { label: 'Confirmed', value: 'PAYMENT_CONFIRMED' },
-            { label: 'Processing', value: 'PROCESSING' },
+            { label: 'Awaiting your payment', value: 'PENDING_PAYMENT' },
+            { label: 'Payment under review', value: 'AWAITING_PAYMENT_VERIFICATION' },
+            { label: 'Payment confirmed', value: 'PAYMENT_CONFIRMED' },
+            { label: 'Packing', value: 'PROCESSING' },
             { label: 'Shipped', value: 'SHIPPED' },
             { label: 'Delivered', value: 'DELIVERED' },
-            { label: 'Returns & Exchanges', value: 'RETURN_REQUESTED' },
+            { label: 'Return requested', value: 'RETURN_REQUESTED' },
             { label: 'Cancelled', value: 'CANCELLED' },
           ].map((tab) => {
             const tabCount =
@@ -679,7 +680,7 @@ export default function AdminOrdersPage() {
                             : 'bg-stone-100 text-stone-700'
                         }`}
                       >
-                        {ord.payment?.status || 'PENDING'}
+                        {humanizePaymentStatus(ord.payment?.status)}
                       </span>
                       {ord.payment?.claimedUtr && (
                         <span className="block text-[10px] font-mono text-stone-500 mt-0.5">
@@ -689,7 +690,7 @@ export default function AdminOrdersPage() {
                     </td>
                     <td className="p-3.5 whitespace-nowrap">
                       <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
+                        className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold tracking-wide ${
                           ord.status === 'RETURN_REQUESTED'
                             ? 'bg-rose-100 text-rose-900 border border-rose-200'
                             : ord.status === 'PAYMENT_CONFIRMED' || ord.status === 'PROCESSING'
@@ -701,7 +702,7 @@ export default function AdminOrdersPage() {
                             : 'bg-amber-100 text-amber-800'
                         }`}
                       >
-                        {ord.status.replace(/_/g, ' ')}
+                        {humanizeOrderStatus(ord.status)}
                       </span>
                     </td>
                     <td className="p-3.5 font-mono text-[11px] whitespace-nowrap">
@@ -829,11 +830,11 @@ export default function AdminOrdersPage() {
                   </p>
 
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-800 font-semibold uppercase">
-                      {ord.payment?.status || 'PENDING'}
+                    <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-800 font-semibold">
+                      {humanizePaymentStatus(ord.payment?.status)}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold uppercase">
-                      {ord.status.replace(/_/g, ' ')}
+                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold">
+                      {humanizeOrderStatus(ord.status)}
                     </span>
                     {ord.courierAwb && (
                       <span className="font-mono text-stone-700">AWB: {ord.courierAwb}</span>

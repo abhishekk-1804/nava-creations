@@ -78,7 +78,22 @@ test.describe('Work Packages E2E: Promotions, Studio Settings, Taxonomy & Fulfil
   test('WP-SETTINGS 2.2: Authenticated GET and PATCH /api/admin/settings works correctly', async ({
     request,
   }) => {
-    const cookieHeader = await getValidAdminCookieHeader(request);
+    const loginRes = await request.post('/api/admin/auth', {
+      data: {
+        email: process.env.ADMIN_EMAIL || 'admin@nava-creations.internal',
+        password: process.env.ADMIN_PASSWORD || 'Admin@Nava2026!',
+      },
+    });
+    expect(loginRes.status()).toBe(200);
+    const setCookie = loginRes.headers()['set-cookie'] || '';
+    const match = setCookie.match(/nava_admin_session=([^;]+)/);
+    const cookieHeader = `${COOKIE_NAME}=${match?.[1] || ''}`;
+
+    const reauthRes = await request.post('/api/admin/reauth', {
+      headers: { Cookie: cookieHeader },
+      data: { password: process.env.ADMIN_PASSWORD || 'Admin@Nava2026!' },
+    });
+    expect(reauthRes.status()).toBe(200);
 
     // GET settings
     const getRes = await request.get('/api/admin/settings', {
@@ -256,7 +271,7 @@ test.describe('Work Packages E2E: Promotions, Studio Settings, Taxonomy & Fulfil
     await page.goto('/admin/settings');
 
     await expect(page.locator('h1')).toContainText('Studio Settings & Policies', { timeout: 15000 });
-    await expect(page.locator('text=Sovereign Direct UPI Gateway')).toBeVisible();
+    await expect(page.locator('text=Direct UPI Payments')).toBeVisible();
     await expect(page.locator('text=Atelier Identity & Dispatch Origin')).toBeVisible();
     await expect(page.locator('text=Customer Concierge & Social Channels')).toBeVisible();
     await expect(page.locator('text=Shipping Rates & Cash on Delivery (COD) Rules')).toBeVisible();

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { SafeImage } from '@/components/safe-image';
+import { humanizeProductStatus } from '@/lib/human-labels';
 
 export interface AdminProductRow {
   id: string;
@@ -235,9 +236,9 @@ export function AdminProductsListClient({
                           onChange={(e) => setQuickStatus(e.target.value)}
                           className="px-2 py-1 border border-brand-maroon rounded text-xs bg-white"
                         >
-                          <option value="PUBLISHED">PUBLISHED</option>
-                          <option value="DRAFT">DRAFT</option>
-                          <option value="ARCHIVED">ARCHIVED</option>
+                          <option value="PUBLISHED">Published</option>
+                          <option value="DRAFT">Draft</option>
+                          <option value="ARCHIVED">Archived</option>
                         </select>
                       ) : (
                         <span
@@ -249,7 +250,7 @@ export function AdminProductsListClient({
                               : 'bg-stone-100 text-stone-700'
                           }`}
                         >
-                          {p.status}
+                          {humanizeProductStatus(p.status)}
                         </span>
                       )}
                     </td>

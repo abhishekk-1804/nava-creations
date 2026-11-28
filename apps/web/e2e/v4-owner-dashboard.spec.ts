@@ -90,12 +90,13 @@ test.describe('NAVA V4 Section 6 — Owner Dashboard Command Centre', () => {
     try {
       for (const role of ['ORDER_OPERATOR', 'CATALOG_EDITOR'] as const) {
         const email = `v4-dash-${role.toLowerCase()}@nava-creations.test`;
+        const roleLabel = role.replace(/_/g, ' ').toLowerCase();
         await prisma.user.upsert({
           where: { email },
-          update: { role, isActive: true, passwordHash },
+          update: { role, name: `Dash Member (${roleLabel})`, isActive: true, passwordHash },
           create: {
             email,
-            name: `Dash ${role}`,
+            name: `Dash Member (${roleLabel})`,
             phone: role === 'ORDER_OPERATOR' ? '+919800007711' : '+919800007722',
             role,
             isActive: true,

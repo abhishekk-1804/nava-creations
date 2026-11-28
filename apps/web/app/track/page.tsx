@@ -13,6 +13,7 @@ import {
   ShieldCheckIcon,
 } from '@/components/icons';
 import { buildWhatsAppLink } from '@/lib/config';
+import { humanizeOrderStatus, humanizePaymentMethod } from '@/lib/human-labels';
 import { formatIndianDate } from '@/lib/format-utils';
 
 interface TrackedOrder {
@@ -224,11 +225,11 @@ export default function TrackOrderPage() {
                 <h2 className="font-serif text-2xl font-semibold text-stone-900">
                   {trackedOrder.orderNumber}
                 </h2>
-                <span className="text-xs px-2.5 py-1 rounded-full font-semibold uppercase tracking-wider bg-emerald-100 text-emerald-800">
-                  {trackedOrder.status.replace(/_/g, ' ')}
+                <span className="text-xs px-2.5 py-1 rounded-full font-semibold tracking-wide bg-emerald-100 text-emerald-800">
+                  {humanizeOrderStatus(trackedOrder.status)}
                 </span>
                 <span className="text-xs px-2.5 py-1 rounded-full font-mono font-medium bg-stone-100 text-stone-700">
-                  {trackedOrder.paymentMethod === 'UPI_MERCHANT_QR' ? 'Zero-MDR UPI' : 'Cash on Delivery'}
+                  {humanizePaymentMethod(trackedOrder.paymentMethod)}
                 </span>
               </div>
               <p className="text-xs text-stone-500">

@@ -14,6 +14,7 @@ import {
   ExternalLinkIcon,
   PlusIcon,
 } from '@/components/admin-icons';
+import { humanizeRole } from '@/lib/human-labels';
 
 interface NavGroup {
   id: string;
@@ -400,7 +401,7 @@ export function AdminShell({
           </form>
 
           <div className="flex items-center gap-4 text-[13px]">
-            <span className="text-stone-700 hidden lg:inline-block">Role: {adminRole || 'ADMIN'}</span>
+            <span data-testid="admin-topbar-role" className="text-stone-700 hidden lg:inline-block">Role: {humanizeRole(adminRole)}</span>
             <Link
               href="/"
               className="px-3 py-1.5 border border-stone-300 rounded text-stone-800 hover:bg-stone-50 font-medium"

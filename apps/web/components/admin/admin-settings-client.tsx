@@ -8,6 +8,7 @@ import {
 } from '@/components/admin-icons';
 import { CheckIcon } from '@/components/icons';
 import { StudioSettingsDto } from '@/lib/settings-service';
+import { humanizeRole } from '@/lib/human-labels';
 
 export default function AdminSettingsPage() {
   const [settings, setSettings] = useState<StudioSettingsDto | null>(null);
@@ -595,16 +596,16 @@ export default function AdminSettingsPage() {
             </div>
           </div>
         )}
-        {/* Section 1: Sovereign UPI & BharatPe Payment Gateway */}
+        {/* Section 1: Direct UPI Payments */}
         <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
           <div className="px-6 py-4 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
             <div>
               <h2 className="font-serif text-base font-semibold text-stone-900 flex items-center gap-2">
                 <ShieldCheckIcon className="w-4 h-4 text-brand-maroon" />
-                Sovereign Direct UPI Gateway
+                Direct UPI Payments
               </h2>
-              <p className="text-xs text-stone-500 mt-0.5">
-                Zero-fee instant settlement directly into the studio&apos;s current account via NPCI UPI rails.
+              <p className="text-xs text-stone-600 mt-0.5">
+                Customers pay directly into your studio current account using any UPI app. Match credits against your bank statement before packing.
               </p>
             </div>
             <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300">
@@ -1548,7 +1549,7 @@ export default function AdminSettingsPage() {
                           }}
                           className="rounded border-stone-300 text-brand-maroon"
                         />
-                        <span>{role}</span>
+                        <span>{humanizeRole(role)}</span>
                       </label>
                     );
                   })}

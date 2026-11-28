@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
+import { humanizeAuditEntity, humanizeRole } from '@/lib/human-labels';
 
 function describeAuditAction(
   action: string,
@@ -8,7 +9,7 @@ function describeAuditAction(
   entityId: string,
   newValues: Record<string, unknown> | null
 ): string {
-  const actor = newValues?.actorRole ? `(${String(newValues.actorRole)})` : '';
+  const actor = newValues?.actorRole ? `(${humanizeRole(String(newValues.actorRole))})` : '';
   switch (action) {
     case 'PAYMENT_VERIFIED':
       return `Verified payment for ${entityId} with bank ref ${String(newValues?.verifiedTransactionId || 'recorded')} ${actor}`.trim();
@@ -17,19 +18,19 @@ function describeAuditAction(
     case 'ORDER_MANUAL_MARK_PAID':
       return `Manually marked order ${entityId} as paid (ref: ${String(newValues?.bankReference || 'n/a')}) ${actor}`.trim();
     case 'ORDER_SHIPPED':
-      return `Marked order ${entityId} as shipped (AWB: ${String(newValues?.trackingNumber || 'recorded')}) ${actor}`.trim();
+      return `Marked order ${entityId} as shipped (tracking: ${String(newValues?.trackingNumber || 'recorded')}) ${actor}`.trim();
     case 'ORDER_DELIVERED':
       return `Marked order ${entityId} as delivered ${actor}`.trim();
     case 'STORE_STATUS_CHANGED':
-      return `Changed store status to ${String(newValues?.storeStatus || 'updated')} ${actor}`.trim();
+      return `Changed store status to ${String(newValues?.storeStatus || 'updated').toLowerCase()} ${actor}`.trim();
     case 'SETTINGS_UPDATED':
       return `Updated studio settings ${actor}`.trim();
     case 'ORDERS_CSV_EXPORT':
       return `Exported ${String(newValues?.exportedCount ?? '')} orders to CSV ${actor}`.trim();
     case 'FUNNEL_EVENT':
-      return `Storefront funnel event: ${entityId}`;
+      return `Storefront event: ${entityId}`;
     default:
-      return `${action.replace(/_/g, ' ').toLowerCase()} on ${entity} (${entityId}) ${actor}`.trim();
+      return `${action.replace(/_/g, ' ').toLowerCase()} on ${humanizeAuditEntity(entity)} (${entityId}) ${actor}`.trim();
   }
 }
 

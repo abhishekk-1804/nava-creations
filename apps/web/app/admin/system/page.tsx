@@ -152,10 +152,10 @@ export default async function AdminSystemPage() {
                   mediaStatus.configured ? 'text-emerald-700' : 'text-amber-700'
                 }`}
               />
-              <span className="font-medium text-stone-900">Image Storage Adapter</span>
+              <span className="font-medium text-stone-900">Image Storage</span>
             </div>
             <span className="text-stone-800">
-              {mediaStatus.adapter.toUpperCase()} ({mediaStatus.configured ? 'Configured' : 'Not configured'})
+              {mediaStatus.adapter === 's3' ? 'Cloudflare R2 / S3 storage' : 'Local staging storage'} ({mediaStatus.configured ? 'Active' : 'Not configured'})
             </span>
           </div>
 

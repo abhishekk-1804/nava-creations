@@ -50,12 +50,13 @@ test.describe('NAVA V4 Section 1 — Studio Admin Link on Storefront', () => {
     try {
       for (const role of roles) {
         const email = `v4-${role.toLowerCase()}@nava-creations.test`;
+        const roleLabel = role.replace(/_/g, ' ').toLowerCase();
         await prisma.user.upsert({
           where: { email },
-          update: { role, isActive: true, passwordHash },
+          update: { role, name: `V4 Member (${roleLabel})`, isActive: true, passwordHash },
           create: {
             email,
-            name: `V4 ${role}`,
+            name: `V4 Member (${roleLabel})`,
             phone: `+919800000${roles.indexOf(role)}11`,
             role,
             isActive: true,

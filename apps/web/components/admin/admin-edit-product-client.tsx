@@ -301,9 +301,9 @@ export default function AdminEditProductPage({
                 onChange={(e) => setStatus(e.target.value as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED')}
                 className="w-full px-3 py-2 text-xs border border-stone-300 rounded bg-white focus:border-brand-maroon focus:outline-none"
               >
-                <option value="DRAFT">DRAFT (Hidden)</option>
-                <option value="PUBLISHED">PUBLISHED (Live on Storefront)</option>
-                <option value="ARCHIVED">ARCHIVED (Retired)</option>
+                <option value="DRAFT">Draft (Hidden)</option>
+                <option value="PUBLISHED">Published (Live on Storefront)</option>
+                <option value="ARCHIVED">Archived (Retired)</option>
               </select>
             </div>
 

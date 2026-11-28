@@ -81,7 +81,7 @@ test.describe('NAVA V3 Section 4 — Lookbook PDF, Static Trust Pillars & Contac
         data: {
           name: `Burst Patron ${i}`,
           phone: `+9198450${String(10000 + i)}`,
-          notes: `Enquiry rate limit verification payload #${i}`,
+          notes: `Enquiry rate limit verification request #${i}`,
           clientTimestamp: Date.now() - 2000,
         },
       });
