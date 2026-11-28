@@ -72,16 +72,7 @@ function sanitizeText(input: string): string {
 export async function POST(request: NextRequest) {
   try {
     const settings = await SettingsService.getSettings();
-    if (settings.storeStatus === 'PAUSED') {
-      return NextResponse.json(
-        {
-          error: 'STORE_PAUSED',
-          message: settings.storePausedMessage,
-          storeResumeDate: settings.storeResumeDate,
-        },
-        { status: 503 }
-      );
-    }
+    const isStorePaused = settings.storeStatus === 'PAUSED';
 
     cleanDeduplicationCache();
 
@@ -299,7 +290,10 @@ export async function POST(request: NextRequest) {
           receivedAt,
           persistedToDb: true,
           emailStatus: emailResult.status,
-          message: 'Your bridal enquiry has been recorded in our system. Our atelier team will review your requirements.',
+          message: isStorePaused
+            ? 'Your bridal enquiry has been recorded. Note: our atelier is temporarily paused, so replies may be delayed.'
+            : 'Your bridal enquiry has been recorded in our system. Our atelier team will review your requirements.',
+          ...(isStorePaused ? { storePausedNote: 'Replies may be delayed while the store is paused.' } : {}),
           whatsappDirectUrl,
         },
         { status: 201 }

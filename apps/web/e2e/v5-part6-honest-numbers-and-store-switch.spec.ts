@@ -75,17 +75,29 @@ test.describe('NAVA V5 Part 6: Honest Numbers, Store Switch & Hidden ₹1 Produc
         'Atelier paused for bridal inventory audit.'
       );
 
-      // Order creation returns 503
+      // Order creation & quote acceptance return 503
       const orderRes = await request.post(`${BASE}/api/orders`, {
         data: { items: [] },
       });
       expect(orderRes.status()).toBe(503);
 
-      // Enquiry submission returns 503
-      const enqRes = await request.post(`${BASE}/api/enquiries`, {
-        data: { name: 'Test', phone: '9876543210', eventType: 'Wedding', notes: 'Test' },
+      const quoteAcceptRes = await request.post(`${BASE}/api/quotes/dummy-token/accept`, {
+        data: { paymentMethod: 'UPI_MERCHANT_QR' },
       });
-      expect(enqRes.status()).toBe(503);
+      expect(quoteAcceptRes.status()).toBe(503);
+
+      // Enquiry submission still works while paused, with delayed-reply note
+      const enqRes = await request.post(`${BASE}/api/enquiries`, {
+        data: {
+          name: 'Paused Store Tester',
+          phone: '9876543210',
+          eventType: 'Wedding',
+          notes: 'Testing enquiry while store is paused',
+        },
+      });
+      expect(enqRes.status()).toBe(201);
+      const enqJson = await enqRes.json();
+      expect(enqJson.storePausedNote).toContain('delayed');
     } finally {
       // Always restore storeStatus = OPEN
       const openRes = await page.request.patch(`${BASE}/api/admin/settings`, {
