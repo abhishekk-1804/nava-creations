@@ -1,8 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
 import { CatalogService, DatabaseUnavailableError } from '@/lib/catalog-service';
 import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
 import { ValidationError, ConflictError, NotFoundError } from '@nava/shared';
+
+export async function GET(request: NextRequest) {
+  const session = await verifyAdminSession(request);
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const checkSku = request.nextUrl.searchParams.get('checkSku')?.trim();
+  const excludeProductId = request.nextUrl.searchParams.get('excludeProductId')?.trim() || undefined;
+  if (checkSku) {
+    const existing = await prisma.productVariant.findFirst({
+      where: {
+        sku: checkSku,
+        ...(excludeProductId ? { productId: { not: excludeProductId } } : {}),
+      },
+      select: { id: true, sku: true, product: { select: { name: true } } },
+    });
+    return NextResponse.json({
+      available: !existing,
+      conflictProductName: existing?.product?.name || null,
+    });
+  }
+  return NextResponse.json({ ok: true });
+}
 
 export async function POST(request: NextRequest) {
   // Enforce mandatory administrative session

@@ -29,6 +29,7 @@ export async function POST(request: NextRequest) {
     }
 
     const productId = formData.get('productId')?.toString().trim() || null;
+    const replaceImageId = formData.get('replaceImageId')?.toString().trim() || null;
     const altText = formData.get('altText')?.toString().trim() || null;
     const isPrimary = formData.get('isPrimary')?.toString() === 'true';
 
@@ -39,7 +40,30 @@ export async function POST(request: NextRequest) {
     const stored = await adapter.uploadProcessed(processed);
 
     let imageRecord = null;
-    if (productId) {
+    if (replaceImageId) {
+      const existingImg = await prisma.productImage.findUnique({ where: { id: replaceImageId } });
+      if (!existingImg) {
+        return NextResponse.json({ error: 'Original image to replace not found.' }, { status: 404 });
+      }
+      if (existingImg.publicId) {
+        await adapter.deleteByKeyPrefix(existingImg.publicId).catch(() => undefined);
+      }
+      imageRecord = await prisma.productImage.update({
+        where: { id: replaceImageId },
+        data: {
+          url: stored.url,
+          publicId: stored.keyPrefix,
+          width: stored.width,
+          height: stored.height,
+          ...(altText !== null ? { altText } : {}),
+        },
+      });
+      const prod = await prisma.product.findUnique({
+        where: { id: existingImg.productId },
+        select: { slug: true },
+      });
+      revalidateCatalogPaths([prod?.slug]);
+    } else if (productId) {
       const existingCount = await prisma.productImage.count({ where: { productId } });
       const makePrimary = isPrimary || existingCount === 0;
       if (makePrimary) {

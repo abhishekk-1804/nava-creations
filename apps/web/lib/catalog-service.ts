@@ -60,9 +60,11 @@ export interface CreateProductInput {
   highlights?: string[];
   materialsFinish?: string | null;
   occasionTags?: string[];
+  tags?: string[];
   colourTags?: string[];
   careInstructions?: string | null;
   boxContents?: string | null;
+  collectionIds?: string[];
   sku?: string;
   pricePaise: number;
   compareAtPricePaise?: number | null;
@@ -113,9 +115,11 @@ export interface UpdateProductInput {
   highlights?: string[];
   materialsFinish?: string | null;
   occasionTags?: string[];
+  tags?: string[];
   colourTags?: string[];
   careInstructions?: string | null;
   boxContents?: string | null;
+  collectionIds?: string[];
   categoryId?: string;
   pricePaise?: number;
   compareAtPricePaise?: number | null;
@@ -135,6 +139,20 @@ export interface UpdateProductInput {
   publishAt?: string | Date | null;
   hideSoldOutSizes?: boolean;
   status?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+  variants?: {
+    id?: string;
+    sku: string;
+    title: string;
+    size?: string | null;
+    colour?: string | null;
+    pricePaise: number;
+    mrpPaise?: number | null;
+    costPricePaise?: number | null;
+    lowStockThreshold?: number | null;
+    weightGrams?: number | null;
+    availableQty?: number;
+    initialStock?: number;
+  }[];
 }
 
 export interface CreateCategoryInput {
@@ -1221,8 +1239,35 @@ export class CatalogService {
     }
 
     const targetStatus = input.status || 'DRAFT';
-    if (targetStatus === 'PUBLISHED' && (!input.images || input.images.length === 0)) {
-      throw new ValidationError('Cannot publish a product without at least one photo.');
+    if (targetStatus === 'PUBLISHED') {
+      if (!input.images || input.images.length === 0) {
+        throw new ValidationError('Cannot publish a product without at least one photo.');
+      }
+      if (pricing.value.price.paise <= 0) {
+        throw new ValidationError('Selling price must be greater than zero before publishing.');
+      }
+    }
+
+    if (input.variants && input.variants.length > 0) {
+      const seen = new Set<string>();
+      const skus = input.variants.map((v) => v.sku.trim()).filter(Boolean);
+      if (skus.length !== input.variants.length) {
+        throw new ValidationError('Every size variant must have a non-empty SKU.');
+      }
+      for (const s of skus) {
+        const up = s.toUpperCase();
+        if (seen.has(up)) {
+          throw new ConflictError(`Duplicate SKU "${s}" within this product's variants.`);
+        }
+        seen.add(up);
+      }
+      const existingSku = await prisma.productVariant.findFirst({
+        where: { sku: { in: skus } },
+        select: { sku: true, product: { select: { name: true } } },
+      });
+      if (existingSku) {
+        throw new ConflictError(`SKU "${existingSku.sku}" is already used by "${existingSku.product.name}".`);
+      }
     }
 
     const parsedPublishAt = input.publishAt ? new Date(input.publishAt) : null;
@@ -1239,7 +1284,7 @@ export class CatalogService {
           description: input.description,
           highlights: input.highlights ?? [],
           materialsFinish: input.materialsFinish ?? null,
-          occasionTags: input.occasionTags ?? [],
+          occasionTags: input.occasionTags ?? input.tags ?? [],
           colourTags: input.colourTags ?? [],
           careInstructions: input.careInstructions ?? null,
           boxContents: input.boxContents ?? null,
@@ -1265,6 +1310,17 @@ export class CatalogService {
           categoryId: input.categoryId,
         },
       });
+
+      if (input.collectionIds && input.collectionIds.length > 0) {
+        const uniqueCols = Array.from(new Set(input.collectionIds.filter(Boolean)));
+        for (let idx = 0; idx < uniqueCols.length; idx++) {
+          const cid = uniqueCols[idx];
+          if (!cid) continue;
+          await tx.collectionProduct.create({
+            data: { collectionId: cid, productId: prod.id, displayOrder: idx },
+          });
+        }
+      }
 
       if (input.images && input.images.length > 0) {
         for (let i = 0; i < input.images.length; i++) {
@@ -1299,6 +1355,8 @@ export class CatalogService {
               colour: v.colour,
               pricePaise: vPricing.value.price.paise,
               mrpPaise: vPricing.value.compareAtPrice?.paise ?? vPricing.value.price.paise,
+              costPricePaise: v.costPricePaise ?? input.costPricePaise ?? null,
+              lowStockThreshold: v.lowStockThreshold ?? 3,
             },
           });
 
@@ -1318,6 +1376,7 @@ export class CatalogService {
             title: 'Standard',
             pricePaise: pricing.value.price.paise,
             mrpPaise: pricing.value.compareAtPrice?.paise ?? pricing.value.price.paise,
+            lowStockThreshold: 3,
           },
         });
 
@@ -1405,8 +1464,41 @@ export class CatalogService {
       throw new NotFoundError(`Product with ID ${id} not found`);
     }
 
-    if (input.status === 'PUBLISHED' && existing._count.images === 0) {
-      throw new ValidationError('Cannot publish a product without at least one photo.');
+    if (input.status === 'PUBLISHED') {
+      if (existing._count.images === 0) {
+        throw new ValidationError('Cannot publish a product without at least one photo.');
+      }
+      const nextPrice = input.pricePaise !== undefined ? input.pricePaise : existing.pricePaise;
+      if (nextPrice <= 0) {
+        throw new ValidationError('Selling price must be greater than zero before publishing.');
+      }
+    }
+
+    if (input.variants) {
+      if (input.variants.length === 0) {
+        throw new ValidationError('At least one size variant is required.');
+      }
+      const seen = new Set<string>();
+      const skus = input.variants.map((v) => v.sku.trim()).filter(Boolean);
+      if (skus.length !== input.variants.length) {
+        throw new ValidationError('Every size variant must have a non-empty SKU.');
+      }
+      for (const s of skus) {
+        const up = s.toUpperCase();
+        if (seen.has(up)) {
+          throw new ConflictError(`Duplicate SKU "${s}" within this product's variants.`);
+        }
+        seen.add(up);
+      }
+      const otherConflict = await prisma.productVariant.findFirst({
+        where: { sku: { in: skus }, productId: { not: id } },
+        select: { sku: true, product: { select: { name: true } } },
+      });
+      if (otherConflict) {
+        throw new ConflictError(
+          `SKU "${otherConflict.sku}" is already assigned to "${otherConflict.product.name}".`
+        );
+      }
     }
 
     const data: any = {};
@@ -1416,6 +1508,7 @@ export class CatalogService {
     if (input.highlights !== undefined) data.highlights = input.highlights;
     if (input.materialsFinish !== undefined) data.materialsFinish = input.materialsFinish;
     if (input.occasionTags !== undefined) data.occasionTags = input.occasionTags;
+    else if (input.tags !== undefined) data.occasionTags = input.tags;
     if (input.colourTags !== undefined) data.colourTags = input.colourTags;
     if (input.careInstructions !== undefined) data.careInstructions = input.careInstructions;
     if (input.boxContents !== undefined) data.boxContents = input.boxContents;
@@ -1462,7 +1555,102 @@ export class CatalogService {
 
     await prisma.$transaction(async (tx) => {
       await tx.product.update({ where: { id }, data });
-      if (data.pricePaise !== undefined) {
+
+      if (input.collectionIds !== undefined) {
+        await tx.collectionProduct.deleteMany({ where: { productId: id } });
+        const uniqueCols = Array.from(new Set(input.collectionIds.filter(Boolean)));
+        for (let idx = 0; idx < uniqueCols.length; idx++) {
+          const cid = uniqueCols[idx];
+          if (!cid) continue;
+          await tx.collectionProduct.create({
+            data: { collectionId: cid, productId: id, displayOrder: idx },
+          });
+        }
+      }
+
+      if (input.variants && input.variants.length > 0) {
+        const currentVariants = await tx.productVariant.findMany({
+          where: { productId: id },
+          include: {
+            _count: { select: { orderItems: true, cartItems: true } },
+          },
+        });
+        const keptIds = new Set<string>();
+        const basePricePaise = data.pricePaise ?? existing.pricePaise;
+        const baseMrpPaise =
+          data.compareAtPricePaise !== undefined
+            ? data.compareAtPricePaise ?? basePricePaise
+            : existing.compareAtPricePaise ?? basePricePaise;
+
+        for (const v of input.variants) {
+          const vPrice = Math.max(0, Math.round(v.pricePaise));
+          const vMrp = v.mrpPaise != null && v.mrpPaise > vPrice ? Math.round(v.mrpPaise) : Math.max(vPrice, baseMrpPaise);
+          const vPricing = PricingEngine.validatePricingPair(vPrice, vMrp);
+          if (vPricing.isFailure) throw vPricing.error;
+
+          const matched =
+            (v.id && currentVariants.find((cv) => cv.id === v.id)) ||
+            currentVariants.find((cv) => cv.sku === v.sku.trim());
+
+          const qty = Math.max(0, Math.round(v.availableQty ?? v.initialStock ?? 0));
+
+          if (matched) {
+            keptIds.add(matched.id);
+            await tx.productVariant.update({
+              where: { id: matched.id },
+              data: {
+                sku: v.sku.trim(),
+                title: v.title.trim(),
+                size: v.size ?? null,
+                colour: v.colour ?? null,
+                pricePaise: vPricing.value.price.paise,
+                mrpPaise: vPricing.value.compareAtPrice?.paise ?? vPricing.value.price.paise,
+                lowStockThreshold: v.lowStockThreshold ?? 3,
+                weightGrams: v.weightGrams ?? input.weightGrams ?? null,
+                isActive: true,
+              },
+            });
+            await tx.inventoryItem.upsert({
+              where: { variantId: matched.id },
+              create: { variantId: matched.id, availableQty: qty },
+              update: { availableQty: qty },
+            });
+          } else {
+            const createdVariant = await tx.productVariant.create({
+              data: {
+                productId: id,
+                sku: v.sku.trim(),
+                title: v.title.trim(),
+                size: v.size ?? null,
+                colour: v.colour ?? null,
+                pricePaise: vPricing.value.price.paise,
+                mrpPaise: vPricing.value.compareAtPrice?.paise ?? vPricing.value.price.paise,
+                lowStockThreshold: v.lowStockThreshold ?? 3,
+                weightGrams: v.weightGrams ?? input.weightGrams ?? null,
+                isActive: true,
+              },
+            });
+            keptIds.add(createdVariant.id);
+            await tx.inventoryItem.create({
+              data: { variantId: createdVariant.id, availableQty: qty },
+            });
+          }
+        }
+
+        for (const cv of currentVariants) {
+          if (!keptIds.has(cv.id)) {
+            if (cv._count.orderItems > 0 || cv._count.cartItems > 0) {
+              await tx.productVariant.update({
+                where: { id: cv.id },
+                data: { isActive: false },
+              });
+            } else {
+              await tx.inventoryItem.deleteMany({ where: { variantId: cv.id } });
+              await tx.productVariant.delete({ where: { id: cv.id } });
+            }
+          }
+        }
+      } else if (data.pricePaise !== undefined) {
         const activeVariants = await tx.productVariant.findMany({
           where: { productId: id, isActive: true },
           select: { id: true },
@@ -1477,6 +1665,7 @@ export class CatalogService {
           });
         }
       }
+
       if (nextSlug) {
         await tx.slugRedirect.upsert({
           where: { oldSlug: existing.slug },
