@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
-import fs from 'fs';
 import path from 'path';
+import { saveScreenshotSafely } from './helpers/screenshot';
 
 const BREAKPOINTS = [
   { name: '375px', width: 375, height: 667 },   // iPhone SE
@@ -32,16 +32,7 @@ test.describe('Responsive Visual Breakpoints & Screenshot Capture', () => {
           const filename = `${pageItem.name}-${bp.name}.png`;
           const filePath = path.join(outputDir, filename);
 
-          const shotBuf = await page.screenshot({ fullPage: true });
-          for (let attempt = 0; attempt < 3; attempt++) {
-            try {
-              fs.writeFileSync(filePath, shotBuf);
-              break;
-            } catch (err) {
-              if (attempt === 2) throw err;
-              await page.waitForTimeout(300);
-            }
-          }
+          await saveScreenshotSafely(page, filePath, { fullPage: true });
 
           // Robust responsive assertions: Verify essential landmarks & layout containment
           await expect(page.locator('header')).toBeVisible();

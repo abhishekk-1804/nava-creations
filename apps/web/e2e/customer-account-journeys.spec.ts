@@ -392,15 +392,18 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
     });
 
     // 3. Reload account page to trigger /api/auth/me with null fields
-    await page.reload();
+    await Promise.all([
+      page.waitForResponse((res) => res.url().includes('/api/auth/me') && res.status() === 200),
+      page.reload(),
+    ]);
     await expect(page).toHaveURL(/\/account/);
 
-    // Avatar initial should safely fallback to 'N' from email nameless.customer
-    const avatar = page.locator('.w-14.h-14.rounded-full');
-    await expect(avatar).toHaveText('N');
-
-    // Heading should fall back safely to email
+    // Heading should fall back safely to email (wait for hydrated nameless state before checking avatar)
     await expect(page.locator('h1:has-text("Welcome back, nameless.customer@example.com")')).toBeVisible();
+
+    // Avatar initial should safely fallback to 'N' from email nameless.customer
+    const avatar = page.locator('.w-14.h-14.rounded-full').first();
+    await expect(avatar).toHaveText('N');
 
     // Profile tab should show safe fallbacks
     await page.click('button:has-text("Profile Information")');

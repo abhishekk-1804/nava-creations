@@ -83,9 +83,8 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     await expect(cartContinueLink).toBeVisible();
 
     // 5. Test 1-Click "Buy Now" button on product detail
-    await page.goto(`/products/nava-1-rupee-upi-trial-bangle?testToken=${createProductTestToken('nava-1-rupee-upi-trial-bangle')}`);
-    await page.waitForLoadState('networkidle');
-    const buyNowBtn = page.locator('[data-testid="buy-now-btn"]');
+    await page.goto(`/products/nava-1-rupee-upi-trial-bangle?testToken=${createProductTestToken('nava-1-rupee-upi-trial-bangle')}`, { waitUntil: 'domcontentloaded' });
+    const buyNowBtn = page.locator('[data-testid="buy-now-btn"]').first();
     await expect(buyNowBtn).toBeVisible({ timeout: 10000 });
     await buyNowBtn.click();
 
@@ -164,7 +163,7 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     if (await sizeBtn.isVisible()) {
       await sizeBtn.click();
     }
-    const buyNowBtn = page.locator('[data-testid="buy-now-btn"]');
+    const buyNowBtn = page.locator('[data-testid="buy-now-btn"]').first();
     await buyNowBtn.click();
     await expect(page).toHaveURL(/\/checkout/, { timeout: 15000 });
 

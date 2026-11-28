@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import * as path from 'path';
 import * as fs from 'fs';
+import { saveScreenshotSafely } from './helpers/screenshot';
 
 const SCREENSHOT_DIR = path.resolve(__dirname, '../../../docs/screenshots/luxury-storefront');
 
@@ -42,7 +43,7 @@ test.describe('NAVA CREATIONS — Luxury Storefront & Conversion Verification Su
     await expect(page.locator('button[aria-label="View shopping cart"]')).toBeVisible();
 
     expect(consoleErrors).toHaveLength(0);
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '01_header_and_announcement.png') });
+    await saveScreenshotSafely(page, path.join(SCREENSHOT_DIR, '01_header_and_announcement.png') );
   });
 
   test('2. Editorial Hero Section & Arched Showcase Card', async ({ page }) => {
@@ -61,14 +62,14 @@ test.describe('NAVA CREATIONS — Luxury Storefront & Conversion Verification Su
       await expect(page.locator(`button[title="View details for size ${size}"]`).first()).toBeVisible();
     }
 
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '02_editorial_hero.png') });
+    await saveScreenshotSafely(page, path.join(SCREENSHOT_DIR, '02_editorial_hero.png') );
 
     // Click on size 2.6 pill to verify modal opens
     await page.locator('button[title="View details for size 2.6"]').click();
     await expect(page.locator('h3#size-guide-title')).toContainText('Find Your Bangle Size (2.2 – 2.10)');
     await expect(page.locator('text=Size 2.6 • Medium / Most Common Bridal Fit')).toBeVisible();
 
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '03_wrist_sizing_modal.png') });
+    await saveScreenshotSafely(page, path.join(SCREENSHOT_DIR, '03_wrist_sizing_modal.png') );
 
     // Close modal
     await page.locator('button[aria-label="Close modal"]').click();
@@ -96,7 +97,7 @@ test.describe('NAVA CREATIONS — Luxury Storefront & Conversion Verification Su
     // Ensure size availability pills appear
     await expect(chudaCard.locator('text=Sizes:')).toBeVisible();
 
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '04_product_cards.png') });
+    await saveScreenshotSafely(page, path.join(SCREENSHOT_DIR, '04_product_cards.png') );
   });
 
   test('4. Bridal Edit 2026 Split Banner & Collection Page', async ({ page }) => {
@@ -115,7 +116,7 @@ test.describe('NAVA CREATIONS — Luxury Storefront & Conversion Verification Su
     const lookbookBtn = page.getByRole('link', { name: 'Download 2026 Lookbook (PDF)' });
     await expect(lookbookBtn).toBeVisible();
 
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '05_bridal_split_banner.png') });
+    await saveScreenshotSafely(page, path.join(SCREENSHOT_DIR, '05_bridal_split_banner.png') );
 
     // Navigate to /collections/bridal-edit-2026
     await page.goto('http://localhost:3000/collections/bridal-edit-2026');
@@ -142,7 +143,7 @@ test.describe('NAVA CREATIONS — Luxury Storefront & Conversion Verification Su
     await expect(page.locator('text=+91 63612 00493').first()).toBeVisible();
     await expect(page.locator('text=@nava__creationsss').first()).toBeVisible();
 
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '06_bridal_lookbook.png'), fullPage: true });
+    await saveScreenshotSafely(page, path.join(SCREENSHOT_DIR, '06_bridal_lookbook.png'), { fullPage: true });
   });
 
   test('6. Footer Integrity & Zero Exposed Engineering Links', async ({ page }) => {
@@ -160,7 +161,7 @@ test.describe('NAVA CREATIONS — Luxury Storefront & Conversion Verification Su
     const apiHealthLink = footer.locator('a[href="/api/health"]');
     await expect(apiHealthLink).toHaveCount(0);
 
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '07_footer.png') });
+    await saveScreenshotSafely(page, path.join(SCREENSHOT_DIR, '07_footer.png') );
   });
 
   test('7. Mobile Viewport (375px) Luxury Responsiveness', async ({ page }) => {
@@ -175,6 +176,6 @@ test.describe('NAVA CREATIONS — Luxury Storefront & Conversion Verification Su
     await expect(page.locator('text=Studio Admin Dashboard')).toHaveCount(0);
     await expect(page.locator('text=WhatsApp Bridal Concierge')).toBeVisible();
 
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '08_mobile_storefront_375px.png') });
+    await saveScreenshotSafely(page, path.join(SCREENSHOT_DIR, '08_mobile_storefront_375px.png') );
   });
 });
