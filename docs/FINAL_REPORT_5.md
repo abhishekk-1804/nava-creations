@@ -16,5 +16,10 @@
 - **Part 9:** `docs/MANUAL_TEST_PLAN.md`, `docs/LAUNCH_CHECKLIST.md`, `docs/FINAL_REPORT_5.md`, and back-to-back Playwright certification.
 
 ## Deliberate Test Updates Logged
-1. `apps/web/e2e/cro-schema-funnel-referrals.spec.ts:214` — updated `'Zero-MDR UPI Opened'` to `'UPI payment started'` (Part 6 funnel label clarity).
-2. `apps/web/e2e/phase4-admin-analytics-and-settings.spec.ts:16,42` — updated `'Estimated EBITDA'` to `'Estimated Net Margin'` and `'Kundan Artistry'` to `'Atelier Demand Breakdown'` (Part 6 removal of hardcoded fake KPI/caption claims).
+1. `apps/web/e2e/cro-schema-funnel-referrals.spec.ts:214` — updated `'Zero-MDR UPI Opened'` to `'UPI payment started'` (Part 6 funnel label clarity) and pinned `beforeAll` product query to `slug: 'ruby-jadau-bridal-chuda'`.
+2. `apps/web/e2e/phase4-admin-analytics-and-settings.spec.ts:16,42,184,193` — updated `'Estimated EBITDA'` to `'Estimated Net Margin'`, `'Kundan Artistry'` to `'Atelier Demand Breakdown'` (Part 6 honest analytics), and `export-word-btn` / `orders-export-word-btn` to `toHaveCount(0)` (Part 4 Word export removal).
+3. `apps/web/e2e/v5-catchup-fixes.spec.ts:36-42` — excluded `nava-1-rupee-upi-trial-bangle` and required `availableQty > 5` so earlier tests do not starve stock.
+
+## Close-Out Corrections (vs. Initial `004c4a6` Report)
+- Initial Part 9 ran both Playwright passes via `run-e2e-suite.js` (which reseeded before Run 2) because Test #20 exhausted stock on Run 1; Step 6 adds `--no-seed` and restores test state in `finally` blocks so Run 2 passes with `--no-seed`.
+- Partial/missing items identified in `docs/V5_COMPLETION_AUDIT.md` (photo uploader reorder/primary/alt, products list filters/quick-edit/duplicate, category COD flags, pincode allowlist/CSV, order status tabs/courier templates/bulk pack, collections/categories/promotions/enquiries enhancements, second WhatsApp single source, bulk-tier margin warning, unlisted ₹1 product visibility flag, paused-store enquiry allowance, and `MUTATION_CHECK_V5.md`) are addressed in Close-Out Steps 2–8.
