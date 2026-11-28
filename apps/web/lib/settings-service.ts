@@ -71,6 +71,7 @@ export interface StudioSettingsDto extends StorefrontContentSettings {
   alertQuietStartIst: string;
   alertQuietEndIst: string;
   dailySummaryHourIst: string;
+  alertRetentionDays: number;
   alertEvents: {
     utrSubmitted: boolean;
     paymentWaitingHours: number;
@@ -171,6 +172,7 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   alertQuietStartIst: '22:00',
   alertQuietEndIst: '07:00',
   dailySummaryHourIst: '09:00',
+  alertRetentionDays: 30,
   alertEvents: {
     utrSubmitted: true,
     paymentWaitingHours: 4,
@@ -450,6 +452,13 @@ export class SettingsService {
     }
     if (updates.dailySummaryHourIst !== undefined) {
       draft.dailySummaryHourIst = String(updates.dailySummaryHourIst || '09:00').trim();
+    }
+    if (updates.alertRetentionDays !== undefined) {
+      const days = Math.round(Number(updates.alertRetentionDays));
+      if (!Number.isFinite(days) || days < 7 || days > 365) {
+        throw new ValidationError('Alert retention period must be between 7 and 365 days.');
+      }
+      draft.alertRetentionDays = days;
     }
     if (updates.alertEvents !== undefined && typeof updates.alertEvents === 'object') {
       draft.alertEvents = {

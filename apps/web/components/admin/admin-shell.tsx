@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { formatIndianDate, formatIndianDateTime } from '@/lib/format-utils';
 import {
   PackageIcon,
   LayersIcon,
@@ -85,6 +86,8 @@ export function AdminShell({
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [unreadAlerts, setUnreadAlerts] = useState(0);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const [alertsHasMore, setAlertsHasMore] = useState(false);
+  const [loadingMoreAlerts, setLoadingMoreAlerts] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
   const [counts, setCounts] = useState<{
     ordersToPack: number;
@@ -92,43 +95,153 @@ export function AdminShell({
     newEnquiries: number;
   }>({ ordersToPack: 0, paymentsWaiting: 0, newEnquiries: 0 });
   const [notifications, setNotifications] = useState<
-    { id: string; title: string; message: string; linkUrl: string | null; isRead: boolean; createdAt: string }[]
+    {
+      id: string;
+      eventType?: string;
+      eventKey?: string | null;
+      occurrenceCount?: number;
+      title: string;
+      message: string;
+      severity?: string;
+      linkUrl: string | null;
+      isRead: boolean;
+      createdAt: string;
+    }[]
   >([]);
+
+  const bellButtonRef = useRef<HTMLButtonElement | null>(null);
+  const bellContainerRef = useRef<HTMLDivElement | null>(null);
+  const bellPanelRef = useRef<HTMLDivElement | null>(null);
+  const wasAlertsOpenRef = useRef(false);
+
+  const loadAlerts = useCallback(async (offset = 0, append = false) => {
+    try {
+      const res = await fetch(`/api/admin/notifications?limit=15&offset=${offset}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setUnreadAlerts(Number(data.unreadCount) || 0);
+      setAlertsHasMore(Boolean(data.hasMore));
+      const rows = Array.isArray(data.notifications) ? data.notifications : [];
+      if (append) {
+        setNotifications((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          return [...prev, ...rows.filter((x: { id: string }) => !seen.has(x.id))];
+        });
+      } else {
+        setNotifications(rows);
+      }
+      if (data.counts) {
+        setCounts({
+          ordersToPack: Number(data.counts.ordersToPack) || 0,
+          paymentsWaiting: Number(data.counts.paymentsWaiting) || 0,
+          newEnquiries: Number(data.counts.newEnquiries) || 0,
+        });
+      }
+    } catch {
+      // Ignore network errors on background poll
+    }
+  }, []);
 
   useEffect(() => {
     if (pathname === '/admin/login') return;
-    let active = true;
-    const loadAlerts = async () => {
-      try {
-        const res = await fetch('/api/admin/notifications', { cache: 'no-store' });
-        if (!res.ok || !active) return;
-        const data = await res.json();
-        if (active) {
-          setUnreadAlerts(Number(data.unreadCount) || 0);
-          setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
-          if (data.counts) {
-            setCounts({
-              ordersToPack: Number(data.counts.ordersToPack) || 0,
-              paymentsWaiting: Number(data.counts.paymentsWaiting) || 0,
-              newEnquiries: Number(data.counts.newEnquiries) || 0,
-            });
-          }
-        }
-      } catch {
-        // Ignore network errors on background poll
-      }
-    };
-    loadAlerts();
-    const timer = setInterval(loadAlerts, 30000);
+    loadAlerts(0, false);
+    const timer = setInterval(() => loadAlerts(0, false), 30000);
     return () => {
-      active = false;
       clearInterval(timer);
     };
-  }, [pathname]);
+  }, [pathname, loadAlerts]);
 
   useEffect(() => {
     setMobileNavOpen(false);
+    setAlertsOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (alertsOpen) {
+      wasAlertsOpenRef.current = true;
+      const raf = requestAnimationFrame(() => {
+        const panel = bellPanelRef.current;
+        if (!panel) return;
+        const firstFocusable = panel.querySelector<HTMLElement>(
+          'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+        );
+        firstFocusable?.focus();
+      });
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setAlertsOpen(false);
+          bellButtonRef.current?.focus();
+        }
+      };
+      const onPointerDown = (e: MouseEvent) => {
+        if (bellContainerRef.current && !bellContainerRef.current.contains(e.target as Node)) {
+          setAlertsOpen(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      document.addEventListener('mousedown', onPointerDown);
+      return () => {
+        cancelAnimationFrame(raf);
+        window.removeEventListener('keydown', onKeyDown);
+        document.removeEventListener('mousedown', onPointerDown);
+      };
+    } else if (wasAlertsOpenRef.current) {
+      wasAlertsOpenRef.current = false;
+    }
+    return undefined;
+  }, [alertsOpen]);
+
+  const handleMarkAllRead = async () => {
+    await fetch('/api/admin/notifications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'mark_all_read' }),
+    }).catch(() => {});
+    setUnreadAlerts(0);
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+  };
+
+  const handleMarkOneRead = async (id: string) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+    );
+    setUnreadAlerts((c) => Math.max(0, c - 1));
+    await fetch('/api/admin/notifications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'mark_read', id }),
+    }).catch(() => {});
+  };
+
+  const handleLoadMoreAlerts = async () => {
+    if (loadingMoreAlerts) return;
+    setLoadingMoreAlerts(true);
+    try {
+      await loadAlerts(notifications.length, true);
+    } finally {
+      setLoadingMoreAlerts(false);
+    }
+  };
+
+  const groupedNotifications = useMemo(() => {
+    const todayKey = formatIndianDate(new Date());
+    const yestKey = formatIndianDate(new Date(Date.now() - 86400000));
+    const groups: Array<{ dayLabel: string; items: typeof notifications }> = [];
+    for (const item of notifications) {
+      const stamp = formatIndianDate(item.createdAt);
+      const dayLabel = stamp === todayKey ? 'Today' : stamp === yestKey ? 'Yesterday' : stamp;
+      const last = groups[groups.length - 1];
+      if (last && last.dayLabel === dayLabel) {
+        last.items.push(item);
+      } else {
+        groups.push({ dayLabel, items: [item] });
+      }
+    }
+    return groups;
+  }, [notifications]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -172,42 +285,7 @@ export function AdminShell({
   };
 
   return (
-    <div className="min-h-screen bg-stone-100 flex flex-col md:flex-row overflow-x-hidden text-[13px]">
-      {/* Mobile Compact Header */}
-      <div className="md:hidden sticky top-0 z-30 h-14 bg-stone-900 text-white px-3 flex items-center justify-between border-b border-stone-800 gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(true)}
-            aria-label="Open admin menu"
-            aria-expanded={mobileNavOpen}
-            aria-controls="admin-sidebar-nav"
-            data-testid="admin-mobile-menu-btn"
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-stone-200 hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-brand-gold"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
-          <div className="min-w-0">
-            <span className="text-[11px] uppercase tracking-widest text-brand-lightGold block leading-none">
-              NAVA Admin
-            </span>
-            <span className="text-sm font-semibold text-white truncate block" data-testid="admin-mobile-section-title">
-              {currentSectionLabel}
-            </span>
-          </div>
-        </div>
-
-        <Link
-          href="/admin/payments"
-          data-testid="admin-mobile-payments-link"
-          className="min-h-[44px] px-3 inline-flex items-center rounded-lg bg-brand-maroon hover:bg-brand-deepMaroon text-white text-xs font-semibold flex-shrink-0"
-        >
-          Payments {counts.paymentsWaiting > 0 ? `(${counts.paymentsWaiting})` : ''}
-        </Link>
-      </div>
-
+    <div className="min-h-screen bg-stone-100 flex flex-col md:flex-row text-[13px]">
       {/* Mobile Slide-Out Backdrop */}
       {mobileNavOpen && (
         <div
@@ -234,71 +312,6 @@ export function AdminShell({
                 Studio Administration
               </span>
             </Link>
-            <div className="relative">
-              <button
-                type="button"
-                data-testid="admin-notification-bell"
-                onClick={() => setAlertsOpen((v) => !v)}
-                aria-label="Owner notifications"
-                className="relative min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-stone-200 hover:bg-stone-800"
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                </svg>
-                {unreadAlerts > 0 && (
-                  <span
-                    data-testid="admin-notification-badge"
-                    className="absolute top-1.5 right-1.5 px-1.5 py-0.5 text-[10px] font-bold bg-red-600 text-white rounded-full leading-none"
-                  >
-                    {unreadAlerts}
-                  </span>
-                )}
-              </button>
-              {alertsOpen && (
-                <div
-                  data-testid="admin-notification-dropdown"
-                  className="absolute left-0 mt-2 w-72 bg-white text-stone-900 rounded-xl shadow-xl border border-stone-200 z-50 p-3 space-y-2"
-                >
-                  <div className="flex items-center justify-between border-b border-stone-100 pb-2">
-                    <span className="text-[13px] font-semibold">Alerts ({unreadAlerts} unread)</span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await fetch('/api/admin/notifications', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ action: 'mark_all_read' }),
-                        });
-                        setUnreadAlerts(0);
-                        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-                      }}
-                      className="text-xs text-brand-maroon font-semibold hover:underline"
-                    >
-                      Mark all read
-                    </button>
-                  </div>
-                  <div className="max-h-64 overflow-y-auto space-y-2 text-[13px]">
-                    {notifications.length === 0 ? (
-                      <p className="text-stone-600 py-2">No notifications yet.</p>
-                    ) : (
-                      notifications.slice(0, 8).map((n) => (
-                        <Link
-                          key={n.id}
-                          href={n.linkUrl || '/admin'}
-                          onClick={() => setAlertsOpen(false)}
-                          className={`block p-2 rounded border ${
-                            n.isRead ? 'bg-stone-50 border-stone-100' : 'bg-amber-50 border-amber-200'
-                          }`}
-                        >
-                          <div className="font-semibold text-stone-900">{n.title}</div>
-                          <div className="text-xs text-stone-700 line-clamp-2">{n.message}</div>
-                        </Link>
-                      ))
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
             <button
               type="button"
               onClick={() => setMobileNavOpen(false)}
@@ -379,8 +392,34 @@ export function AdminShell({
 
       {/* Main Administrative Content Canvas */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="hidden md:flex h-16 bg-white border-b border-stone-200 px-6 items-center justify-between gap-4">
-          <div className="flex items-center gap-3 text-[13px] text-stone-700">
+        <header className="sticky top-0 z-30 h-14 md:h-16 bg-stone-900 text-white md:bg-white md:text-stone-900 border-b border-stone-800 md:border-stone-200 px-3 md:px-6 flex items-center justify-between gap-2 md:gap-4">
+          {/* Mobile menu + section title (< 768px) */}
+          <div className="flex md:hidden items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open admin menu"
+              aria-expanded={mobileNavOpen}
+              aria-controls="admin-sidebar-nav"
+              data-testid="admin-mobile-menu-btn"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-stone-200 hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-brand-gold"
+            >
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            <div className="min-w-0">
+              <span className="text-[11px] uppercase tracking-widest text-brand-lightGold block leading-none">
+                NAVA Studio
+              </span>
+              <span className="text-sm font-semibold text-white truncate block" data-testid="admin-mobile-section-title">
+                {currentSectionLabel}
+              </span>
+            </div>
+          </div>
+
+          {/* Desktop left cluster */}
+          <div className="hidden md:flex items-center gap-3 text-[13px] text-stone-700 shrink-0">
             <span className="font-semibold text-stone-900">Bengaluru Studio</span>
             <span aria-hidden="true">&bull;</span>
             <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-semibold text-xs">
@@ -388,7 +427,7 @@ export function AdminShell({
             </span>
           </div>
 
-          <form onSubmit={handleGlobalSearch} className="flex-1 max-w-md">
+          <form onSubmit={handleGlobalSearch} className="hidden md:block flex-1 max-w-md min-w-0">
             <input
               type="search"
               data-testid="admin-global-search"
@@ -400,11 +439,174 @@ export function AdminShell({
             />
           </form>
 
-          <div className="flex items-center gap-4 text-[13px]">
-            <span data-testid="admin-topbar-role" className="text-stone-700 hidden lg:inline-block">Role: {humanizeRole(adminRole)}</span>
+          {/* Right cluster: Role + Topbar Bell (desktop & mobile) + Mobile Payments / Storefront link */}
+          <div className="flex items-center gap-2 sm:gap-3 text-[13px] shrink-0">
+            <span data-testid="admin-topbar-role" className="text-stone-700 hidden lg:inline-block whitespace-nowrap">
+              Role: {humanizeRole(adminRole)}
+            </span>
+
+            <div className="relative" ref={bellContainerRef}>
+              <button
+                ref={bellButtonRef}
+                type="button"
+                data-testid="admin-notification-bell"
+                onClick={() => setAlertsOpen((v) => !v)}
+                aria-label="Studio owner notifications"
+                aria-haspopup="dialog"
+                aria-expanded={alertsOpen}
+                aria-controls="admin-notification-dialog"
+                className="relative min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-stone-700 bg-stone-800 text-stone-100 hover:bg-stone-700 md:border-stone-300 md:bg-stone-50 md:text-stone-800 md:hover:bg-stone-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-maroon"
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                </svg>
+                {unreadAlerts > 0 && (
+                  <span
+                    data-testid="admin-notification-badge"
+                    className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1.5 text-[10px] font-bold bg-brand-maroon text-white rounded-full leading-none flex items-center justify-center border border-white"
+                  >
+                    {unreadAlerts > 99 ? '99+' : unreadAlerts}
+                  </span>
+                )}
+              </button>
+
+              {alertsOpen && (
+                <div
+                  id="admin-notification-dialog"
+                  ref={bellPanelRef}
+                  role="dialog"
+                  aria-modal="false"
+                  aria-label="Studio notifications"
+                  data-testid="admin-notification-dropdown"
+                  className="fixed inset-x-3 top-16 z-50 w-auto min-w-[360px] max-w-[calc(100vw-24px)] max-h-[75vh] md:absolute md:inset-auto md:right-0 md:top-full md:mt-2 md:w-[390px] md:min-w-[360px] md:max-w-[calc(100vw-2rem)] bg-white text-stone-900 rounded-xl shadow-2xl border border-stone-200 flex flex-col overflow-hidden"
+                >
+                  <div className="px-4 py-3 border-b border-stone-200 bg-stone-50 flex items-center justify-between gap-2 shrink-0">
+                    <div>
+                      <h2 className="text-sm font-semibold text-stone-900">
+                        Studio Alerts
+                      </h2>
+                      <p className="text-xs text-stone-600">
+                        {unreadAlerts} unread
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {unreadAlerts > 0 && (
+                        <button
+                          type="button"
+                          data-testid="notifications-mark-all-btn"
+                          onClick={handleMarkAllRead}
+                          className="min-h-[36px] px-2.5 py-1 text-xs font-semibold text-brand-maroon hover:bg-brand-cream rounded-lg transition-colors"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="notifications-close-btn"
+                        aria-label="Close notifications"
+                        onClick={() => {
+                          setAlertsOpen(false);
+                          bellButtonRef.current?.focus();
+                        }}
+                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-stone-600 hover:bg-stone-200/70"
+                      >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto overflow-x-hidden divide-y divide-stone-100 text-[13px]">
+                    {groupedNotifications.length === 0 ? (
+                      <p className="text-stone-600 p-6 text-center">No studio alerts at the moment.</p>
+                    ) : (
+                      groupedNotifications.map((group) => (
+                        <div key={group.dayLabel} data-testid="notifications-day-group" className="divide-y divide-stone-100">
+                          <div className="px-4 py-1.5 bg-stone-50/80 text-[11px] font-semibold uppercase tracking-wider text-stone-600 sticky top-0 z-10">
+                            {group.dayLabel}
+                          </div>
+                          {group.items.map((n) => (
+                            <div
+                              key={n.id}
+                              data-testid="admin-notification-item"
+                              className={`p-3.5 transition-colors ${
+                                n.isRead ? 'bg-white' : 'bg-amber-50/70'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <Link
+                                  href={n.linkUrl || '/admin'}
+                                  onClick={() => {
+                                    if (!n.isRead) void handleMarkOneRead(n.id);
+                                    setAlertsOpen(false);
+                                  }}
+                                  className="min-w-0 flex-1 group"
+                                >
+                                  <div className="font-semibold text-stone-900 group-hover:text-brand-maroon break-words leading-snug">
+                                    {n.title}
+                                    {(n.occurrenceCount ?? 1) > 1 && (
+                                      <span
+                                        data-testid="notification-occurrence-count"
+                                        className="ml-1.5 inline-block px-1.5 py-0.5 text-[10px] font-bold bg-stone-200 text-stone-800 rounded-full align-middle"
+                                      >
+                                        x{n.occurrenceCount}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-stone-700 mt-1 break-words leading-relaxed">
+                                    {n.message}
+                                  </p>
+                                  <span className="text-[11px] text-stone-500 mt-1 block">
+                                    {formatIndianDateTime(n.createdAt)} IST
+                                  </span>
+                                </Link>
+                                {!n.isRead && (
+                                  <button
+                                    type="button"
+                                    data-testid={`notification-mark-read-${n.id}`}
+                                    onClick={() => handleMarkOneRead(n.id)}
+                                    className="shrink-0 min-h-[36px] px-2 py-1 text-xs font-semibold text-brand-maroon border border-brand-sand bg-white hover:bg-brand-cream rounded-lg"
+                                  >
+                                    Mark read
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {alertsHasMore && (
+                    <div className="p-2.5 border-t border-stone-200 bg-stone-50 shrink-0">
+                      <button
+                        type="button"
+                        data-testid="notifications-load-more-btn"
+                        disabled={loadingMoreAlerts}
+                        onClick={handleLoadMoreAlerts}
+                        className="w-full min-h-[44px] text-xs font-semibold text-stone-800 bg-white border border-stone-300 hover:bg-stone-100 rounded-lg disabled:opacity-50"
+                      >
+                        {loadingMoreAlerts ? 'Loading alerts...' : 'Load more'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <Link
+              href="/admin/payments"
+              data-testid="admin-mobile-payments-link"
+              className="md:hidden min-h-[44px] px-3 inline-flex items-center rounded-lg bg-brand-maroon hover:bg-brand-deepMaroon text-white text-xs font-semibold flex-shrink-0"
+            >
+              Payments {counts.paymentsWaiting > 0 ? `(${counts.paymentsWaiting})` : ''}
+            </Link>
+
             <Link
               href="/"
-              className="px-3 py-1.5 border border-stone-300 rounded text-stone-800 hover:bg-stone-50 font-medium"
+              className="hidden md:inline-flex px-3 py-1.5 border border-stone-300 rounded text-stone-800 hover:bg-stone-50 font-medium whitespace-nowrap"
             >
               Customer Storefront &rarr;
             </Link>

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { formatIndianDateTime } from '@/lib/format-utils';
 import { humanizeAuditEntity } from '@/lib/human-labels';
+import { AdminResponsiveTable, TruncatedCell } from '@/components/admin/admin-responsive-table';
 
 interface AuditRow {
   id: string;
@@ -169,62 +170,85 @@ export default function AdminAuditClient({ actorRole = 'STORE_MANAGER' }: { acto
         />
       </div>
 
-      <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-        {loading ? (
-          <div className="p-10 text-center text-[13px] text-stone-700">Loading audit logs...</div>
-        ) : logs.length === 0 ? (
-          <div className="p-10 text-center text-[13px] text-stone-700">No audit entries found.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-[13px] border-collapse" data-testid="admin-audit-table">
-              <thead>
-                <tr className="bg-stone-50 text-stone-800 font-semibold border-b border-stone-200">
-                  <th className="p-3.5">Timestamp (IST)</th>
-                  <th className="p-3.5">Person</th>
-                  <th className="p-3.5">Activity Summary</th>
-                  <th className="p-3.5">Area</th>
-                  <th className="p-3.5 text-right">Details</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100 text-stone-800">
-                {logs.map((row) => (
-                  <React.Fragment key={row.id}>
-                    <tr className="hover:bg-stone-50/70">
-                      <td className="p-3.5 whitespace-nowrap text-stone-700">
-                        {formatIndianDateTime(row.createdAt)}
-                      </td>
-                      <td className="p-3.5 whitespace-nowrap font-medium text-stone-900">
-                        {row.actorLabel || 'System'}
-                      </td>
-                      <td className="p-3.5 text-stone-900">{row.sentence || row.action}</td>
-                      <td className="p-3.5 whitespace-nowrap text-xs font-medium text-stone-700">
-                        {humanizeAuditEntity(row.entity)}
-                      </td>
-                      <td className="p-3.5 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          data-testid="audit-expand-btn"
-                          onClick={() => setExpandedId(expandedId === row.id ? null : row.id)}
-                          className="text-xs font-semibold text-brand-maroon hover:underline"
-                        >
-                          {expandedId === row.id ? 'Hide' : 'Details'}
-                        </button>
-                      </td>
-                    </tr>
-                    {expandedId === row.id && (
-                      <tr className="bg-stone-50">
-                        <td colSpan={5} className="p-4 text-xs font-mono text-stone-800 whitespace-pre-wrap">
-                          {JSON.stringify({ oldValues: row.oldValues, newValues: row.newValues }, null, 2)}
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      <AdminResponsiveTable
+        tableId="admin-audit"
+        caption="Studio audit activity trail"
+        rows={logs}
+        getRowId={(r) => r.id}
+        loading={loading}
+        loadingText="Loading audit logs..."
+        emptyText="No audit entries found."
+        tableTestId="admin-audit-table"
+        columns={[
+          {
+            key: 'timestamp',
+            header: 'Timestamp (IST)',
+            priority: 'primary',
+            locked: true,
+            stickyLeft: true,
+            cellClassName: 'whitespace-nowrap text-stone-700',
+            renderCell: (row) => formatIndianDateTime(row.createdAt),
+          },
+          {
+            key: 'person',
+            header: 'Person',
+            priority: 'primary',
+            cellClassName: 'font-medium text-stone-900',
+            renderCell: (row) => (
+              <TruncatedCell text={row.actorLabel || 'System'} maxWidthClass="max-w-[130px]" />
+            ),
+            renderExpanderValue: (row) => row.actorLabel || 'System',
+          },
+          {
+            key: 'summary',
+            header: 'Activity Summary',
+            priority: 'primary',
+            cellClassName: 'text-stone-900 min-w-0',
+            renderCell: (row) => {
+              const summaryText = row.sentence || row.action;
+              return (
+                <div className="space-y-2 min-w-0">
+                  <TruncatedCell text={summaryText} maxWidthClass="max-w-[200px] 2xl:max-w-[320px]" />
+                  {expandedId === row.id && (
+                    <pre className="p-3 rounded bg-stone-50 border border-stone-200 text-xs font-mono text-stone-800 whitespace-pre-wrap break-all overflow-x-auto max-w-md">
+                      {JSON.stringify({ oldValues: row.oldValues, newValues: row.newValues }, null, 2)}
+                    </pre>
+                  )}
+                </div>
+              );
+            },
+            renderExpanderValue: (row) => row.sentence || row.action,
+          },
+          {
+            key: 'area',
+            header: 'Area',
+            priority: 'secondary',
+            cellClassName: 'text-xs font-medium text-stone-700',
+            renderCell: (row) => (
+              <TruncatedCell text={humanizeAuditEntity(row.entity)} maxWidthClass="max-w-[130px]" />
+            ),
+            renderExpanderValue: (row) => humanizeAuditEntity(row.entity),
+          },
+          {
+            key: 'details',
+            header: 'Details',
+            priority: 'primary',
+            locked: true,
+            alignRight: true,
+            cellClassName: 'whitespace-nowrap',
+            renderCell: (row) => (
+              <button
+                type="button"
+                data-testid="audit-expand-btn"
+                onClick={() => setExpandedId(expandedId === row.id ? null : row.id)}
+                className="text-xs font-semibold text-brand-maroon hover:underline px-2 py-1"
+              >
+                {expandedId === row.id ? 'Hide' : 'Details'}
+              </button>
+            ),
+          },
+        ]}
+      />
 
       <div className="flex items-center justify-between text-[13px] text-stone-700">
         <span>

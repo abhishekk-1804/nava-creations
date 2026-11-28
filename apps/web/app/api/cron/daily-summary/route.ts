@@ -60,10 +60,13 @@ export async function POST(request: NextRequest) {
   const verifiedRevenuePaise = verifiedOrders.reduce((sum, o) => sum + o.totalPaise, 0);
   const summaryText = `Daily Summary: ${verifiedOrders.length} verified order(s) (Rs.${(verifiedRevenuePaise / 100).toFixed(0)}), ${waitingPayments} payment(s) awaiting verification, ${toPackOrders} order(s) to pack, ${openEnquiries} new enquir(ies), ${lowStockCount} low-stock SKU(s).`;
 
+  const suppressAlerts = request.headers.get('x-nava-suppress-alerts') === 'true';
   await OwnerAlertsService.sendOwnerAlert({
     event: 'DAILY_SUMMARY',
     subject: 'NAVA Studio — Daily 09:00 IST Operations Summary',
     message: summaryText,
+    linkUrl: '/admin',
+    isTest: suppressAlerts,
     metadata: {
       verifiedOrdersCount: verifiedOrders.length,
       verifiedRevenuePaise,

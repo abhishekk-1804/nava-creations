@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { RefreshCwIcon, CheckIcon, AlertCircleIcon } from '@/components/admin-icons';
+import { AdminResponsiveTable, TruncatedCell } from '@/components/admin/admin-responsive-table';
 
 export interface AdminInventoryItem {
   id: string;
@@ -222,144 +223,174 @@ export default function AdminInventoryPage({
       )}
 
       {/* Inventory Cards (Mobile) + Table (Desktop) */}
-      <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse" data-testid="admin-inventory-table">
-            <thead>
-              <tr className="bg-stone-50 text-stone-700 font-semibold border-b border-stone-200">
-                <th className="p-3.5">Piece Name</th>
-                <th className="p-3.5">Bangle Size</th>
-                <th className="p-3.5">Variant SKU</th>
-                <th className="p-3.5">Available Stock</th>
-                <th className="p-3.5">Reserved</th>
-                <th className="p-3.5">Safety Buffer</th>
-                <th className="p-3.5">Status</th>
-                <th className="p-3.5 text-right">Quick Stock Update</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100 text-stone-700">
-              {filteredItems.map((item) => {
-                const sellable = Math.max(0, item.availableQty - item.reservedQty - item.safetyStock);
-                const isEditing = editingId === item.id;
-
-                return (
-                  <tr key={item.id} className="hover:bg-stone-50/70 transition-colors">
-                    <td className="p-3.5 font-medium text-stone-900">
-                      {item.productSlug ? (
-                        <Link href={`/products/${item.productSlug}`} className="hover:underline text-stone-900">
-                          {item.productName}
-                        </Link>
-                      ) : (
-                        item.productName
-                      )}
-                    </td>
-                    <td className="p-3.5">
-                      <span className="px-2 py-0.5 rounded bg-brand-cream text-stone-800 font-semibold">
-                        {item.size ? `Size ${item.size}` : 'Standard'}
-                      </span>
-                    </td>
-                    <td className="p-3.5 font-mono text-stone-600">{item.sku}</td>
-
-                    <td className="p-3.5 font-semibold text-stone-900">
-                      {isEditing ? (
-                        <input
-                          type="number"
-                          min="0"
-                          value={newStock}
-                          onChange={(e) => setNewStock(parseInt(e.target.value, 10) || 0)}
-                          className="w-20 px-2 py-1 text-xs border border-brand-maroon rounded"
-                          autoFocus
-                        />
-                      ) : (
-                        <span>{item.availableQty} units</span>
-                      )}
-                    </td>
-
-                    <td className="p-3.5 text-stone-600">{item.reservedQty}</td>
-                    <td className="p-3.5 text-stone-600">{item.safetyStock}</td>
-
-                    <td className="p-3.5 text-stone-600">
-                      {item.isMadeToOrder ? (
-                        <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-800 text-xs font-semibold">
-                          Made-to-Order
-                        </span>
-                      ) : (
-                        <span
-                          className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                            sellable === 0
-                              ? 'bg-red-100 text-red-800'
-                              : sellable <= (item.lowStockThreshold ?? 3)
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-emerald-100 text-emerald-800'
-                          }`}
-                        >
-                          {sellable === 0
-                            ? 'Sold Out'
-                            : sellable <= (item.lowStockThreshold ?? 3)
-                            ? 'Low Stock'
-                            : 'Optimal'}
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="p-3.5 text-right">
-                      {isEditing ? (
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                          <input
-                            type="number"
-                            min="0"
-                            aria-label="Low stock threshold"
-                            title="Low stock threshold"
-                            value={newThreshold}
-                            onChange={(e) => setNewThreshold(parseInt(e.target.value, 10) || 0)}
-                            className="w-16 px-2 py-1 text-xs border border-stone-300 rounded"
-                          />
-                          <input
-                            type="text"
-                            aria-label="Adjustment reason"
-                            placeholder="Reason..."
-                            value={adjustReason}
-                            onChange={(e) => setAdjustReason(e.target.value)}
-                            className="w-32 px-2 py-1 text-xs border border-stone-300 rounded"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleUpdate(item.id)}
-                            className="px-2.5 py-1 bg-brand-maroon text-white rounded text-xs font-semibold hover:bg-brand-deepMaroon"
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingId(null)}
-                            className="px-2 py-1 border border-stone-300 rounded text-xs hover:bg-stone-50"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={!canEdit}
-                          onClick={() => {
-                            setEditingId(item.id);
-                            setNewStock(item.availableQty);
-                            setNewThreshold(item.lowStockThreshold ?? 3);
-                            setAdjustReason('Physical stock count');
-                          }}
-                          className="text-brand-maroon hover:underline font-semibold inline-flex items-center gap-1 ml-auto disabled:opacity-40"
-                        >
-                          <RefreshCwIcon className="w-3.5 h-3.5" />
-                          <span>Adjust</span>
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+      <AdminResponsiveTable
+        tableId="admin-inventory"
+        caption="Workshop bangle inventory"
+        desktopOnly={true}
+        tableTestId="admin-inventory-table"
+        rows={filteredItems}
+        getRowId={(item) => item.id}
+        emptyText="No inventory variants match the selected filter."
+        columns={[
+          {
+            key: 'piece',
+            header: 'Piece Name',
+            priority: 'primary',
+            locked: true,
+            stickyLeft: true,
+            cellClassName: 'font-medium text-stone-900',
+            renderCell: (item) =>
+              item.productSlug ? (
+                <Link href={`/products/${item.productSlug}`} className="hover:underline text-stone-900">
+                  <TruncatedCell text={item.productName} maxWidthClass="max-w-[200px]" />
+                </Link>
+              ) : (
+                <TruncatedCell text={item.productName} maxWidthClass="max-w-[200px]" />
+              ),
+          },
+          {
+            key: 'size',
+            header: 'Bangle Size',
+            priority: 'primary',
+            cellClassName: 'whitespace-nowrap',
+            renderCell: (item) => (
+              <span className="px-2 py-0.5 rounded bg-brand-cream text-stone-800 font-semibold">
+                {item.size ? `Size ${item.size}` : 'Standard'}
+              </span>
+            ),
+          },
+          {
+            key: 'sku',
+            header: 'Variant SKU',
+            priority: 'secondary',
+            cellClassName: 'font-mono text-stone-600 whitespace-nowrap',
+            renderCell: (item) => item.sku,
+          },
+          {
+            key: 'available',
+            header: 'Available Stock',
+            priority: 'primary',
+            cellClassName: 'font-semibold text-stone-900 whitespace-nowrap',
+            renderCell: (item) =>
+              editingId === item.id ? (
+                <input
+                  type="number"
+                  min="0"
+                  value={newStock}
+                  onChange={(e) => setNewStock(parseInt(e.target.value, 10) || 0)}
+                  className="w-20 px-2 py-1 text-xs border border-brand-maroon rounded"
+                  autoFocus
+                />
+              ) : (
+                <span>{item.availableQty} units</span>
+              ),
+          },
+          {
+            key: 'reserved',
+            header: 'Reserved',
+            priority: 'secondary',
+            cellClassName: 'text-stone-600 whitespace-nowrap',
+            renderCell: (item) => item.reservedQty,
+          },
+          {
+            key: 'safety',
+            header: 'Safety Buffer',
+            priority: 'secondary',
+            cellClassName: 'text-stone-600 whitespace-nowrap',
+            renderCell: (item) => item.safetyStock,
+          },
+          {
+            key: 'status',
+            header: 'Status',
+            priority: 'primary',
+            cellClassName: 'text-stone-600 whitespace-nowrap',
+            renderCell: (item) => {
+              const sellable = Math.max(0, item.availableQty - item.reservedQty - item.safetyStock);
+              return item.isMadeToOrder ? (
+                <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-800 text-xs font-semibold">
+                  Made-to-Order
+                </span>
+              ) : (
+                <span
+                  className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                    sellable === 0
+                      ? 'bg-red-100 text-red-800'
+                      : sellable <= (item.lowStockThreshold ?? 3)
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
+                  {sellable === 0
+                    ? 'Sold Out'
+                    : sellable <= (item.lowStockThreshold ?? 3)
+                    ? 'Low Stock'
+                    : 'Optimal'}
+                </span>
+              );
+            },
+          },
+          {
+            key: 'actions',
+            header: 'Quick Stock Update',
+            priority: 'primary',
+            locked: true,
+            alignRight: true,
+            cellClassName: 'whitespace-nowrap',
+            renderCell: (item) =>
+              editingId === item.id ? (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    aria-label="Low stock threshold"
+                    title="Low stock threshold"
+                    value={newThreshold}
+                    onChange={(e) => setNewThreshold(parseInt(e.target.value, 10) || 0)}
+                    className="w-16 px-2 py-1 text-xs border border-stone-300 rounded"
+                  />
+                  <input
+                    type="text"
+                    aria-label="Adjustment reason"
+                    placeholder="Reason..."
+                    value={adjustReason}
+                    onChange={(e) => setAdjustReason(e.target.value)}
+                    className="w-32 px-2 py-1 text-xs border border-stone-300 rounded"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleUpdate(item.id)}
+                    className="px-2.5 py-1 bg-brand-maroon text-white rounded text-xs font-semibold hover:bg-brand-deepMaroon"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(null)}
+                    className="px-2 py-1 border border-stone-300 rounded text-xs hover:bg-stone-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => {
+                    setEditingId(item.id);
+                    setNewStock(item.availableQty);
+                    setNewThreshold(item.lowStockThreshold ?? 3);
+                    setAdjustReason('Physical stock count');
+                  }}
+                  className="text-brand-maroon hover:underline font-semibold inline-flex items-center gap-1 ml-auto disabled:opacity-40"
+                >
+                  <RefreshCwIcon className="w-3.5 h-3.5" />
+                  <span>Adjust</span>
+                </button>
+              ),
+          },
+        ]}
+      />
+      <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden md:hidden">
 
         <div className="md:hidden divide-y divide-stone-100" data-testid="inventory-mobile-cards">
           {filteredItems.map((item) => {

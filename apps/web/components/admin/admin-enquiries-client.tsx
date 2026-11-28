@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { TagIcon, ExternalLinkIcon } from '@/components/admin-icons';
 import { CheckIcon } from '@/components/icons';
+import { AdminResponsiveTable, TruncatedCell } from '@/components/admin/admin-responsive-table';
 
 interface SareeUploadSummary {
   id: string;
@@ -263,31 +264,37 @@ export default function AdminEnquiriesPage() {
         ) : (
           <>
             {/* Desktop Enquiries Table */}
-            <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-stone-50 text-stone-500 font-semibold border-b border-stone-200">
-                  <th className="p-3.5">Ref ID &amp; Type</th>
-                  <th className="p-3.5">Client / Company</th>
-                  <th className="p-3.5">Event, Qty &amp; Budget</th>
-                  <th className="p-3.5">Requirements &amp; Saree Match</th>
-                  <th className="p-3.5">Status / Quotes</th>
-                  <th className="p-3.5">Date</th>
-                  <th className="p-3.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100 text-stone-700">
-                {enquiries.map((enq) => (
-                  <tr key={enq.enquiryNumber} className="hover:bg-stone-50/70 transition-colors">
-                    <td className="p-3.5 font-mono font-semibold text-brand-maroon">
+            <AdminResponsiveTable
+              tableId="admin-enquiries"
+              caption="Bridal & bulk gifting enquiries"
+              desktopOnly={true}
+              rows={enquiries}
+              getRowId={(enq) => enq.enquiryNumber}
+              columns={[
+                {
+                  key: 'refId',
+                  header: 'Ref ID & Type',
+                  priority: 'primary',
+                  locked: true,
+                  stickyLeft: true,
+                  cellClassName: 'font-mono font-semibold text-brand-maroon',
+                  renderCell: (enq) => (
+                    <>
                       <span className="block">{enq.enquiryNumber}</span>
                       {enq.enquiryCategory && enq.enquiryCategory !== 'INDIVIDUAL' && (
                         <span className="inline-block mt-1 px-1.5 py-0.5 text-[10px] rounded bg-amber-100 text-amber-900 font-sans">
                           {enq.enquiryCategory}
                         </span>
                       )}
-                    </td>
-                    <td className="p-3.5">
+                    </>
+                  ),
+                },
+                {
+                  key: 'client',
+                  header: 'Client / Company',
+                  priority: 'primary',
+                  renderCell: (enq) => (
+                    <div>
                       <span className="font-medium text-stone-900 block">{enq.name}</span>
                       {enq.companyName && (
                         <span className="text-[11px] font-semibold text-stone-700 block">
@@ -297,8 +304,15 @@ export default function AdminEnquiriesPage() {
                       <span className="text-[11px] text-stone-500 block">{enq.phone}</span>
                       {enq.city && <span className="text-[10px] text-stone-500 block">{enq.city}</span>}
                       {enq.email && <span className="text-[10px] text-stone-400 block">{enq.email}</span>}
-                    </td>
-                    <td className="p-3.5">
+                    </div>
+                  ),
+                },
+                {
+                  key: 'event',
+                  header: 'Event, Qty & Budget',
+                  priority: 'secondary',
+                  renderCell: (enq) => (
+                    <div>
                       <span className="font-medium text-stone-800 block">{enq.eventType}</span>
                       <span className="text-[11px] text-stone-600 block">
                         {enq.quantityEstimate ? `Est. ${enq.quantityEstimate} sets` : `Size: ${enq.bangleSize || 'Standard'}`}
@@ -306,11 +320,17 @@ export default function AdminEnquiriesPage() {
                       {enq.budgetRange && (
                         <span className="text-[10px] text-stone-500 block">{enq.budgetRange}</span>
                       )}
-                    </td>
-                    <td className="p-3.5 max-w-xs text-stone-600">
-                      <p className="line-clamp-2" title={enq.notes}>
-                        {enq.notes}
-                      </p>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'notes',
+                  header: 'Requirements & Saree Match',
+                  priority: 'secondary',
+                  cellClassName: 'text-stone-600',
+                  renderCell: (enq) => (
+                    <div>
+                      <TruncatedCell text={enq.notes || '—'} maxWidthClass="max-w-[220px]" />
                       {enq.sareeUploads?.[0] && (
                         <button
                           type="button"
@@ -324,10 +344,18 @@ export default function AdminEnquiriesPage() {
                           View Saree Photo
                         </button>
                       )}
-                    </td>
-                    <td className="p-3.5">
+                    </div>
+                  ),
+                  renderExpanderValue: (enq) => enq.notes || '—',
+                },
+                {
+                  key: 'status',
+                  header: 'Status / Quotes',
+                  priority: 'primary',
+                  renderCell: (enq) => (
+                    <div>
                       <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
+                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider ${
                           enq.status === 'NEW'
                             ? 'bg-blue-100 text-blue-800'
                             : enq.status === 'CONTACTED'
@@ -351,83 +379,91 @@ export default function AdminEnquiriesPage() {
                           {enq.quotes[0].quoteNumber} ({enq.quotes[0].status})
                         </a>
                       )}
-                    </td>
-                    <td className="p-3.5 text-stone-500 whitespace-nowrap">
-                      {new Date(enq.createdAt).toLocaleDateString('en-IN', {
-                        day: '2-digit',
-                        month: 'short',
-                      })}
-                    </td>
-                    <td className="p-3.5 text-right whitespace-nowrap">
-                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    </div>
+                  ),
+                },
+                {
+                  key: 'date',
+                  header: 'Date',
+                  priority: 'secondary',
+                  cellClassName: 'text-stone-500 whitespace-nowrap',
+                  renderCell: (enq) =>
+                    new Date(enq.createdAt).toLocaleDateString('en-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                    }),
+                },
+                {
+                  key: 'actions',
+                  header: 'Actions',
+                  priority: 'primary',
+                  locked: true,
+                  alignRight: true,
+                  cellClassName: 'whitespace-nowrap',
+                  renderCell: (enq) => (
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        data-testid={`build-quote-btn-${enq.enquiryNumber}`}
+                        onClick={() => openQuoteBuilder(enq)}
+                        className="px-2.5 py-1 bg-brand-maroon hover:bg-brand-deepMaroon text-white rounded text-[11px] font-semibold"
+                      >
+                        Send Quote
+                      </button>
+                      {enq.whatsappUrl && (
+                        <a
+                          href={enq.whatsappUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2 py-1 bg-emerald-700 text-white rounded text-[11px] font-medium hover:bg-emerald-800 transition-colors inline-flex items-center gap-1"
+                          title="Chat on WhatsApp"
+                        >
+                          <span>WhatsApp</span>
+                          <ExternalLinkIcon className="w-3 h-3" />
+                        </a>
+                      )}
+                      {enq.status === 'NEW' && (
                         <button
                           type="button"
-                          data-testid={`build-quote-btn-${enq.enquiryNumber}`}
-                          onClick={() => openQuoteBuilder(enq)}
-                          className="px-2.5 py-1 bg-brand-maroon hover:bg-brand-deepMaroon text-white rounded text-[11px] font-semibold"
+                          onClick={() => handleUpdateStatus(enq.enquiryNumber, 'CONTACTED')}
+                          className="px-2 py-1 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded text-[11px] font-medium transition-colors"
                         >
-                          Send Quote
+                          Mark Contacted
                         </button>
-
-                        {enq.whatsappUrl && (
-                          <a
-                            href={enq.whatsappUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-2 py-1 bg-emerald-700 text-white rounded text-[11px] font-medium hover:bg-emerald-800 transition-colors inline-flex items-center gap-1"
-                            title="Chat on WhatsApp"
-                          >
-                            <span>WhatsApp</span>
-                            <ExternalLinkIcon className="w-3 h-3" />
-                          </a>
-                        )}
-
-                        {enq.status === 'NEW' && (
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateStatus(enq.enquiryNumber, 'CONTACTED')}
-                            className="px-2 py-1 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded text-[11px] font-medium transition-colors"
-                          >
-                            Mark Contacted
-                          </button>
-                        )}
-
-                        {enq.status === 'QUOTED' && (
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateStatus(enq.enquiryNumber, 'WON')}
-                            className="px-2 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 rounded text-[11px] font-semibold transition-colors"
-                          >
-                            Mark Accepted
-                          </button>
-                        )}
-
-                        {enq.status === 'WON' && (
-                          <button
-                            type="button"
-                            data-testid={`convert-enquiry-btn-${enq.enquiryNumber}`}
-                            onClick={() => handleUpdateStatus(enq.enquiryNumber, 'CONVERTED')}
-                            className="px-2 py-1 bg-brand-cream hover:bg-brand-sand text-brand-maroon rounded text-[11px] font-semibold transition-colors"
-                          >
-                            Convert to Order
-                          </button>
-                        )}
-
-                        {enq.status !== 'CLOSED' && (
-                          <button
-                            onClick={() => handleUpdateStatus(enq.enquiryNumber, 'CLOSED')}
-                            className="px-2 py-1 text-stone-500 hover:text-stone-800 rounded text-[11px]"
-                          >
-                            Close
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                      )}
+                      {enq.status === 'QUOTED' && (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStatus(enq.enquiryNumber, 'WON')}
+                          className="px-2 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 rounded text-[11px] font-semibold transition-colors"
+                        >
+                          Mark Accepted
+                        </button>
+                      )}
+                      {enq.status === 'WON' && (
+                        <button
+                          type="button"
+                          data-testid={`convert-enquiry-btn-${enq.enquiryNumber}`}
+                          onClick={() => handleUpdateStatus(enq.enquiryNumber, 'CONVERTED')}
+                          className="px-2 py-1 bg-brand-cream hover:bg-brand-sand text-brand-maroon rounded text-[11px] font-semibold transition-colors"
+                        >
+                          Convert to Order
+                        </button>
+                      )}
+                      {enq.status !== 'CLOSED' && (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStatus(enq.enquiryNumber, 'CLOSED')}
+                          className="px-2 py-1 text-stone-500 hover:text-stone-800 rounded text-[11px]"
+                        >
+                          Close
+                        </button>
+                      )}
+                    </div>
+                  ),
+                },
+              ]}
+            />
 
             {/* Mobile Enquiry Cards */}
             <div className="md:hidden divide-y divide-stone-100" data-testid="enquiries-mobile-cards">

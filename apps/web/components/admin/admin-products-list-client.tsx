@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { SafeImage } from '@/components/safe-image';
 import { humanizeProductStatus } from '@/lib/human-labels';
+import { AdminResponsiveTable, TruncatedCell } from '@/components/admin/admin-responsive-table';
 
 export interface AdminProductRow {
   id: string;
@@ -157,158 +158,187 @@ export function AdminProductsListClient({
         </div>
       )}
 
-      <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse" data-testid="admin-products-table">
-            <thead>
-              <tr className="bg-stone-50 text-stone-700 font-semibold border-b border-stone-200">
-                <th className="p-3.5">Piece</th>
-                <th className="p-3.5">SKU</th>
-                <th className="p-3.5">Photos</th>
-                <th className="p-3.5">Category</th>
-                <th className="p-3.5">Selling Price</th>
-                <th className="p-3.5">Available Stock</th>
-                <th className="p-3.5">Status</th>
-                <th className="p-3.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100 text-stone-700">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="p-8 text-center text-stone-500">
-                    No matching products found.
-                  </td>
-                </tr>
+      <AdminResponsiveTable
+        tableId="admin-products"
+        caption="Atelier bangle catalogue"
+        rows={filtered}
+        getRowId={(p) => p.id}
+        emptyText="No matching products found."
+        tableTestId="admin-products-table"
+        columns={[
+          {
+            key: 'piece',
+            header: 'Piece',
+            priority: 'primary',
+            locked: true,
+            stickyLeft: true,
+            renderCell: (p) => (
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded bg-stone-100 border border-stone-200 overflow-hidden flex-shrink-0">
+                  <SafeImage
+                    src={p.thumbUrl || undefined}
+                    alt={p.name}
+                    width={40}
+                    height={40}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <TruncatedCell
+                    text={p.name}
+                    maxWidthClass="max-w-[200px]"
+                    className="font-semibold text-stone-900 leading-tight"
+                  />
+                  <span className="text-[11px] text-stone-500">{p.variantCount} variant(s)</span>
+                </div>
+              </div>
+            ),
+          },
+          {
+            key: 'sku',
+            header: 'SKU',
+            priority: 'secondary',
+            cellClassName: 'font-mono text-stone-600 whitespace-nowrap',
+            renderCell: (p) => p.sku || '—',
+          },
+          {
+            key: 'photos',
+            header: 'Photos',
+            priority: 'primary',
+            cellClassName: 'whitespace-nowrap',
+            renderCell: (p) =>
+              p.photoCount === 0 ? (
+                <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 font-semibold text-[11px]">
+                  Missing photo (0)
+                </span>
+              ) : p.photoCount < 2 ? (
+                <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold text-[11px]">
+                  Needs angles (1)
+                </span>
               ) : (
-                filtered.map((p) => (
-                  <tr key={p.id} className="hover:bg-stone-50/70 transition-colors">
-                    <td className="p-3.5">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded bg-stone-100 border border-stone-200 overflow-hidden flex-shrink-0">
-                          <SafeImage
-                            src={p.thumbUrl || undefined}
-                            alt={p.name}
-                            width={40}
-                            height={40}
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                        <div>
-                          <span className="font-semibold text-stone-900 block leading-tight">{p.name}</span>
-                          <span className="text-[11px] text-stone-500">{p.variantCount} variant(s)</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="p-3.5 font-mono text-stone-600">{p.sku || '—'}</td>
-                    <td className="p-3.5">
-                      {p.photoCount === 0 ? (
-                        <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 font-semibold text-[11px]">
-                          Missing photo (0)
-                        </span>
-                      ) : p.photoCount < 2 ? (
-                        <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold text-[11px]">
-                          Needs angles (1)
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold text-[11px]">
-                          {p.photoCount} photos
-                        </span>
-                      )}
-                    </td>
-                    <td className="p-3.5">{p.categoryName}</td>
-                    <td className="p-3.5 font-semibold text-stone-900">
-                      {quickEditId === p.id ? (
-                        <input
-                          type="number"
-                          value={quickPriceRupees}
-                          onChange={(e) => setQuickPriceRupees(e.target.value)}
-                          className="w-24 px-2 py-1 border border-brand-maroon rounded text-xs"
-                        />
-                      ) : (
-                        `₹${(p.pricePaise / 100).toLocaleString('en-IN')}`
-                      )}
-                    </td>
-                    <td className="p-3.5 font-semibold">{p.totalStock} units</td>
-                    <td className="p-3.5">
-                      {quickEditId === p.id ? (
-                        <select
-                          value={quickStatus}
-                          onChange={(e) => setQuickStatus(e.target.value)}
-                          className="px-2 py-1 border border-brand-maroon rounded text-xs bg-white"
-                        >
-                          <option value="PUBLISHED">Published</option>
-                          <option value="DRAFT">Draft</option>
-                          <option value="ARCHIVED">Archived</option>
-                        </select>
-                      ) : (
-                        <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-                            p.status === 'PUBLISHED'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : p.status === 'DRAFT'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-stone-100 text-stone-700'
-                          }`}
-                        >
-                          {humanizeProductStatus(p.status)}
-                        </span>
-                      )}
-                    </td>
-                    <td className="p-3.5 text-right space-x-2 whitespace-nowrap">
-                      {quickEditId === p.id ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleQuickSave(p.id)}
-                            className="text-emerald-700 font-semibold hover:underline"
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setQuickEditId(null)}
-                            className="text-stone-600 hover:underline"
-                          >
-                            Cancel
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            data-testid={`quick-edit-btn-${p.id}`}
-                            onClick={() => {
-                              setQuickEditId(p.id);
-                              setQuickPriceRupees(String(p.pricePaise / 100));
-                              setQuickStatus(p.status);
-                            }}
-                            className="text-stone-700 hover:underline font-medium"
-                          >
-                            Quick Edit
-                          </button>
-                          <span className="text-stone-300">&bull;</span>
-                          <button
-                            type="button"
-                            data-testid={`duplicate-product-btn-${p.id}`}
-                            onClick={() => handleDuplicate(p.id)}
-                            className="text-stone-700 hover:underline font-medium"
-                          >
-                            Duplicate
-                          </button>
-                          <span className="text-stone-300">&bull;</span>
-                          <Link href={`/admin/products/${p.id}`} className="text-brand-maroon hover:underline font-semibold">
-                            Edit
-                          </Link>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold text-[11px]">
+                  {p.photoCount} photos
+                </span>
+              ),
+          },
+          {
+            key: 'category',
+            header: 'Category',
+            priority: 'secondary',
+            cellClassName: 'whitespace-nowrap',
+            renderCell: (p) => p.categoryName,
+          },
+          {
+            key: 'price',
+            header: 'Selling Price',
+            priority: 'primary',
+            cellClassName: 'font-semibold text-stone-900 whitespace-nowrap',
+            renderCell: (p) =>
+              quickEditId === p.id ? (
+                <input
+                  type="number"
+                  value={quickPriceRupees}
+                  onChange={(e) => setQuickPriceRupees(e.target.value)}
+                  className="w-24 px-2 py-1 border border-brand-maroon rounded text-xs"
+                />
+              ) : (
+                `₹${(p.pricePaise / 100).toLocaleString('en-IN')}`
+              ),
+          },
+          {
+            key: 'stock',
+            header: 'Available Stock',
+            priority: 'primary',
+            cellClassName: 'font-semibold whitespace-nowrap',
+            renderCell: (p) => `${p.totalStock} units`,
+          },
+          {
+            key: 'status',
+            header: 'Status',
+            priority: 'primary',
+            cellClassName: 'whitespace-nowrap',
+            renderCell: (p) =>
+              quickEditId === p.id ? (
+                <select
+                  value={quickStatus}
+                  onChange={(e) => setQuickStatus(e.target.value)}
+                  className="px-2 py-1 border border-brand-maroon rounded text-xs bg-white"
+                >
+                  <option value="PUBLISHED">Published</option>
+                  <option value="DRAFT">Draft</option>
+                  <option value="ARCHIVED">Archived</option>
+                </select>
+              ) : (
+                <span
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                    p.status === 'PUBLISHED'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : p.status === 'DRAFT'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-stone-100 text-stone-700'
+                  }`}
+                >
+                  {humanizeProductStatus(p.status)}
+                </span>
+              ),
+          },
+          {
+            key: 'actions',
+            header: 'Actions',
+            priority: 'primary',
+            locked: true,
+            alignRight: true,
+            cellClassName: 'space-x-2 whitespace-nowrap',
+            renderCell: (p) =>
+              quickEditId === p.id ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickSave(p.id)}
+                    className="text-emerald-700 font-semibold hover:underline"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickEditId(null)}
+                    className="text-stone-600 hover:underline"
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    data-testid={`quick-edit-btn-${p.id}`}
+                    onClick={() => {
+                      setQuickEditId(p.id);
+                      setQuickPriceRupees(String(p.pricePaise / 100));
+                      setQuickStatus(p.status);
+                    }}
+                    className="text-stone-700 hover:underline font-medium"
+                  >
+                    Quick Edit
+                  </button>
+                  <span className="text-stone-300">&bull;</span>
+                  <button
+                    type="button"
+                    data-testid={`duplicate-product-btn-${p.id}`}
+                    onClick={() => handleDuplicate(p.id)}
+                    className="text-stone-700 hover:underline font-medium"
+                  >
+                    Duplicate
+                  </button>
+                  <span className="text-stone-300">&bull;</span>
+                  <Link href={`/admin/products/${p.id}`} className="text-brand-maroon hover:underline font-semibold">
+                    Edit
+                  </Link>
+                </>
+              ),
+          },
+        ]}
+      />
     </div>
   );
 }

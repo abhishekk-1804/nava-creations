@@ -44,7 +44,7 @@ export default async function AdminSystemPage() {
             isTestOrder: false,
           },
         }),
-        prisma.adminNotification.count({ where: { isRead: false } }),
+        prisma.adminNotification.count({ where: { isRead: false, isTest: false } }),
       ]);
       lastCronAt = lastCron ? `${lastCron.action} at ${formatIndianDateTime(lastCron.createdAt)}` : null;
       waitingPayments = waitingCount;

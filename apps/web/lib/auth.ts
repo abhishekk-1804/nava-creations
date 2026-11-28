@@ -142,20 +142,23 @@ export async function issueAdminSession(metadata?: {
         .catch(() => {});
 
       if (isNewDevice) {
-        import('./owner-alerts-service')
-          .then(({ OwnerAlertsService }) =>
-            OwnerAlertsService.sendOwnerAlert({
-              event: 'NEW_DEVICE_LOGIN',
-              subject: 'NAVA Studio Alert: Admin sign-in from new device or IP',
-              message: `Admin account (${adminUser.role}) signed in from IP ${metadata?.ipAddress || 'unknown'} (${metadata?.userAgent || 'unknown device'}).`,
-              actorUserId: adminUser.id,
-              metadata: {
-                ipAddress: metadata?.ipAddress || 'unknown',
-                userAgent: metadata?.userAgent || 'unknown',
-              },
-            })
-          )
-          .catch(() => {});
+        try {
+          const { OwnerAlertsService } = await import('./owner-alerts-service');
+          await OwnerAlertsService.sendOwnerAlert({
+            event: 'NEW_DEVICE_LOGIN',
+            subject: 'NAVA Studio Alert: Admin sign-in from new device or IP',
+            message: `Admin account signed in from IP ${metadata?.ipAddress || 'unknown'} (${metadata?.userAgent || 'unknown device'}).`,
+            actorUserId: adminUser.id,
+            actorEmail: adminUser.email,
+            linkUrl: '/admin/security',
+            metadata: {
+              ipAddress: metadata?.ipAddress || 'unknown',
+              userAgent: metadata?.userAgent || 'unknown',
+            },
+          });
+        } catch {
+          // Non-fatal alert logging
+        }
       }
 
       return {

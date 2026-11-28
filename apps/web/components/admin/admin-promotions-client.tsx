@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { TagIcon, PlusIcon, AlertCircleIcon } from '@/components/admin-icons';
 import { CheckIcon } from '@/components/icons';
 import { CouponDto, PromotionType } from '@nava/domain';
+import { AdminResponsiveTable, TruncatedCell } from '@/components/admin/admin-responsive-table';
 
 export default function AdminPromotionsPage() {
   const [coupons, setCoupons] = useState<CouponDto[]>([]);
@@ -150,128 +151,137 @@ export default function AdminPromotionsPage() {
         </div>
       )}
 
-      {/* Coupons Table */}
-      <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-stone-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <TagIcon className="w-4 h-4 text-brand-maroon" />
-            <h2 className="font-serif text-sm font-semibold text-stone-900">
-              Active &amp; Scheduled Offers ({coupons.length})
-            </h2>
-          </div>
-          <input
-            type="search"
-            aria-label="Search promotions"
-            data-testid="promotions-search-input"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search coupon code..."
-            className="px-3 py-1.5 text-xs border border-stone-300 rounded-lg bg-white"
-          />
+      {/* Coupons Filter Header */}
+      <div className="bg-white rounded-xl border border-stone-200 shadow-sm p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <TagIcon className="w-4 h-4 text-brand-maroon" />
+          <h2 className="font-serif text-sm font-semibold text-stone-900">
+            Active &amp; Scheduled Offers ({coupons.length})
+          </h2>
         </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-stone-50 text-stone-500 font-semibold border-b border-stone-200">
-                <th className="p-3.5">Coupon Code</th>
-                <th className="p-3.5">Type &amp; Discount</th>
-                <th className="p-3.5">Min Order Value</th>
-                <th className="p-3.5">Max Discount Cap</th>
-                <th className="p-3.5">Usage / Limit</th>
-                <th className="p-3.5">Status</th>
-                <th className="p-3.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100 text-stone-700">
-              {loading ? (
-                <tr>
-                  <td colSpan={7} className="p-8 text-center text-stone-400">
-                    Loading promotional campaigns...
-                  </td>
-                </tr>
-              ) : coupons.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-8 text-center text-stone-400">
-                    No active promotional campaigns configured.
-                  </td>
-                </tr>
-              ) : (
-                coupons
-                  .filter((c) =>
-                    searchQuery.trim()
-                      ? `${c.code} ${c.description || ''}`.toLowerCase().includes(searchQuery.trim().toLowerCase())
-                      : true
-                  )
-                  .map((c) => (
-                  <tr key={c.id} className="hover:bg-stone-50/70 transition-colors">
-                    <td className="p-3.5">
-                      <span className="font-mono font-bold text-stone-900 text-sm tracking-wider block">
-                        {c.code}
-                      </span>
-                      <span className="text-[10px] text-stone-400 block line-clamp-1">
-                        {c.description || 'No description'}
-                      </span>
-                    </td>
-
-                    <td className="p-3.5">
-                      {c.type === 'PERCENTAGE' ? (
-                        <span className="font-semibold text-brand-maroon bg-brand-cream/60 px-2 py-0.5 rounded">
-                          {c.value}% Off
-                        </span>
-                      ) : (
-                        <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                          ₹{(c.value / 100).toLocaleString('en-IN')} Flat Off
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="p-3.5 font-medium text-stone-800">
-                      ₹{(c.minOrderPaise / 100).toLocaleString('en-IN')}
-                    </td>
-
-                    <td className="p-3.5 text-stone-600">
-                      {c.maxDiscountPaise
-                        ? `₹${(c.maxDiscountPaise / 100).toLocaleString('en-IN')}`
-                        : 'No cap'}
-                    </td>
-
-                    <td className="p-3.5 font-mono text-stone-600">
-                      {c.usageCount} / {c.usageLimit || '∞'}
-                    </td>
-
-                    <td className="p-3.5">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                          c.isActive
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-stone-100 text-stone-500'
-                        }`}
-                      >
-                        {c.isActive ? 'Active' : 'Disabled'}
-                      </span>
-                    </td>
-
-                    <td className="p-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleCoupon(c.code, c.isActive)}
-                        className={`text-xs font-semibold px-2.5 py-1 rounded transition-colors ${
-                          c.isActive
-                            ? 'text-stone-600 hover:text-red-700 hover:bg-stone-100'
-                            : 'text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50'
-                        }`}
-                      >
-                        {c.isActive ? 'Deactivate' : 'Activate'}
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <input
+          type="search"
+          aria-label="Search promotions"
+          data-testid="promotions-search-input"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search coupon code..."
+          className="px-3 py-1.5 text-xs border border-stone-300 rounded-lg bg-white min-h-[40px]"
+        />
       </div>
+
+      <AdminResponsiveTable
+        tableId="admin-promotions"
+        caption="Promotional coupon codes"
+        rows={coupons.filter((c) =>
+          searchQuery.trim()
+            ? `${c.code} ${c.description || ''}`.toLowerCase().includes(searchQuery.trim().toLowerCase())
+            : true
+        )}
+        getRowId={(c) => c.id}
+        loading={loading}
+        loadingText="Loading promotional campaigns..."
+        emptyText="No active promotional campaigns configured."
+        columns={[
+          {
+            key: 'code',
+            header: 'Coupon Code',
+            priority: 'primary',
+            locked: true,
+            stickyLeft: true,
+            renderCell: (c) => (
+              <div className="min-w-0">
+                <span className="font-mono font-bold text-stone-900 text-sm tracking-wider block">
+                  {c.code}
+                </span>
+                <TruncatedCell
+                  text={c.description || 'No description'}
+                  maxWidthClass="max-w-[200px]"
+                  className="text-[11px] text-stone-500"
+                />
+              </div>
+            ),
+          },
+          {
+            key: 'discount',
+            header: 'Type & Discount',
+            priority: 'primary',
+            cellClassName: 'whitespace-nowrap',
+            renderCell: (c) =>
+              c.type === 'PERCENTAGE' ? (
+                <span className="font-semibold text-brand-maroon bg-brand-cream/60 px-2 py-0.5 rounded">
+                  {c.value}% Off
+                </span>
+              ) : (
+                <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                  ₹{(c.value / 100).toLocaleString('en-IN')} Flat Off
+                </span>
+              ),
+          },
+          {
+            key: 'minOrder',
+            header: 'Min Order Value',
+            priority: 'secondary',
+            cellClassName: 'font-medium text-stone-800 whitespace-nowrap',
+            renderCell: (c) => `₹${(c.minOrderPaise / 100).toLocaleString('en-IN')}`,
+          },
+          {
+            key: 'maxCap',
+            header: 'Max Discount Cap',
+            priority: 'secondary',
+            cellClassName: 'text-stone-600 whitespace-nowrap',
+            renderCell: (c) =>
+              c.maxDiscountPaise
+                ? `₹${(c.maxDiscountPaise / 100).toLocaleString('en-IN')}`
+                : 'No cap',
+          },
+          {
+            key: 'usage',
+            header: 'Usage / Limit',
+            priority: 'primary',
+            cellClassName: 'font-mono text-stone-600 whitespace-nowrap',
+            renderCell: (c) => `${c.usageCount} / ${c.usageLimit || '∞'}`,
+          },
+          {
+            key: 'status',
+            header: 'Status',
+            priority: 'primary',
+            cellClassName: 'whitespace-nowrap',
+            renderCell: (c) => (
+              <span
+                className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                  c.isActive
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-stone-100 text-stone-500'
+                }`}
+              >
+                {c.isActive ? 'Active' : 'Disabled'}
+              </span>
+            ),
+          },
+          {
+            key: 'actions',
+            header: 'Actions',
+            priority: 'primary',
+            locked: true,
+            alignRight: true,
+            cellClassName: 'whitespace-nowrap',
+            renderCell: (c) => (
+              <button
+                type="button"
+                onClick={() => handleToggleCoupon(c.code, c.isActive)}
+                className={`text-xs font-semibold px-2.5 py-1.5 min-h-[36px] rounded transition-colors ${
+                  c.isActive
+                    ? 'text-stone-600 hover:text-red-700 hover:bg-stone-100'
+                    : 'text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50'
+                }`}
+              >
+                {c.isActive ? 'Deactivate' : 'Activate'}
+              </button>
+            ),
+          },
+        ]}
+      />
 
       {/* Create Modal */}
       {isCreating && (

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { formatIndianDate } from '@/lib/format-utils';
+import { AdminResponsiveTable } from '@/components/admin/admin-responsive-table';
 
 interface StaffRow {
   id: string;
@@ -218,84 +219,107 @@ export function AdminStaffClient({ currentUserId }: { currentUserId: string }) {
       </form>
 
       {/* Staff Table */}
-      <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-x-auto">
-        <table className="w-full text-left text-sm border-collapse">
-          <thead>
-            <tr className="bg-stone-50 border-b border-stone-200 text-xs uppercase text-stone-600">
-              <th className="p-3.5">Staff Member</th>
-              <th className="p-3.5">Role</th>
-              <th className="p-3.5">Security</th>
-              <th className="p-3.5">Last Login</th>
-              <th className="p-3.5 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-stone-100">
-            {loading ? (
-              <tr>
-                <td colSpan={5} className="p-6 text-center text-stone-500">Loading staff...</td>
-              </tr>
-            ) : (
-              staff.map((m) => (
-                <tr key={m.id} data-testid={`staff-row-${m.email}`}>
-                  <td className="p-3.5">
-                    <div className="font-semibold text-stone-900">
-                      {m.name || 'Unnamed'} {m.id === currentUserId ? '(You)' : ''}
-                    </div>
-                    <div className="text-xs text-stone-600">{m.email}</div>
-                  </td>
-                  <td className="p-3.5">
-                    <select
-                      value={m.role}
-                      onChange={(e) => handleRoleChange(m, e.target.value)}
-                      data-testid={`staff-role-edit-${m.email}`}
-                      className="px-2.5 py-1.5 border border-stone-300 rounded text-xs bg-white min-h-[44px]"
-                    >
-                      {Object.entries(ROLE_LABELS).map(([val, label]) => (
-                        <option key={val} value={val}>{label}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="p-3.5 text-xs space-y-1">
-                    <div>
-                      <span className={`px-2 py-0.5 rounded font-semibold ${m.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
-                        {m.isActive ? 'Active' : 'Disabled'}
-                      </span>
-                    </div>
-                    <div className="text-stone-600">
-                      2FA: {m.totpEnabled ? 'Enabled' : 'Off'} {m.mustChangePassword ? '· Temp password pending' : ''}
-                    </div>
-                  </td>
-                  <td className="p-3.5 text-xs text-stone-600">
-                    {m.lastLoginAt ? formatIndianDate(m.lastLoginAt) : 'Never signed in'}
-                  </td>
-                  <td className="p-3.5 text-right space-x-2">
-                    <button
-                      type="button"
-                      onClick={() => handleResetPassword(m)}
-                      data-testid={`staff-reset-pw-${m.email}`}
-                      className="px-3 py-2 min-h-[44px] border border-stone-300 rounded text-xs font-medium text-stone-800 hover:bg-stone-50"
-                    >
-                      Reset Password
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleActive(m)}
-                      data-testid={`staff-toggle-active-${m.email}`}
-                      className={`px-3 py-2 min-h-[44px] rounded text-xs font-semibold ${
-                        m.isActive
-                          ? 'bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100'
-                          : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
-                      }`}
-                    >
-                      {m.isActive ? 'Disable' : 'Re-enable'}
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <AdminResponsiveTable
+        tableId="admin-staff"
+        caption="Studio team accounts"
+        rows={staff}
+        getRowId={(m) => m.id}
+        loading={loading}
+        loadingText="Loading staff..."
+        emptyText="No staff accounts found."
+        columns={[
+          {
+            key: 'member',
+            header: 'Staff Member',
+            priority: 'primary',
+            locked: true,
+            stickyLeft: true,
+            renderCell: (m) => (
+              <div data-testid={`staff-row-${m.email}`}>
+                <div className="font-semibold text-stone-900">
+                  {m.name || 'Unnamed'} {m.id === currentUserId ? '(You)' : ''}
+                </div>
+                <div className="text-xs text-stone-600">{m.email}</div>
+              </div>
+            ),
+          },
+          {
+            key: 'role',
+            header: 'Role',
+            priority: 'primary',
+            renderCell: (m) => (
+              <select
+                value={m.role}
+                onChange={(e) => handleRoleChange(m, e.target.value)}
+                data-testid={`staff-role-edit-${m.email}`}
+                className="px-2.5 py-1.5 border border-stone-300 rounded text-xs bg-white min-h-[44px]"
+              >
+                {Object.entries(ROLE_LABELS).map(([val, label]) => (
+                  <option key={val} value={val}>{label}</option>
+                ))}
+              </select>
+            ),
+          },
+          {
+            key: 'security',
+            header: 'Security',
+            priority: 'secondary',
+            cellClassName: 'text-xs space-y-1',
+            renderCell: (m) => (
+              <>
+                <div>
+                  <span className={`px-2 py-0.5 rounded font-semibold ${m.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                    {m.isActive ? 'Active' : 'Disabled'}
+                  </span>
+                </div>
+                <div className="text-stone-600">
+                  2FA: {m.totpEnabled ? 'Enabled' : 'Off'} {m.mustChangePassword ? '· Temp password pending' : ''}
+                </div>
+              </>
+            ),
+            renderExpanderValue: (m) => `${m.isActive ? 'Active' : 'Disabled'} — 2FA: ${m.totpEnabled ? 'Enabled' : 'Off'}`,
+          },
+          {
+            key: 'lastLogin',
+            header: 'Last Login',
+            priority: 'secondary',
+            cellClassName: 'text-xs text-stone-600 whitespace-nowrap',
+            renderCell: (m) => (m.lastLoginAt ? formatIndianDate(m.lastLoginAt) : 'Never signed in'),
+          },
+          {
+            key: 'actions',
+            header: 'Actions',
+            priority: 'primary',
+            locked: true,
+            alignRight: true,
+            cellClassName: 'whitespace-nowrap',
+            renderCell: (m) => (
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleResetPassword(m)}
+                  data-testid={`staff-reset-pw-${m.email}`}
+                  className="px-3 py-2 min-h-[44px] border border-stone-300 rounded text-xs font-medium text-stone-800 hover:bg-stone-50"
+                >
+                  Reset Password
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleActive(m)}
+                  data-testid={`staff-toggle-active-${m.email}`}
+                  className={`px-3 py-2 min-h-[44px] rounded text-xs font-semibold ${
+                    m.isActive
+                      ? 'bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100'
+                      : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                  }`}
+                >
+                  {m.isActive ? 'Disable' : 'Re-enable'}
+                </button>
+              </div>
+            ),
+          },
+        ]}
+      />
 
       {/* Role Matrix Explained */}
       <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm space-y-3">

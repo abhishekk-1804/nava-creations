@@ -6,6 +6,7 @@ import { ShoppingBagIcon, AlertCircleIcon } from '@/components/admin-icons';
 import { CheckIcon } from '@/components/icons';
 import { OrderDto } from '@/lib/order-service';
 import { humanizeOrderStatus, humanizePaymentStatus } from '@/lib/human-labels';
+import { AdminResponsiveTable, TruncatedCell } from '@/components/admin/admin-responsive-table';
 import {
   exportOrdersToPdf,
 } from '@/lib/export-reports';
@@ -630,24 +631,22 @@ export default function AdminOrdersPage() {
         ) : (
           <>
             {/* Desktop Orders Table */}
-            <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-stone-50 text-stone-500 font-semibold border-b border-stone-200">
-                  <th className="p-3.5">Order ID</th>
-                  <th className="p-3.5">Customer &amp; City</th>
-                  <th className="p-3.5">Items</th>
-                  <th className="p-3.5">Payable (₹)</th>
-                  <th className="p-3.5">Payment Status</th>
-                  <th className="p-3.5">Order Status</th>
-                  <th className="p-3.5">Tracking AWB</th>
-                  <th className="p-3.5 text-right">Fulfillment Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100 text-stone-700">
-                {orders.map((ord) => (
-                  <tr key={ord.orderNumber} className="hover:bg-stone-50/70 transition-colors">
-                    <td className="p-3.5 font-mono font-semibold text-brand-maroon whitespace-nowrap">
+            <AdminResponsiveTable
+              tableId="admin-orders"
+              caption="Customer orders"
+              desktopOnly={true}
+              rows={orders}
+              getRowId={(ord) => ord.orderNumber}
+              columns={[
+                {
+                  key: 'orderId',
+                  header: 'Order ID',
+                  priority: 'primary',
+                  locked: true,
+                  stickyLeft: true,
+                  cellClassName: 'font-mono font-semibold text-brand-maroon whitespace-nowrap',
+                  renderCell: (ord) => (
+                    <>
                       <span>{ord.orderNumber}</span>
                       {ord.isTestOrder && (
                         <span
@@ -657,22 +656,51 @@ export default function AdminOrdersPage() {
                           TEST
                         </span>
                       )}
-                    </td>
-                    <td className="p-3.5">
+                    </>
+                  ),
+                },
+                {
+                  key: 'customer',
+                  header: 'Customer & City',
+                  priority: 'primary',
+                  renderCell: (ord) => (
+                    <div>
                       <span className="font-medium text-stone-900 block">{ord.shippingAddress.name}</span>
-                      <span className="text-[10px] text-stone-400 block">
+                      <span className="text-[11px] text-stone-500 block">
                         {ord.shippingAddress.city}, {ord.shippingAddress.stateName} &bull; {ord.shippingAddress.phone}
                       </span>
-                    </td>
-                    <td className="p-3.5 max-w-xs truncate text-stone-600" title={ord.items.map((i) => i.title).join(', ')}>
-                      {ord.items.map((i) => `${i.quantity}x ${i.title}`).join(', ')}
-                    </td>
-                    <td className="p-3.5 font-semibold text-stone-900 whitespace-nowrap">
-                      {formatPrice(ord.totalPaise)}
-                    </td>
-                    <td className="p-3.5 whitespace-nowrap">
+                    </div>
+                  ),
+                },
+                {
+                  key: 'items',
+                  header: 'Items',
+                  priority: 'secondary',
+                  cellClassName: 'text-stone-600',
+                  renderCell: (ord) => (
+                    <TruncatedCell
+                      text={ord.items.map((i) => `${i.quantity}x ${i.title}`).join(', ')}
+                      maxWidthClass="max-w-[140px]"
+                    />
+                  ),
+                  renderExpanderValue: (ord) => ord.items.map((i) => `${i.quantity}x ${i.title}`).join(', '),
+                },
+                {
+                  key: 'payable',
+                  header: 'Payable (₹)',
+                  priority: 'primary',
+                  cellClassName: 'font-semibold text-stone-900 whitespace-nowrap',
+                  renderCell: (ord) => formatPrice(ord.totalPaise),
+                },
+                {
+                  key: 'paymentStatus',
+                  header: 'Payment Status',
+                  priority: 'primary',
+                  cellClassName: 'whitespace-nowrap',
+                  renderCell: (ord) => (
+                    <>
                       <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
+                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider ${
                           ord.payment?.status === 'VERIFIED'
                             ? 'bg-emerald-100 text-emerald-800'
                             : ord.payment?.status === 'AWAITING_VERIFICATION'
@@ -687,117 +715,127 @@ export default function AdminOrdersPage() {
                           UTR: {ord.payment.claimedUtr}
                         </span>
                       )}
-                    </td>
-                    <td className="p-3.5 whitespace-nowrap">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold tracking-wide ${
-                          ord.status === 'RETURN_REQUESTED'
-                            ? 'bg-rose-100 text-rose-900 border border-rose-200'
-                            : ord.status === 'PAYMENT_CONFIRMED' || ord.status === 'PROCESSING'
-                            ? 'bg-blue-100 text-blue-800'
-                            : ord.status === 'SHIPPED' || ord.status === 'DELIVERED'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : ord.status === 'CANCELLED'
-                            ? 'bg-red-100 text-red-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
+                    </>
+                  ),
+                },
+                {
+                  key: 'orderStatus',
+                  header: 'Order Status',
+                  priority: 'primary',
+                  cellClassName: 'whitespace-nowrap',
+                  renderCell: (ord) => (
+                    <span
+                      className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold tracking-wide ${
+                        ord.status === 'RETURN_REQUESTED'
+                          ? 'bg-rose-100 text-rose-900 border border-rose-200'
+                          : ord.status === 'PAYMENT_CONFIRMED' || ord.status === 'PROCESSING'
+                          ? 'bg-blue-100 text-blue-800'
+                          : ord.status === 'SHIPPED' || ord.status === 'DELIVERED'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : ord.status === 'CANCELLED'
+                          ? 'bg-red-100 text-red-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {humanizeOrderStatus(ord.status)}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'awb',
+                  header: 'Tracking AWB',
+                  priority: 'secondary',
+                  cellClassName: 'font-mono text-[11px] whitespace-nowrap',
+                  renderCell: (ord) =>
+                    ord.courierAwb ? (
+                      <span className="font-semibold text-stone-800">{ord.courierAwb}</span>
+                    ) : (
+                      <span className="text-stone-400">Unassigned</span>
+                    ),
+                },
+                {
+                  key: 'actions',
+                  header: 'Fulfillment Actions',
+                  priority: 'primary',
+                  locked: true,
+                  alignRight: true,
+                  cellClassName: 'whitespace-nowrap',
+                  renderCell: (ord) => (
+                    <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                      <Link
+                        href={`/admin/orders/${ord.orderNumber}/packing-slip`}
+                        target="_blank"
+                        className="px-2 py-1 text-stone-700 hover:text-stone-900 bg-white hover:bg-stone-100 rounded text-[11px] font-medium border border-stone-300 transition-colors"
+                        title="Print Atelier Packing Slip"
                       >
-                        {humanizeOrderStatus(ord.status)}
-                      </span>
-                    </td>
-                    <td className="p-3.5 font-mono text-[11px] whitespace-nowrap">
-                      {ord.courierAwb ? (
-                        <span className="font-semibold text-stone-800">{ord.courierAwb}</span>
-                      ) : (
-                        <span className="text-stone-400">Unassigned</span>
-                      )}
-                    </td>
-                    <td className="p-3.5 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {/* Packing Slip Link */}
-                        <Link
-                          href={`/admin/orders/${ord.orderNumber}/packing-slip`}
-                          target="_blank"
-                          className="px-2 py-1 text-stone-700 hover:text-stone-900 bg-white hover:bg-stone-100 rounded text-[11px] font-medium border border-stone-300 transition-colors"
-                          title="Print Atelier Packing Slip"
-                        >
-                          Packing Slip
-                        </Link>
-
-                        {/* Verify Payment Button */}
-                        {ord.paymentMethod === 'UPI_MERCHANT_QR' &&
-                          ord.payment?.status !== 'VERIFIED' && (
-                            <button
-                              onClick={() => handleOpenVerifyModal(ord)}
-                              className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-[11px] font-semibold transition-colors"
-                            >
-                              Verify Bank Credit
-                            </button>
-                          )}
-
-                        {/* Move to Processing */}
-                        {ord.status === 'PAYMENT_CONFIRMED' && (
+                        Packing Slip
+                      </Link>
+                      {ord.paymentMethod === 'UPI_MERCHANT_QR' &&
+                        ord.payment?.status !== 'VERIFIED' && (
                           <button
-                            onClick={() => handleUpdateStatus(ord.orderNumber, 'PROCESSING', 'Atelier packing initiated')}
-                            className="px-2.5 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded text-[11px] font-semibold transition-colors"
+                            type="button"
+                            onClick={() => handleOpenVerifyModal(ord)}
+                            className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-[11px] font-semibold transition-colors"
                           >
-                            Mark Processing
+                            Verify Bank Credit
                           </button>
                         )}
-
-                        {/* Ship Order */}
-                        {ord.status === 'PROCESSING' && (
-                          <button
-                            onClick={() => {
-                              setShippingOrder(ord);
-                              setCourierAwb('');
-                            }}
-                            className="px-2.5 py-1 bg-purple-700 hover:bg-purple-800 text-white rounded text-[11px] font-semibold transition-colors"
-                          >
-                            Dispatch &amp; AWB
-                          </button>
-                        )}
-
-                        {/* Process Refund Button */}
-                        {(ord.payment?.status === 'VERIFIED' || ord.payment?.status === 'PARTIALLY_REFUNDED' || ord.status === 'PAYMENT_CONFIRMED' || ord.status === 'PROCESSING') && ord.payment?.status !== 'REFUNDED' && (
-                          <button
-                            onClick={() => handleOpenRefundModal(ord)}
-                            className="px-2 py-1 text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 rounded text-[11px] font-semibold border border-purple-200 transition-colors"
-                          >
-                            Refund
-                          </button>
-                        )}
-
-                        {/* Toggle Test Order Flag */}
+                      {ord.status === 'PAYMENT_CONFIRMED' && (
                         <button
                           type="button"
-                          data-testid="toggle-test-order-btn"
-                          onClick={() => handleToggleTestOrder(ord.orderNumber, !ord.isTestOrder)}
-                          className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
-                            ord.isTestOrder
-                              ? 'bg-amber-100 text-amber-950 border-amber-300 hover:bg-amber-200'
-                              : 'bg-white text-stone-600 border-stone-300 hover:bg-stone-100'
-                          }`}
+                          onClick={() => handleUpdateStatus(ord.orderNumber, 'PROCESSING', 'Atelier packing initiated')}
+                          className="px-2.5 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded text-[11px] font-semibold transition-colors"
                         >
-                          {ord.isTestOrder ? 'Unmark Test' : 'Mark Test'}
+                          Mark Processing
                         </button>
-
-                        {/* Cancel Pre-Dispatch */}
-                        {ord.status !== 'SHIPPED' && ord.status !== 'DELIVERED' && ord.status !== 'CANCELLED' && (
-                          <button
-                            onClick={() => handleUpdateStatus(ord.orderNumber, 'CANCELLED', 'Cancelled by store manager')}
-                            className="px-2 py-1 text-red-600 hover:text-red-800 hover:bg-red-50 rounded text-[11px]"
-                          >
-                            Cancel
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                      )}
+                      {ord.status === 'PROCESSING' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShippingOrder(ord);
+                            setCourierAwb('');
+                          }}
+                          className="px-2.5 py-1 bg-purple-700 hover:bg-purple-800 text-white rounded text-[11px] font-semibold transition-colors"
+                        >
+                          Dispatch &amp; AWB
+                        </button>
+                      )}
+                      {(ord.payment?.status === 'VERIFIED' || ord.payment?.status === 'PARTIALLY_REFUNDED' || ord.status === 'PAYMENT_CONFIRMED' || ord.status === 'PROCESSING') && ord.payment?.status !== 'REFUNDED' && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenRefundModal(ord)}
+                          className="px-2 py-1 text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 rounded text-[11px] font-semibold border border-purple-200 transition-colors"
+                        >
+                          Refund
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="toggle-test-order-btn"
+                        onClick={() => handleToggleTestOrder(ord.orderNumber, !ord.isTestOrder)}
+                        className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+                          ord.isTestOrder
+                            ? 'bg-amber-100 text-amber-950 border-amber-300 hover:bg-amber-200'
+                            : 'bg-white text-stone-600 border-stone-300 hover:bg-stone-100'
+                        }`}
+                      >
+                        {ord.isTestOrder ? 'Unmark Test' : 'Mark Test'}
+                      </button>
+                      {ord.status !== 'SHIPPED' && ord.status !== 'DELIVERED' && ord.status !== 'CANCELLED' && (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStatus(ord.orderNumber, 'CANCELLED', 'Cancelled by store manager')}
+                          className="px-2 py-1 text-red-600 hover:text-red-800 hover:bg-red-50 rounded text-[11px]"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  ),
+                },
+              ]}
+            />
 
             {/* Mobile Order Cards */}
             <div className="md:hidden divide-y divide-stone-100" data-testid="orders-mobile-cards">

@@ -79,6 +79,7 @@ export default function AdminSettingsPage() {
   const [upiLimitThresholdRupees, setUpiLimitThresholdRupees] = useState('100000');
   const [ownerAlertEmail, setOwnerAlertEmail] = useState('');
   const [ownerAlertWhatsapp, setOwnerAlertWhatsapp] = useState('');
+  const [alertRetentionDays, setAlertRetentionDays] = useState('30');
   const [adminIdleTimeoutMinutes, setAdminIdleTimeoutMinutes] = useState('30');
   const [adminSessionMaxHours, setAdminSessionMaxHours] = useState('12');
   const [require2faForApprovers, setRequire2faForApprovers] = useState(false);
@@ -163,6 +164,7 @@ export default function AdminSettingsPage() {
         setRetainedOrderDays((s.retainedOrderDays ?? 365).toString());
         setOwnerAlertEmail(s.ownerAlertEmail || '');
         setOwnerAlertWhatsapp(s.ownerAlertWhatsapp || '');
+        setAlertRetentionDays((s.alertRetentionDays ?? 30).toString());
         setAdminIdleTimeoutMinutes((s.adminIdleTimeoutMinutes ?? 30).toString());
         setAdminSessionMaxHours((s.adminSessionMaxHours ?? 12).toString());
         setRequire2faForApprovers(Boolean(s.require2faForApprovers));
@@ -300,6 +302,7 @@ export default function AdminSettingsPage() {
         upiLimitThresholdPaise: Math.round((parseFloat(upiLimitThresholdRupees) || 100000) * 100),
         ownerAlertEmail: ownerAlertEmail.trim(),
         ownerAlertWhatsapp: ownerAlertWhatsapp.trim(),
+        alertRetentionDays: parseInt(alertRetentionDays, 10) || 30,
         adminIdleTimeoutMinutes: parseInt(adminIdleTimeoutMinutes, 10) || 30,
         adminSessionMaxHours: parseInt(adminSessionMaxHours, 10) || 12,
         require2faForApprovers,
@@ -414,7 +417,7 @@ export default function AdminSettingsPage() {
   }
 
   return (
-    <div className="flex-1 p-6 md:p-8 max-w-6xl mx-auto space-y-6">
+    <div className="flex-1 w-full min-w-0 p-4 sm:p-6 md:p-8 max-w-6xl mx-auto space-y-6">
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-stone-200 pb-5">
         <div>
@@ -1608,37 +1611,18 @@ export default function AdminSettingsPage() {
           </div>
         </div>
 
-        {/* Sticky Submit Action Bar */}
-        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-white/95 backdrop-blur border border-stone-300 rounded-xl shadow-lg">
-          <div className="text-xs font-medium">
-            {isDirty ? (
-              <span data-testid="settings-unsaved-badge" className="text-amber-800 font-semibold">
-                Unsaved changes — save or reset before leaving
-              </span>
-            ) : (
-              <span className="text-stone-600">All settings saved</span>
-            )}
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              data-testid="settings-reset-btn"
-              onClick={fetchSettings}
-              className="px-4 py-2 min-h-[40px] text-xs font-medium text-stone-700 bg-white border border-stone-300 rounded-lg hover:bg-stone-50 transition-colors"
-            >
-              Reset to saved
-            </button>
         {/* Section 8.5: Owner Security Alerts & Admin Session Governance */}
+        {(activeTab === 'all' || activeTab === 'alerts' || activeTab === 'security') && (
         <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 bg-stone-50 border-b border-stone-200">
+          <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
             <h2 className="font-serif text-base font-semibold text-stone-900">
               Owner Security Alerts &amp; Session Policy
             </h2>
             <p className="text-xs text-stone-600 mt-0.5">
-              Studio Owner only. Used for VPA/bank change alerts, new-device sign-in alerts, and daily summaries.
+              Studio Owner only. Used for VPA/bank change alerts, new-device sign-in alerts, notification retention, and daily summaries.
             </p>
           </div>
-          <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
                 Owner Alert Email
@@ -1662,6 +1646,20 @@ export default function AdminSettingsPage() {
                 onChange={(e) => setOwnerAlertWhatsapp(e.target.value)}
                 placeholder="+919876543210"
                 data-testid="owner-alert-whatsapp-input"
+                className="w-full text-xs border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                Read Alert Retention (Days, 7–365)
+              </label>
+              <input
+                type="number"
+                min={7}
+                max={365}
+                value={alertRetentionDays}
+                onChange={(e) => setAlertRetentionDays(e.target.value)}
+                data-testid="settings-alert-retention-days"
                 className="w-full text-xs border border-stone-300 rounded px-3 py-2 min-h-[44px]"
               />
             </div>
@@ -1705,18 +1703,19 @@ export default function AdminSettingsPage() {
             </label>
           </div>
         </div>
+        )}
 
         {pendingHighRiskPayload && (
           <div
             data-testid="high-risk-reauth-panel"
-            className="p-6 rounded-xl border-2 border-amber-400 bg-amber-50 space-y-4 shadow-sm"
+            className="p-4 sm:p-6 rounded-xl border-2 border-amber-400 bg-amber-50 space-y-4 shadow-sm"
           >
             <h3 className="text-sm font-semibold text-stone-900">
               Confirm High-Risk Payment or Alert Changes
             </h3>
             <div className="space-y-1.5 text-xs">
               {highRiskDiffs.map((d) => (
-                <div key={d.key} className="grid grid-cols-3 gap-2 bg-white p-2 rounded border border-amber-200">
+                <div key={d.key} className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-white p-2 rounded border border-amber-200">
                   <span className="font-semibold text-stone-800">{d.key}</span>
                   <span className="text-stone-500 break-all">Old: {d.oldVal || '(empty)'}</span>
                   <span className="text-stone-900 font-medium break-all">New: {d.newVal || '(empty)'}</span>
@@ -1743,7 +1742,7 @@ export default function AdminSettingsPage() {
                 />
               )}
             </div>
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-3">
               <button
                 type="button"
                 onClick={() => {
@@ -1766,14 +1765,34 @@ export default function AdminSettingsPage() {
           </div>
         )}
 
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-6 py-2 text-xs font-medium text-white bg-brand-maroon rounded-lg hover:bg-brand-burgundy transition-colors disabled:opacity-50 flex items-center gap-2 shadow-sm"
-          >
-            {saving && <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white"></div>}
-            <span>{saving ? 'Saving Settings...' : 'Save Configuration'}</span>
-          </button>
+        {/* Sticky Submit Action Bar */}
+        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-white/95 backdrop-blur border border-stone-300 rounded-xl shadow-lg">
+          <div className="text-xs font-medium">
+            {isDirty ? (
+              <span data-testid="settings-unsaved-badge" className="text-amber-800 font-semibold">
+                Unsaved changes — save or reset before leaving
+              </span>
+            ) : (
+              <span className="text-stone-600">All settings saved</span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              data-testid="settings-reset-btn"
+              onClick={fetchSettings}
+              className="px-4 py-2 min-h-[44px] text-xs font-medium text-stone-700 bg-white border border-stone-300 rounded-lg hover:bg-stone-50 transition-colors"
+            >
+              Reset to saved
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-6 py-2 min-h-[44px] text-xs font-medium text-white bg-brand-maroon rounded-lg hover:bg-brand-burgundy transition-colors disabled:opacity-50 flex items-center gap-2 shadow-sm"
+            >
+              {saving && <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white"></div>}
+              <span>{saving ? 'Saving Settings...' : 'Save Configuration'}</span>
+            </button>
           </div>
         </div>
       </form>

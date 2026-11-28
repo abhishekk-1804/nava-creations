@@ -178,11 +178,16 @@ export async function PATCH(request: NextRequest) {
     const updated = await SettingsService.updateSettings(payload);
 
     if (vpaChanged || bankChanged) {
+      const actorRecord = session.userId
+        ? await prisma.user.findUnique({ where: { id: session.userId }, select: { email: true } }).catch(() => null)
+        : null;
       await OwnerAlertsService.sendOwnerAlert({
         event: 'VPA_OR_BANK_CHANGED',
         subject: 'NAVA Studio Alert: Payment VPA or Bank Details Changed',
-        message: `Payment collection settings (${vpaChanged ? 'UPI VPA' : 'Bank Account'}) were updated by ${session.role}. Live merchant confirmation was automatically cleared.`,
+        message: `Payment collection settings (${vpaChanged ? 'UPI VPA' : 'Bank Account'}) were updated. Live merchant confirmation was automatically cleared.`,
         actorUserId: session.userId,
+        actorEmail: actorRecord?.email || null,
+        linkUrl: '/admin/settings?tab=payments',
         metadata: {
           vpaChanged,
           bankChanged,

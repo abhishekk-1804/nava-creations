@@ -899,17 +899,24 @@ model SlugRedirect {
 }
 
 model AdminNotification {
-  id             String   @id @default(uuid())
-  eventType      String   @map("event_type")
-  title          String
-  message        String
-  severity       String   @default("INFO")
-  linkUrl        String?  @map("link_url")
-  isRead         Boolean  @default(false) @map("is_read")
-  channel        String   @default("IN_APP")
-  deliveryStatus String   @default("DELIVERED") @map("delivery_status")
-  createdAt      DateTime @default(now()) @map("created_at")
+  id              String    @id @default(uuid())
+  eventType       String    @map("event_type")
+  eventKey        String?   @map("event_key")
+  occurrenceCount Int       @default(1) @map("occurrence_count")
+  title           String
+  message         String
+  severity        String    @default("INFO")
+  linkUrl         String?   @map("link_url")
+  isRead          Boolean   @default(false) @map("is_read")
+  readAt          DateTime? @map("read_at")
+  isTest          Boolean   @default(false) @map("is_test")
+  channel         String    @default("IN_APP")
+  deliveryStatus  String    @default("DELIVERED") @map("delivery_status")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
 
   @@index([isRead, createdAt])
+  @@index([eventKey, isRead, createdAt])
+  @@index([isTest, isRead, createdAt])
   @@map("admin_notifications")
 }

@@ -307,32 +307,6 @@ export async function POST(request: NextRequest) {
       maxHours,
     });
 
-    if (authenticatedAdminUser?.id) {
-      try {
-        const { prisma } = await import('@nava/db');
-        const { OwnerAlertsService } = await import('@/lib/owner-alerts-service');
-        const matchingDeviceCount = await prisma.adminSession.count({
-          where: {
-            userId: authenticatedAdminUser.id,
-            ipAddress: ipAddress || null,
-            userAgent: userAgent || null,
-          },
-        });
-        if (matchingDeviceCount <= 1) {
-          await OwnerAlertsService.sendOwnerAlert({
-            event: 'NEW_DEVICE_LOGIN',
-            subject: 'NAVA Studio Alert: New Admin Device Sign-In',
-            message: `Admin account ${explicitAccount || authenticatedAdminUser.id} signed in from a new device/browser (${ipAddress || 'unknown IP'}).`,
-            actorUserId: authenticatedAdminUser.id,
-            linkUrl: '/admin/security',
-            metadata: { ipAddress: ipAddress || 'unknown', userAgent: userAgent || 'unknown' },
-          });
-        }
-      } catch {
-        // Non-fatal alert check
-      }
-    }
-
     if (isBootstrapLogin) {
       const { prisma } = await import('@nava/db');
       await prisma.auditLog.create({
