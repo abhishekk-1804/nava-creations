@@ -45,6 +45,7 @@ test.describe('NAVA V5 Part 6: Honest Numbers, Store Switch & Hidden ₹1 Produc
     expect(text).not.toContain('Zero-MDR UPI Opened');
     expect(text).toContain('UPI payment started');
     expect(text).toContain('Estimate based on assumptions');
+    await expect(page.getByTestId('funnel-not-enough-data').first()).toBeVisible();
   });
 
   test('3. Store Switch PAUSED blocks checkout & enquiries with 503 and shows storefront banner, then restores OPEN', async ({
