@@ -20,8 +20,7 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [regName, setRegName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPhone, setRegPhone] = useState('');
+  const [regIdentifier, setRegIdentifier] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(initialError ?? null);
@@ -108,11 +107,29 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
       return;
     }
 
-    const cleanEmail = regEmail.trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setError('Please enter a valid email address.');
+    const cleanIdentifier = regIdentifier.trim();
+    if (!cleanIdentifier) {
+      setError('Please enter your email address or mobile number.');
       setLoading(false);
       return;
+    }
+
+    const isEmail = cleanIdentifier.includes('@');
+    const normalizedIdentifier = isEmail ? cleanIdentifier.toLowerCase() : cleanIdentifier;
+
+    if (isEmail) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedIdentifier)) {
+        setError('Please enter a valid email address.');
+        setLoading(false);
+        return;
+      }
+    } else {
+      const digitCount = normalizedIdentifier.replace(/\D/g, '').length;
+      if (digitCount < 10 || !/^[+\d\s()-]{10,20}$/.test(normalizedIdentifier)) {
+        setError('Please enter a valid email address or 10-digit mobile number.');
+        setLoading(false);
+        return;
+      }
     }
 
     if (regPassword.length < 6) {
@@ -127,8 +144,7 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: regName.trim(),
-          email: cleanEmail,
-          phone: regPhone.trim() || undefined,
+          identifier: normalizedIdentifier,
           password: regPassword,
           redirect: redirectUrl,
         }),
@@ -328,37 +344,19 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
 
               <div>
                 <label
-                  htmlFor="reg-email"
+                  htmlFor="reg-identifier"
                   className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5"
                 >
-                  Email Address *
+                  Email Address or Mobile Number *
                 </label>
                 <input
-                  id="reg-email"
-                  name="email"
-                  type="email"
+                  id="reg-identifier"
+                  name="identifier"
+                  type="text"
                   required
-                  value={regEmail}
-                  onChange={(e) => setRegEmail(e.target.value)}
-                  placeholder="name@example.com"
-                  className="w-full px-4 py-2.5 text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-brand-maroon focus:bg-white focus:outline-none transition-colors"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="reg-phone"
-                  className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5"
-                >
-                  Mobile Number (Optional)
-                </label>
-                <input
-                  id="reg-phone"
-                  name="phone"
-                  type="tel"
-                  value={regPhone}
-                  onChange={(e) => setRegPhone(e.target.value)}
-                  placeholder="+91 98765 43210"
+                  value={regIdentifier}
+                  onChange={(e) => setRegIdentifier(e.target.value)}
+                  placeholder="name@example.com or +91 98765 43210"
                   className="w-full px-4 py-2.5 text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-brand-maroon focus:bg-white focus:outline-none transition-colors"
                 />
               </div>

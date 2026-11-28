@@ -381,4 +381,48 @@ test.describe('NAVA V4 UX Fix — Studio Sign-In Link & Safe Post-Login Redirect
     await expect(page.locator('[data-testid="storefront-studio-admin-link"]')).toBeVisible();
     await ctx.close();
   });
+
+  test('8. /login Create Account tab uses unified Email Address or Mobile Number * input and supports email + phone registration', async ({
+    browser,
+  }) => {
+    const ctx1 = await browser.newContext();
+    const page1 = await ctx1.newPage();
+
+    await page1.goto('http://localhost:3000/login');
+    await page1.locator('[data-testid="login-mode-register-tab"]').click();
+
+    // Single unified compulsory identifier input; separate email/phone inputs removed
+    await expect(page1.locator('label[for="reg-identifier"]')).toContainText(/Email Address or Mobile Number \*/i);
+    await expect(page1.locator('#reg-identifier')).toBeVisible();
+    await expect(page1.locator('#reg-email')).toHaveCount(0);
+    await expect(page1.locator('#reg-phone')).toHaveCount(0);
+    await expect(page1.locator('[data-testid="studio-team-login-link"]')).toBeVisible();
+
+    // Invalid identifier triggers client-side validation error
+    await page1.fill('#reg-name', 'Unified Test User');
+    await page1.fill('#reg-identifier', 'abc');
+    await page1.fill('#reg-password', 'Secret123!');
+    await page1.locator('form button[type="submit"]').click();
+    await expect(page1.locator('[data-testid="login-error-banner"]')).toBeVisible();
+
+    // Valid email registration succeeds
+    const email = `unified-${Date.now()}@nava-test.in`;
+    await page1.fill('#reg-identifier', email);
+    await page1.locator('form button[type="submit"]').click();
+    await expect(page1).toHaveURL(/\/account/, { timeout: 15000 });
+    await ctx1.close();
+
+    // Valid mobile number registration succeeds
+    const ctx2 = await browser.newContext();
+    const page2 = await ctx2.newPage();
+    await page2.goto('http://localhost:3000/login');
+    await page2.locator('[data-testid="login-mode-register-tab"]').click();
+    const phone = `+9198${Math.floor(10000000 + Math.random() * 89999999)}`;
+    await page2.fill('#reg-name', 'Unified Phone User');
+    await page2.fill('#reg-identifier', phone);
+    await page2.fill('#reg-password', 'Secret123!');
+    await page2.locator('form button[type="submit"]').click();
+    await expect(page2).toHaveURL(/\/account/, { timeout: 15000 });
+    await ctx2.close();
+  });
 });
