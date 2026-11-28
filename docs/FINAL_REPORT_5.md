@@ -22,4 +22,4 @@
 
 ## Close-Out Corrections (vs. Initial `004c4a6` Report)
 - Initial Part 9 ran both Playwright passes via `run-e2e-suite.js` (which reseeded before Run 2) because Test #20 exhausted stock on Run 1; Step 6 adds `--no-seed` and restores test state in `finally` blocks so Run 2 passes with `--no-seed`.
-- Partial/missing items identified in `docs/V5_COMPLETION_AUDIT.md` (photo uploader reorder/primary/alt, products list filters/quick-edit/duplicate, category COD flags, pincode allowlist/CSV, order status tabs/courier templates/bulk pack, collections/categories/promotions/enquiries enhancements, second WhatsApp single source, bulk-tier margin warning, unlisted ₹1 product visibility flag, paused-store enquiry allowance, and `MUTATION_CHECK_V5.md`) are addressed in Close-Out Steps 2–8.
+- All V5 Close-Out items (audit, Step 2 gap implementations, signed `testToken` unlisted ₹1 product, paused-store enquiry allowance, 9/9 mutation checks in `docs/MUTATION_CHECK_V5.md`, `--no-seed` runner support, flake fixes, and `e2e/v5-closeout-step2.spec.ts`) are implemented and verified by the full gate and 3x Playwright suite.
