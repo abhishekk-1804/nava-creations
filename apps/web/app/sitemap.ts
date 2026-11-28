@@ -58,9 +58,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       CatalogService.getPublishedCollections().catch(() => []),
     ]);
 
-    const productRoutes: MetadataRoute.Sitemap = productsResult.items
-      .filter((product) => product.slug !== 'nava-1-rupee-upi-trial-bangle')
-      .map((product) => ({
+    const productRoutes: MetadataRoute.Sitemap = productsResult.items.map((product) => ({
       url: `${baseUrl}/products/${product.slug}`,
       lastModified: product.updatedAt ? new Date(product.updatedAt) : currentDate,
       changeFrequency: 'weekly',

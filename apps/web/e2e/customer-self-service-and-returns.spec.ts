@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createProductTestToken } from '../lib/test-product-link';
 import path from 'path';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -92,8 +93,8 @@ test.describe('AMAZON/ZOMATO CUSTOMER SELF-SERVICE, ADDRESSES, CANCELLATIONS & R
     });
     expect(addrRes.ok()).toBeTruthy();
 
-    // Navigate to ₹1 trial bangle
-    await page.goto('http://localhost:3000/products/nava-1-rupee-upi-trial-bangle');
+    // Navigate to ₹1 trial bangle via signed test link
+    await page.goto(`http://localhost:3000/products/nava-1-rupee-upi-trial-bangle?testToken=${createProductTestToken('nava-1-rupee-upi-trial-bangle')}`);
     await expect(page.locator('h1').first()).toContainText('NAVA ₹1 Live UPI Verification Bangle');
 
     // Select Size 2.4 explicitly

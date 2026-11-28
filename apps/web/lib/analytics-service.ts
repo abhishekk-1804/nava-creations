@@ -90,8 +90,6 @@ export interface ExecutiveAnalyticsDto {
 }
 
 const CHART_PALETTE = ['#4A1525', '#B38038', '#C5A265', '#1C1917', '#78716C', '#047857'];
-const TEST_PRODUCT_SLUG = 'nava-1-rupee-upi-trial-bangle';
-const TEST_PRODUCT_SKU = 'NAV-DEMO-UPI-001';
 
 function buildEmpty30DayBuckets(now: Date): Map<string, DailyFinancialMetric> {
   const dayMap = new Map<string, DailyFinancialMetric>();
@@ -173,19 +171,7 @@ export class AnalyticsService {
     const orders = await prisma.order.findMany({
       where: {
         status: { not: 'CANCELLED' },
-        ...(includeTestOrders
-          ? {}
-          : {
-              isTestOrder: false,
-              items: {
-                none: {
-                  OR: [
-                    { sku: TEST_PRODUCT_SKU },
-                    { variant: { product: { slug: TEST_PRODUCT_SLUG } } },
-                  ],
-                },
-              },
-            }),
+        ...(includeTestOrders ? {} : { isTestOrder: false }),
       },
       include: {
         items: {
@@ -366,9 +352,7 @@ export class AnalyticsService {
         isActive: true,
         product: {
           status: 'PUBLISHED',
-          slug: { not: TEST_PRODUCT_SLUG },
         },
-        sku: { not: TEST_PRODUCT_SKU },
       },
       include: {
         product: { select: { name: true } },

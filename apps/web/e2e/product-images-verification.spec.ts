@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createProductTestToken } from '../lib/test-product-link';
 import * as path from 'path';
 
 const SCREENSHOT_DIR = path.resolve(__dirname, '../../../docs/screenshots/prototype');
@@ -176,7 +177,10 @@ test.describe('NAVA Prototype — Product Image Pipeline Verification Suite', ()
         }
       });
 
-      await page.goto(`/products/${slug}`);
+      const url = slug === 'nava-1-rupee-upi-trial-bangle'
+        ? `/products/${slug}?testToken=${createProductTestToken(slug)}`
+        : `/products/${slug}`;
+      await page.goto(url);
       await page.waitForLoadState('networkidle');
 
       const img = page.locator('.aspect-square img').first();

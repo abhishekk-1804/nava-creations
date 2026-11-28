@@ -1,4 +1,5 @@
 import { prisma } from '@nava/db';
+import { verifyProductTestToken } from './test-product-link';
 import {
   PricingEngine,
   InventoryValidator,
@@ -229,11 +230,7 @@ export class CatalogService {
 
     if (!isDatabaseAvailable()) {
       checkReadAvailability();
-      let filtered = SAMPLE_PRODUCTS.filter(
-        (p) =>
-          p.slug !== 'nava-1-rupee-upi-trial-bangle' &&
-          !p.variants?.some((v) => v.sku === 'NAV-DEMO-UPI-001')
-      );
+      let filtered = [...SAMPLE_PRODUCTS];
 
       if (options.categoryId) {
         filtered = filtered.filter(
@@ -316,8 +313,6 @@ export class CatalogService {
     const andConditions: any[] = [
       { status: 'PUBLISHED' },
       { OR: [{ publishAt: null }, { publishAt: { lte: now } }] },
-      { slug: { not: 'nava-1-rupee-upi-trial-bangle' } },
-      { variants: { none: { sku: 'NAV-DEMO-UPI-001' } } },
     ];
 
     if (options.categoryId) {
@@ -565,7 +560,10 @@ export class CatalogService {
   /**
    * Retrieves single published product by slug with complete details.
    */
-  static async getProductBySlug(slug: string): Promise<ProductDto | null> {
+  static async getProductBySlug(
+    slug: string,
+    options?: { testToken?: string | null }
+  ): Promise<ProductDto | null> {
     if (!slug || slug.trim() === '') return null;
     const cleanSlug = slug.trim();
 
@@ -600,7 +598,9 @@ export class CatalogService {
       },
     });
 
-    if (!prod || prod.status !== 'PUBLISHED' || (prod.publishAt && prod.publishAt > new Date())) {
+    if (!prod) return null;
+    const hasValidTestLink = prod.status === 'DRAFT' && verifyProductTestToken(prod.slug, options?.testToken);
+    if (!hasValidTestLink && (prod.status !== 'PUBLISHED' || (prod.publishAt && prod.publishAt > new Date()))) {
       return null;
     }
 

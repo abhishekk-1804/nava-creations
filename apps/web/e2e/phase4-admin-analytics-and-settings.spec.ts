@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createProductTestToken } from '../lib/test-product-link';
 
 test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Suite', () => {
   test('1. Admin Executive Dashboard renders Recharts Financial Analytics with Indian Rupee formatting', async ({ page }) => {
@@ -83,8 +84,8 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
   });
 
   test('4. NAVA ₹1 Live UPI Verification Bangle adds to bag with ₹0 shipping and ₹1.00 total', async ({ page }) => {
-    // 1. Visit the ₹1 Live UPI Trial SKU product page
-    await page.goto('http://localhost:3000/products/nava-1-rupee-upi-trial-bangle');
+    // 1. Visit the ₹1 Live UPI Trial SKU product page via signed test link
+    await page.goto(`http://localhost:3000/products/nava-1-rupee-upi-trial-bangle?testToken=${createProductTestToken('nava-1-rupee-upi-trial-bangle')}`);
     await expect(page.locator('h1').first()).toContainText('₹1 Live UPI Verification Bangle');
 
     // 2. Select Size 2.4 and add to bag

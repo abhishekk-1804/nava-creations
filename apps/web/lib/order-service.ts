@@ -783,10 +783,18 @@ export class OrderService {
           await PromotionService.incrementUsage(appliedCouponCode, tx);
         }
 
+        // Step B2: Mark as test order automatically if any ordered item is a DRAFT/unlisted test product
+        const orderedVariants = await tx.productVariant.findMany({
+          where: { id: { in: sortedItems.map((i) => i.variantId) } },
+          select: { product: { select: { status: true } } },
+        });
+        const containsDraftTestProduct = orderedVariants.some((v) => v.product?.status === 'DRAFT');
+
         // Step C: Insert Order, Items, and Payment (Satisfying foreign key first - ARCH-02 Fix)
         const createdOrder = await tx.order.create({
           data: {
             orderNumber: orderDto.orderNumber,
+            isTestOrder: containsDraftTestProduct,
             idempotencyKey: input.idempotencyKey?.trim() || null,
             userId: input.userId || null,
             status: orderDto.status,

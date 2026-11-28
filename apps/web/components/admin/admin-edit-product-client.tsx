@@ -35,6 +35,7 @@ export interface AdminEditProductInitial {
   seoDescription?: string;
   tags?: string[];
   weightGrams?: number | null;
+  testLink?: string;
   images?: AdminEditProductImage[];
 }
 
@@ -230,8 +231,13 @@ export default function AdminEditProductPage({
           <div>
             <p className="font-semibold">Test / Verification Product — Delete after test</p>
             <p className="text-amber-800 mt-0.5">
-              This ₹1 verification item is hidden from storefront search, `/shop`, sitemap, and analytics. Delete it permanently using the Danger Zone below before going live.
+              This item is unlisted/draft and hidden from storefront listings, search, sitemap, and analytics. Delete it permanently using the Danger Zone below before going live.
             </p>
+            {initialProduct?.testLink && (
+              <p className="mt-1.5 font-mono text-[11px] bg-white px-2 py-1 rounded border border-amber-200 select-all" data-testid="admin-product-test-link">
+                Test Link: {initialProduct.testLink}
+              </p>
+            )}
           </div>
         </div>
       )}

@@ -15,11 +15,13 @@ export const revalidate = 3600;
 
 interface ProductPageProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ testToken?: string }>;
 }
 
-export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: ProductPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const product = await CatalogService.getProductBySlug(slug);
+  const sp = await searchParams;
+  const product = await CatalogService.getProductBySlug(slug, { testToken: sp?.testToken });
 
   if (!product) {
     const redirectedSlug = await CatalogService.getSlugRedirect(slug);
@@ -64,9 +66,10 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
   };
 }
 
-export default async function ProductDetailPage({ params }: ProductPageProps) {
+export default async function ProductDetailPage({ params, searchParams }: ProductPageProps) {
   const { slug } = await params;
-  const product = await CatalogService.getProductBySlug(slug);
+  const sp = await searchParams;
+  const product = await CatalogService.getProductBySlug(slug, { testToken: sp?.testToken });
 
   if (!product) {
     const redirectedSlug = await CatalogService.getSlugRedirect(slug);

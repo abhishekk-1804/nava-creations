@@ -1,6 +1,7 @@
 import React from 'react';
 import { prisma } from '@nava/db';
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
+import { createProductTestToken } from '@/lib/test-product-link';
 import AdminEditProductPageClient, { AdminEditProductInitial } from '@/components/admin/admin-edit-product-client';
 
 export const dynamic = 'force-dynamic';
@@ -72,6 +73,7 @@ export default async function WrappedPage({
         seoDescription: dbProduct.seoDescription || '',
         tags: Array.isArray(dbProduct.occasionTags) ? dbProduct.occasionTags : [],
         weightGrams: dbProduct.variants?.[0]?.weightGrams ?? null,
+        testLink: `/products/${dbProduct.slug}?testToken=${createProductTestToken(dbProduct.slug)}`,
         images: dbProduct.images,
       };
     }

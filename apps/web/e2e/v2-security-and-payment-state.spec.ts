@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createProductTestToken } from '../lib/test-product-link';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1582,7 +1583,7 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     expect(ord3.orderNumber).not.toBe(ord1.orderNumber);
 
     // 22c. UI double-click on Pay button creates exactly 1 order
-    await page.goto('/products/nava-1-rupee-upi-trial-bangle');
+    await page.goto(`/products/nava-1-rupee-upi-trial-bangle?testToken=${createProductTestToken('nava-1-rupee-upi-trial-bangle')}`);
     await page.locator('button:has-text("Add to Bag")').first().click();
     await expect(page.locator('text=Piece added to your shopping bag!').first()).toBeVisible({ timeout: 10000 });
     await page.goto('/checkout');

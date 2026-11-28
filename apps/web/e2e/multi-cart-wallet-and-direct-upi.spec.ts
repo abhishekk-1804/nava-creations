@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createProductTestToken } from '../lib/test-product-link';
 
 test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direct 1-Tap UPI Verification', () => {
   const timestamp = Date.now();
@@ -12,7 +13,7 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
 
   test('1. Multi-Item Cart: Non-blocking floating bar, continuous shopping, Buy Now & Milestone Progress', async ({ page }) => {
     // 1. Visit ₹1 Trial Product
-    await page.goto('/products/nava-1-rupee-upi-trial-bangle');
+    await page.goto(`/products/nava-1-rupee-upi-trial-bangle?testToken=${createProductTestToken('nava-1-rupee-upi-trial-bangle')}`);
     await page.waitForLoadState('networkidle');
 
     // Select Size 2.4
@@ -82,7 +83,7 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     await expect(cartContinueLink).toBeVisible();
 
     // 5. Test 1-Click "Buy Now" button on product detail
-    await page.goto('/products/nava-1-rupee-upi-trial-bangle');
+    await page.goto(`/products/nava-1-rupee-upi-trial-bangle?testToken=${createProductTestToken('nava-1-rupee-upi-trial-bangle')}`);
     await page.waitForLoadState('networkidle');
     const buyNowBtn = page.locator('[data-testid="buy-now-btn"]');
     await expect(buyNowBtn).toBeVisible({ timeout: 10000 });
@@ -157,7 +158,7 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     }
 
     // 2. Add ₹1 Trial Bangle to cart
-    await page.goto('/products/nava-1-rupee-upi-trial-bangle');
+    await page.goto(`/products/nava-1-rupee-upi-trial-bangle?testToken=${createProductTestToken('nava-1-rupee-upi-trial-bangle')}`);
     await page.waitForLoadState('networkidle');
     const sizeBtn = page.getByRole('button', { name: /Size 2\.4/i }).first();
     if (await sizeBtn.isVisible()) {
@@ -195,7 +196,7 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     await expect(page.locator('h1')).toContainText('Order Successfully Placed');
 
     // 5. Test single primary UPI checkout submit -> Pending Order screen + Signed Webhook Credit
-    await page.goto('/products/nava-1-rupee-upi-trial-bangle');
+    await page.goto(`/products/nava-1-rupee-upi-trial-bangle?testToken=${createProductTestToken('nava-1-rupee-upi-trial-bangle')}`);
     await page.waitForLoadState('networkidle');
     if (await sizeBtn.isVisible()) {
       await sizeBtn.click();

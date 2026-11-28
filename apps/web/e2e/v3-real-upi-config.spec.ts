@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createProductTestToken } from '../lib/test-product-link';
 
 test.describe('NAVA V3 Section 5 — Real UPI Configuration & Dynamic QR Only', () => {
   test('1. Unit: validateEnvironment requires valid MERCHANT_UPI_VPA when approved and fails closed without hardcoded fallback', async () => {
@@ -79,7 +80,7 @@ test.describe('NAVA V3 Section 5 — Real UPI Configuration & Dynamic QR Only', 
       const custCtx = await page.context().browser()!.newContext({ viewport: { width: 390, height: 844 } });
       const custPage = await custCtx.newPage();
       try {
-        await custPage.goto('/products/nava-1-rupee-upi-trial-bangle');
+        await custPage.goto(`/products/nava-1-rupee-upi-trial-bangle?testToken=${createProductTestToken('nava-1-rupee-upi-trial-bangle')}`);
         await custPage.locator('button:has-text("2.4")').first().click();
         await custPage.click('button:has-text("Add to Bag")');
         await expect(custPage.locator('text=Piece added to your shopping bag!')).toBeVisible({ timeout: 10000 });

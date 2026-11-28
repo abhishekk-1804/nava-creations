@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createProductTestToken } from '../lib/test-product-link';
 import path from 'path';
 
 // Load isolated test DB environment safely
@@ -68,8 +69,8 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
     await page.click('button[type="submit"]:has-text("Sign In")');
     await expect(page).toHaveURL(/\/account$/, { timeout: 10000 });
 
-    // Navigate to ₹1 trial bangle
-    await page.goto('http://localhost:3000/products/nava-1-rupee-upi-trial-bangle');
+    // Navigate to ₹1 trial bangle via signed test link
+    await page.goto(`http://localhost:3000/products/nava-1-rupee-upi-trial-bangle?testToken=${createProductTestToken('nava-1-rupee-upi-trial-bangle')}`);
     await expect(page.locator('h1').first()).toContainText('NAVA ₹1 Live UPI Verification Bangle');
 
     // Select Size 2.4 explicitly

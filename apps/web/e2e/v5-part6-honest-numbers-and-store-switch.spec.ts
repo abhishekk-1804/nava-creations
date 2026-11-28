@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test';
+import { createProductTestToken } from '../lib/test-product-link';
 
 const BASE = 'http://localhost:3000';
 
 test.describe('NAVA V5 Part 6: Honest Numbers, Store Switch & Hidden ₹1 Product', () => {
-  test('1. /shop, search API, and sitemap exclude the ₹1 verification bangle', async ({ page, request }) => {
+  test('1. /shop, search API, sitemap, and direct URL without testToken exclude the ₹1 verification bangle; admin test link works', async ({ page, request }) => {
     await page.goto(`${BASE}/shop?q=Rupee`);
     await expect(page.locator('body')).not.toContainText('nava-1-rupee-upi-trial-bangle');
     await expect(page.locator('body')).not.toContainText('NAV-DEMO-UPI-001');
@@ -18,6 +19,15 @@ test.describe('NAVA V5 Part 6: Honest Numbers, Store Switch & Hidden ₹1 Produc
     expect(sitemapRes.status()).toBe(200);
     const sitemapText = await sitemapRes.text();
     expect(sitemapText).not.toContain('nava-1-rupee-upi-trial-bangle');
+
+    // Direct URL without testToken returns 404
+    const noTokenRes = await request.get(`${BASE}/products/nava-1-rupee-upi-trial-bangle`);
+    expect(noTokenRes.status()).toBe(404);
+
+    // Direct URL with signed testToken returns 200
+    const token = createProductTestToken('nava-1-rupee-upi-trial-bangle');
+    const withTokenRes = await request.get(`${BASE}/products/nava-1-rupee-upi-trial-bangle?testToken=${token}`);
+    expect(withTokenRes.status()).toBe(200);
   });
 
   test('2. Admin analytics shows honest labels with no fake +18.4% MoM or ₹310 CAC', async ({ page }) => {
