@@ -23,3 +23,11 @@
 ## Close-Out Corrections (vs. Initial `004c4a6` Report)
 - Initial Part 9 ran both Playwright passes via `run-e2e-suite.js` (which reseeded before Run 2) because Test #20 exhausted stock on Run 1; Step 6 adds `--no-seed` and restores test state in `finally` blocks so Run 2 passes with `--no-seed`.
 - All V5 Close-Out items (audit, Step 2 gap implementations, signed `testToken` unlisted ₹1 product, paused-store enquiry allowance, 9/9 mutation checks in `docs/MUTATION_CHECK_V5.md`, `--no-seed` runner support, flake fixes, and `e2e/v5-closeout-step2.spec.ts`) are implemented and verified by the full gate and 3x Playwright suite.
+
+## Mobile Lighthouse Audits (Step 7 Production Build, 3-Run Medians)
+Measured against `next start -p 3000` (`NODE_ENV=production`, `APP_ENV=test`, `scripts/run-lighthouse-mobile.js`, raw JSON in `docs/screenshots/v5-finish/step7/lighthouse-mobile.json`):
+
+| Page | Run 1 | Run 2 | Run 3 | Median Perf | Median A11y | Median Best Practices | Median SEO | Median Metrics |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `/` (Home) | P:98 A:98 BP:100 S:100 | P:100 A:98 BP:100 S:100 | P:99 A:98 BP:100 S:100 | **99** | **98** | **100** | **100** | FCP `921ms`, LCP `921ms`, TBT `105ms`, CLS `0` |
+| `/products/ruby-jadau-bridal-chuda` | P:92 A:98 BP:100 S:100 | P:85 A:98 BP:100 S:100 | P:84 A:98 BP:100 S:100 | **85** | **98** | **100** | **100** | FCP `911ms`, LCP `3959ms`, TBT `127ms`, CLS `0` |

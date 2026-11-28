@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { ProductDto } from '@nava/domain';
 import { ReviewDto, ReviewSummaryDto } from '@/lib/review-service';
 import { formatIndianDate } from '@/lib/format-utils';
@@ -17,13 +16,6 @@ export function ProductReviewsSection({
   initialSummary,
 }: ProductReviewsSectionProps) {
   const [hydrated, setHydrated] = useState(false);
-  const searchParams = useSearchParams();
-
-  useEffect(() => {
-    setHydrated(true);
-  }, []);
-  const verifiedQuery = searchParams.get('verified') === '1';
-  const orderNumberQuery = searchParams.get('orderNumber') || '';
 
   const [summary, setSummary] = useState<ReviewSummaryDto>(initialSummary);
   const [reviews, setReviews] = useState<ReviewDto[]>(initialSummary.reviews);
@@ -34,13 +26,27 @@ export function ProductReviewsSection({
   const [sortBy, setSortBy] = useState<'helpful' | 'newest' | 'highest' | 'lowest'>('helpful');
 
   // Composer Form
-  const [showForm, setShowForm] = useState(verifiedQuery);
+  const [showForm, setShowForm] = useState(false);
   const [rating, setRating] = useState<number>(5);
   const [hoverRating, setHoverRating] = useState<number>(0);
   const [reviewerName, setReviewerName] = useState('');
   const [reviewerEmail, setReviewerEmail] = useState('');
   const [reviewerPhone, setReviewerPhone] = useState('');
-  const [orderNumber, setOrderNumber] = useState(orderNumberQuery);
+  const [orderNumber, setOrderNumber] = useState('');
+
+  useEffect(() => {
+    setHydrated(true);
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('verified') === '1') {
+        setShowForm(true);
+      }
+      const orderParam = sp.get('orderNumber');
+      if (orderParam) {
+        setOrderNumber(orderParam);
+      }
+    }
+  }, []);
   const [bangleSize, setBangleSize] = useState('2.4');
   const [wristFit, setWristFit] = useState<'True to Size' | 'Slightly Snug' | 'Slightly Loose'>('True to Size');
   const [title, setTitle] = useState('');
@@ -54,15 +60,6 @@ export function ProductReviewsSection({
 
   // Helpful Votes Tracking
   const [votedReviews, setVotedReviews] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    if (verifiedQuery) {
-      setShowForm(true);
-      if (orderNumberQuery) {
-        setOrderNumber(orderNumberQuery);
-      }
-    }
-  }, [verifiedQuery, orderNumberQuery]);
 
   // Handle Review Submission
   const handleSubmitReview = async (e: React.FormEvent) => {

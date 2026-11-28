@@ -67,9 +67,9 @@ export function Header() {
         } z-40 bg-brand-ivory/95 backdrop-blur-md border-b border-brand-sand/80 shadow-sm transition-all print:hidden`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20 gap-4 xl:gap-8">
+          <div className="flex items-center justify-between h-20 gap-2 xl:gap-4">
             {/* Mobile menu trigger */}
-            <div className="flex items-center lg:hidden">
+            <div className="flex items-center lg:hidden flex-shrink-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
@@ -81,23 +81,23 @@ export function Header() {
             </div>
 
             {/* Brand Logo / Wordmark */}
-            <div className="flex-1 lg:flex-none text-center lg:text-left flex-shrink-0">
+            <div className="min-w-0 flex-1 lg:flex-none text-center lg:text-left lg:flex-shrink-0">
               <Link
                 href="/"
                 prefetch={true}
                 className="inline-block group focus:outline-none cursor-pointer"
               >
-                <span className="font-serif text-2xl sm:text-3xl tracking-[0.18em] font-medium text-brand-maroon block group-hover:text-stone-800 transition-colors">
+                <span className="font-serif text-base sm:text-xl xl:text-2xl tracking-[0.08em] sm:tracking-[0.15em] font-medium text-brand-maroon block whitespace-nowrap group-hover:text-stone-800 transition-colors">
                   NAVA CREATIONS
                 </span>
-                <span className="text-[10px] tracking-[0.32em] uppercase text-brand-darkGold font-medium block -mt-1">
+                <span className="text-[10px] tracking-[0.24em] sm:tracking-[0.3em] uppercase text-brand-darkGold font-medium block -mt-0.5 whitespace-nowrap">
                   Bengaluru &bull; Atelier
                 </span>
               </Link>
             </div>
 
             {/* Desktop Navigation Links */}
-            <nav className="hidden lg:flex items-center gap-3.5 xl:gap-6 flex-shrink-0">
+            <nav className="hidden lg:flex items-center gap-3 xl:gap-4 min-w-0">
               {navLinks.map((link) => {
                 const isActive = pathname === link.href;
                 return (
@@ -105,7 +105,7 @@ export function Header() {
                     key={link.href}
                     href={link.href}
                     prefetch={true}
-                    className={`text-xs xl:text-sm tracking-wide transition-all py-1 whitespace-nowrap flex-shrink-0 ${
+                    className={`text-xs xl:text-[13px] tracking-wide transition-all py-1 whitespace-nowrap flex-shrink-0 ${
                       isActive
                         ? 'text-brand-maroon font-semibold border-b-2 border-brand-gold'
                         : 'text-stone-700 hover:text-brand-maroon font-normal'
@@ -118,7 +118,7 @@ export function Header() {
             </nav>
 
             {/* Right Action Icons */}
-            <div className="flex items-center space-x-2 sm:space-x-3">
+            <div className="flex items-center space-x-1 sm:space-x-2 flex-shrink-0">
               {/* Search Toggle (hidden on /contact to avoid sticky/floating search distraction) */}
               {!isContactPage && (
                 <button

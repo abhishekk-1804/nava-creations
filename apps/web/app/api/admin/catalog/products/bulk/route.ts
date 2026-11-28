@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
   if (body.action === 'publish') {
     const products = await prisma.product.findMany({
       where: { id: { in: productIds } },
-      select: { id: true, name: true, _count: { select: { images: true } } },
+      select: { id: true, name: true, slug: true, _count: { select: { images: true } } },
     });
     const missingPhotos = products.filter((p) => p._count.images === 0);
     if (missingPhotos.length > 0) {
@@ -54,11 +54,15 @@ export async function POST(request: NextRequest) {
       where: { id: { in: productIds } },
       data: { status: 'PUBLISHED', archivedAt: null },
     });
-    revalidateCatalogPaths([]);
+    revalidateCatalogPaths(products.map((p) => p.slug));
     return NextResponse.json({ success: true, updatedCount: productIds.length });
   }
 
   if (body.action === 'archive') {
+    const targets = await prisma.product.findMany({
+      where: { id: { in: productIds } },
+      select: { slug: true },
+    });
     await prisma.$transaction(async (tx) => {
       await tx.product.updateMany({
         where: { id: { in: productIds } },
@@ -68,7 +72,7 @@ export async function POST(request: NextRequest) {
         where: { variant: { productId: { in: productIds } } },
       });
     });
-    revalidateCatalogPaths([]);
+    revalidateCatalogPaths(targets.map((p) => p.slug));
     return NextResponse.json({ success: true, updatedCount: productIds.length });
   }
 
@@ -80,7 +84,7 @@ export async function POST(request: NextRequest) {
 
     const products = await prisma.product.findMany({
       where: { id: { in: productIds } },
-      select: { id: true, name: true, pricePaise: true },
+      select: { id: true, name: true, slug: true, pricePaise: true },
     });
 
     const previewItems = products.map((p) => {
@@ -88,6 +92,7 @@ export async function POST(request: NextRequest) {
       return {
         id: p.id,
         name: p.name,
+        slug: p.slug,
         beforePaise: p.pricePaise,
         afterPaise: nextPricePaise,
       };
@@ -136,7 +141,7 @@ export async function POST(request: NextRequest) {
       });
     });
 
-    revalidateCatalogPaths([]);
+    revalidateCatalogPaths(previewItems.map((p) => p.slug));
     return NextResponse.json({ success: true, updatedCount: previewItems.length, items: previewItems });
   }
 

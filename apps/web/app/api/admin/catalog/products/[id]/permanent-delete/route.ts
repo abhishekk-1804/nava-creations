@@ -3,6 +3,7 @@ import { prisma } from '@nava/db';
 import { ConflictError, NotFoundError } from '@nava/shared';
 import { verifyAdminSession } from '@/lib/auth';
 import { CatalogService } from '@/lib/catalog-service';
+import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
 import { getImageStorageAdapter } from '@/lib/image-storage';
 
 const REAUTH_WINDOW_MS = 5 * 60 * 1000;
@@ -86,6 +87,7 @@ export async function POST(
       },
     });
 
+    revalidateCatalogPaths([product.slug]);
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof ConflictError) {

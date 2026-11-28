@@ -2,6 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { prisma } from '@nava/db';
 import { CatalogService } from '@/lib/catalog-service';
 import { isLookbookPdfAvailable } from '@/lib/lookbook-utils';
 import { ProductCard } from '@/components/product-card';
@@ -11,6 +12,25 @@ import { safeJsonLd } from '@/lib/json-ld';
 
 // Edge-cached ISR: Revalidate curated collection queries every hour
 export const revalidate = 3600;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  try {
+    if (!process.env.DATABASE_URL) return [];
+    const rows = await prisma.collection.findMany({
+      where: {
+        status: 'PUBLISHED',
+        OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }],
+      },
+      select: { slug: true },
+      orderBy: { displayOrder: 'asc' },
+      take: 30,
+    });
+    return rows.map((r) => ({ slug: r.slug }));
+  } catch {
+    return [];
+  }
+}
 
 interface CollectionPageProps {
   params: Promise<{ slug: string }>;

@@ -1,16 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { prisma } from '@nava/db';
 import { assertProductionSecrets } from './lib/env-validator';
+import { verifyProductTestToken } from './lib/test-product-link';
+import { buildCatalogStatusResponse } from './lib/catalog-status-html';
 
 /**
- * Next.js Edge Middleware for NAVA CREATIONS
+ * Next.js Node Middleware for NAVA CREATIONS
  *
- * Enforces security boundaries, Supabase session refreshing, and route protection:
- * 1. Refreshes Supabase Auth user sessions via @supabase/ssr cookies.
- * 2. Restricts unauthenticated access to /account and /admin routes.
- * 3. Automatically redirects authenticated customers visiting /login to /account.
- * 4. Injects strict HTTP security response headers (CSP, HSTS, frame options).
- * 5. Enforces fail-closed production environment configuration before sensitive routes.
+ * Enforces security boundaries, Supabase session refreshing, route protection,
+ * and pre-render catalog HTTP status guards (true 404/410/308 on /products/* & /collections/*).
  */
 function hasValidSignedTokenShape(token: string | undefined): boolean {
   if (!token) return false;
@@ -36,6 +35,100 @@ export async function middleware(request: NextRequest) {
         { error: 'Server Configuration Error', message: 'Production security preconditions not satisfied.' },
         { status: 500 }
       );
+    }
+  }
+
+  // 0.5 Catalog Pre-Render HTTP Status Guard (true 404 / 410 / 308 + isolated ?testToken preview)
+  if (process.env.DATABASE_URL && pathname.startsWith('/products/')) {
+    const rest = pathname.slice('/products/'.length);
+    if (rest.startsWith('preview/')) {
+      const previewSlug = decodeURIComponent(rest.slice('preview/'.length).split('/')[0] || '');
+      const testToken = request.nextUrl.searchParams.get('testToken');
+      const prod = previewSlug
+        ? await prisma.product
+            .findUnique({
+              where: { slug: previewSlug },
+              select: { slug: true, status: true, publishAt: true },
+            })
+            .catch(() => null)
+        : null;
+      if (!prod) {
+        return buildCatalogStatusResponse(404);
+      }
+      if (prod.status === 'ARCHIVED') {
+        return buildCatalogStatusResponse(410);
+      }
+      const isLive = prod.status === 'PUBLISHED' && (!prod.publishAt || prod.publishAt <= new Date());
+      const hasValidToken = prod.status === 'DRAFT' && verifyProductTestToken(prod.slug, testToken);
+      if (!isLive && !hasValidToken) {
+        return buildCatalogStatusResponse(404);
+      }
+    } else {
+      const slug = decodeURIComponent(rest.split('/')[0] || '');
+      if (slug) {
+        const testToken = request.nextUrl.searchParams.get('testToken');
+        const prod = await prisma.product
+          .findUnique({
+            where: { slug },
+            select: { slug: true, status: true, publishAt: true },
+          })
+          .catch(() => null);
+
+        if (!prod) {
+          const redirectRow = await prisma.slugRedirect
+            .findUnique({
+              where: { oldSlug: slug },
+              include: { product: { select: { slug: true, status: true, publishAt: true } } },
+            })
+            .catch(() => null);
+          const target = redirectRow?.product;
+          if (
+            target &&
+            target.status === 'PUBLISHED' &&
+            (!target.publishAt || target.publishAt <= new Date())
+          ) {
+            return NextResponse.redirect(
+              new URL(`/products/${encodeURIComponent(target.slug)}`, request.url),
+              308
+            );
+          }
+          return buildCatalogStatusResponse(404);
+        }
+
+        if (prod.status === 'ARCHIVED') {
+          return buildCatalogStatusResponse(410);
+        }
+
+        const isLive = prod.status === 'PUBLISHED' && (!prod.publishAt || prod.publishAt <= new Date());
+        if (!isLive) {
+          if (prod.status === 'DRAFT' && testToken && verifyProductTestToken(prod.slug, testToken)) {
+            const previewUrl = new URL(
+              `/products/preview/${encodeURIComponent(prod.slug)}?testToken=${encodeURIComponent(testToken)}`,
+              request.url
+            );
+            const previewRes = NextResponse.rewrite(previewUrl, {
+              request: { headers: request.headers },
+            });
+            previewRes.headers.set('X-Robots-Tag', 'noindex, nofollow');
+            previewRes.headers.set('Cache-Control', 'no-store');
+            return previewRes;
+          }
+          return buildCatalogStatusResponse(404);
+        }
+      }
+    }
+  } else if (process.env.DATABASE_URL && pathname.startsWith('/collections/')) {
+    const slug = decodeURIComponent(pathname.slice('/collections/'.length).split('/')[0] || '');
+    if (slug) {
+      const col = await prisma.collection
+        .findUnique({
+          where: { slug },
+          select: { status: true, publishAt: true },
+        })
+        .catch(() => null);
+      if (!col || col.status !== 'PUBLISHED' || (col.publishAt && col.publishAt > new Date())) {
+        return buildCatalogStatusResponse(404);
+      }
     }
   }
 
@@ -164,6 +257,7 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
+  runtime: 'nodejs',
   matcher: [
     /*
      * Match all request paths except:

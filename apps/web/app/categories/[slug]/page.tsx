@@ -2,6 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
+import { prisma } from '@nava/db';
 import { CatalogService } from '@/lib/catalog-service';
 import { ProductCard } from '@/components/product-card';
 import { ChevronRightIcon, ArrowRightIcon } from '@/components/icons';
@@ -9,6 +10,22 @@ import { safeJsonLd } from '@/lib/json-ld';
 
 // Edge-cached ISR: Revalidate category queries every hour
 export const revalidate = 3600;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  try {
+    if (!process.env.DATABASE_URL) return [];
+    const rows = await prisma.category.findMany({
+      where: { isActive: true },
+      select: { slug: true },
+      orderBy: { displayOrder: 'asc' },
+      take: 30,
+    });
+    return rows.map((r) => ({ slug: r.slug }));
+  } catch {
+    return [];
+  }
+}
 
 interface CategoryPageProps {
   params: Promise<{ slug: string }>;
