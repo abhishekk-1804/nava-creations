@@ -19,12 +19,21 @@ interface AuditRow {
 
 const ENTITY_OPTIONS = [
   'ALL',
-  'ORDER_PAYMENT',
+  'Payment',
   'Order',
+  'Refund',
+  'ReturnRequest',
+  'Quote',
+  'Enquiry',
+  'PRODUCT',
+  'CATEGORY',
+  'COLLECTION',
   'STUDIO_SETTINGS',
+  'STOREFRONT_CONTENT',
+  'STAFF_USER',
+  'USER_SECURITY',
   'PRODUCT_REVIEW',
-  'ORDER_NOTIFICATION',
-  'NOTIFICATION_PREFERENCE',
+  'Customer',
 ];
 
 export default function AdminAuditClient({ actorRole = 'STORE_MANAGER' }: { actorRole?: string }) {
@@ -126,11 +135,11 @@ export default function AdminAuditClient({ actorRole = 'STORE_MANAGER' }: { acto
             setEntityFilter(e.target.value);
             setPage(1);
           }}
-          className="text-[13px] border border-stone-300 rounded-lg px-3 py-2 bg-white text-stone-900 min-h-[40px]"
+          className="text-base sm:text-[13px] border border-stone-300 rounded-lg px-3 py-2 bg-white text-stone-900 min-h-[44px]"
         >
           {ENTITY_OPTIONS.map((opt) => (
             <option key={opt} value={opt}>
-              {opt === 'ALL' ? 'All Areas' : opt}
+              {opt === 'ALL' ? 'All Areas' : humanizeAuditEntity(opt)}
             </option>
           ))}
         </select>
@@ -144,7 +153,7 @@ export default function AdminAuditClient({ actorRole = 'STORE_MANAGER' }: { acto
             setPersonFilter(e.target.value);
             setPage(1);
           }}
-          className="text-[13px] border border-stone-300 rounded-lg px-3 py-2 bg-white text-stone-900 min-h-[40px]"
+          className="text-base sm:text-[13px] border border-stone-300 rounded-lg px-3 py-2 bg-white text-stone-900 min-h-[44px]"
         />
 
         <input
@@ -155,7 +164,7 @@ export default function AdminAuditClient({ actorRole = 'STORE_MANAGER' }: { acto
             setDateFrom(e.target.value);
             setPage(1);
           }}
-          className="text-[13px] border border-stone-300 rounded-lg px-3 py-2 bg-white text-stone-900 min-h-[40px]"
+          className="text-base sm:text-[13px] border border-stone-300 rounded-lg px-3 py-2 bg-white text-stone-900 min-h-[44px]"
         />
 
         <input
@@ -166,7 +175,7 @@ export default function AdminAuditClient({ actorRole = 'STORE_MANAGER' }: { acto
             setDateTo(e.target.value);
             setPage(1);
           }}
-          className="text-[13px] border border-stone-300 rounded-lg px-3 py-2 bg-white text-stone-900 min-h-[40px]"
+          className="text-base sm:text-[13px] border border-stone-300 rounded-lg px-3 py-2 bg-white text-stone-900 min-h-[44px]"
         />
       </div>
 

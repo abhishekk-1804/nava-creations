@@ -57,6 +57,22 @@ export async function PATCH(
         data: updateData,
       });
 
+      await prisma.auditLog
+        .create({
+          data: {
+            userId: session.userId,
+            action: 'ENQUIRY_UPDATED',
+            entity: 'Enquiry',
+            entityId: updated.enquiryNumber,
+            newValues: {
+              status: updated.status,
+              assignedToUserId: updated.assignedToUserId,
+              actorRole: session.role,
+            },
+          },
+        })
+        .catch(() => {});
+
       return NextResponse.json({
         success: true,
         enquiry: updated,

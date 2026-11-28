@@ -109,7 +109,7 @@ test.describe('NAVA V3 Section 8 — Sharing, OpenGraph, SEO, Consent Funnel & T
     });
     expect(loginRes.status()).toBe(200);
 
-    const auditRes = await request.get('/api/admin/audit?limit=30');
+    const auditRes = await request.get('/api/admin/audit?mode=funnel&limit=30');
     expect(auditRes.status()).toBe(200);
     const auditBody = await auditRes.json();
     const matched = (auditBody.logs || []).find(

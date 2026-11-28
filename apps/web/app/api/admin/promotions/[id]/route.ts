@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
 import { PromotionService } from '@/lib/promotion-service';
 import { ValidationError, NotFoundError } from '@nava/shared';
@@ -27,6 +28,18 @@ export async function PATCH(
       validFrom: body.validFrom,
       validUntil: body.validUntil,
     });
+
+    await prisma.auditLog
+      .create({
+        data: {
+          userId: session.userId,
+          action: 'COUPON_UPDATED',
+          entity: 'Coupon',
+          entityId: updated.id,
+          newValues: { code: updated.code, isActive: updated.isActive, actorRole: session.role },
+        },
+      })
+      .catch(() => {});
 
     return NextResponse.json({
       success: true,

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
 import { PromotionService } from '@/lib/promotion-service';
 import { computeCouponDisplayStatus } from '@/lib/promotion-status';
@@ -65,6 +66,18 @@ export async function POST(request: NextRequest) {
       validFrom: body.validFrom || null,
       validUntil: body.validUntil || null,
     });
+
+    await prisma.auditLog
+      .create({
+        data: {
+          userId: session.userId,
+          action: 'COUPON_CREATED',
+          entity: 'Coupon',
+          entityId: created.id,
+          newValues: { code: created.code, actorRole: session.role },
+        },
+      })
+      .catch(() => {});
 
     return NextResponse.json(
       { success: true, coupon: created, message: 'Coupon created successfully' },

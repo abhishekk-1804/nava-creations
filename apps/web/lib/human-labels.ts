@@ -108,7 +108,15 @@ export function humanizePaymentMethod(method?: string | null): string {
 
 export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   ORDER_PAYMENT: 'Payments',
+  Payment: 'Payments',
   Order: 'Orders',
+  ORDER: 'Orders',
+  Refund: 'Refunds',
+  ReturnRequest: 'Returns',
+  Quote: 'Quotes',
+  PRODUCT: 'Products',
+  CATEGORY: 'Categories',
+  COLLECTION: 'Collections',
   STUDIO_SETTINGS: 'Settings',
   PRODUCT_REVIEW: 'Reviews',
   ORDER_NOTIFICATION: 'Notifications',
@@ -117,9 +125,13 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   FUNNEL_EVENT: 'Storefront Activity',
   Product: 'Catalogue',
   User: 'Staff & Accounts',
+  STAFF_USER: 'Staff & Roles',
+  USER_SECURITY: 'Security & 2FA',
   StoreContent: 'Storefront Content',
+  STOREFRONT_CONTENT: 'Storefront Content',
   Enquiry: 'Enquiries',
   Coupon: 'Promotions',
+  Customer: 'Customers',
 };
 
 export function humanizeAuditEntity(entity?: string | null): string {

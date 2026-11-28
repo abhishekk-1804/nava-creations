@@ -1,5 +1,6 @@
 import { prisma } from '@nava/db';
 import { ReviewService } from './review-service';
+import { ADMIN_ACTIVITY_ALLOWLIST, describeAdminActivity } from './activity-allowlist';
 
 export interface OwnerDashboardDto {
   includeTestOrders: boolean;
@@ -25,6 +26,7 @@ export interface OwnerDashboardDto {
     action: string;
     entity: string;
     entityId: string;
+    sentence: string;
     actorName: string;
     actorRole: string;
     createdAt: string;
@@ -118,6 +120,10 @@ export class OwnerDashboardService {
         select: { totalPaise: true },
       }),
       prisma.auditLog.findMany({
+        where: {
+          action: { in: [...ADMIN_ACTIVITY_ALLOWLIST] },
+          entity: { not: 'FUNNEL_EVENT' },
+        },
         orderBy: { createdAt: 'desc' },
         take: 10,
         include: { user: { select: { name: true, email: true, role: true } } },
@@ -146,7 +152,13 @@ export class OwnerDashboardService {
         action: log.action,
         entity: log.entity,
         entityId: log.entityId,
-        actorName: log.user?.name || log.user?.email || String(newObj.actorRole || 'System'),
+        sentence: describeAdminActivity({
+          action: log.action,
+          entity: log.entity,
+          entityId: log.entityId,
+          newValues: newObj,
+        }),
+        actorName: log.user?.name || log.user?.email || String(newObj.actorRole || 'Studio System'),
         actorRole: log.user?.role || String(newObj.actorRole || 'SYSTEM'),
         createdAt: log.createdAt.toISOString(),
       };

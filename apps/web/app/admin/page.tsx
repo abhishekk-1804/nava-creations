@@ -7,7 +7,8 @@ import { SettingsService } from '@/lib/settings-service';
 import { ExecutiveAnalytics } from '@/components/admin/executive-analytics';
 import { AdminCronHealthBanner } from '@/components/admin/admin-cron-health-banner';
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
-import { humanizeProductStatus, humanizeRecentActivitySentence, humanizeRole } from '@/lib/human-labels';
+import { humanizeProductStatus, humanizeRole } from '@/lib/human-labels';
+import { formatActorSummary } from '@/lib/activity-allowlist';
 import {
   PackageIcon,
   LayersIcon,
@@ -401,16 +402,25 @@ export default async function AdminDashboardPage({
           )}
         </div>
         {recentActivity.length === 0 ? (
-          <p className="text-xs text-stone-600">No recent audit activity recorded.</p>
+          <p className="text-[13px] text-stone-600">No recent operational activity recorded yet.</p>
         ) : (
-          <ul className="divide-y divide-stone-100 text-xs">
+          <ul className="divide-y divide-stone-100 text-[13px]">
             {recentActivity.map((act) => (
               <li key={act.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                 <div className="text-stone-800">
-                  {humanizeRecentActivitySentence(act)}
+                  <span>{act.sentence}</span>
+                  <span className="text-stone-600"> &bull; {formatActorSummary(act)}</span>
                 </div>
-                <span className="text-stone-500 whitespace-nowrap">
-                  {new Date(act.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                <span className="text-stone-600 whitespace-nowrap">
+                  {new Date(act.createdAt).toLocaleString('en-IN', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    timeZone: 'Asia/Kolkata',
+                  })}{' '}
+                  IST
                 </span>
               </li>
             ))}
