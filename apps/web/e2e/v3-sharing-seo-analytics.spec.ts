@@ -139,26 +139,51 @@ test.describe('NAVA V3 Section 8 — Sharing, OpenGraph, SEO, Consent Funnel & T
     const row = page.locator('tr', { hasText: 'NAV-8821K9M4P7X2' }).first();
     await expect(row).toBeVisible();
 
-    await row.locator('[data-testid="toggle-test-order-btn"]').click();
-    await expect(row.locator('[data-testid="test-order-badge"]')).toBeVisible();
+    // Ensure clean starting state in case a prior run left it marked
+    if ((await row.locator('[data-testid="test-order-badge"]').count()) > 0) {
+      await row.locator('[data-testid="toggle-test-order-btn"]').click();
+      await expect(row.locator('[data-testid="test-order-badge"]')).toHaveCount(0);
+    }
 
-    // Executive analytics excludes the test order by default and reveals toggle
-    await page.goto('/admin');
-    const toggleBtn = page.locator('[data-testid="toggle-include-test-orders"]');
-    await expect(toggleBtn).toContainText('Test Orders Excluded (1)');
-    await toggleBtn.click();
-    await page.waitForURL('**/admin?includeTestOrders=1');
-    await expect(page.locator('[data-testid="toggle-include-test-orders"]')).toContainText(
-      'Showing Test Orders (1)'
-    );
+    // Check baseline count of existing test orders (e.g. from DRAFT ₹1 test-product orders)
+    await page.goto('/admin', { waitUntil: 'networkidle' });
+    const baselineBtn = page.locator('[data-testid="toggle-include-test-orders"]');
+    let baselineCount = 0;
+    if ((await baselineBtn.count()) > 0) {
+      const txt = (await baselineBtn.textContent()) || '';
+      const match = txt.match(/\((\d+)\)/);
+      if (match) baselineCount = Number(match[1]);
+    }
 
-    // Cleanly unmark so DB fixture returns to default state
     await page.goto('/admin/orders');
     await page.locator('[data-testid="orders-search-input"]').fill('NAV-8821K9M4P7X2');
     await page.locator('[data-testid="orders-search-submit"]').click();
-    const rowAfter = page.locator('tr', { hasText: 'NAV-8821K9M4P7X2' }).first();
-    await expect(rowAfter).toBeVisible();
-    await rowAfter.locator('[data-testid="toggle-test-order-btn"]').click();
-    await expect(rowAfter.locator('[data-testid="test-order-badge"]')).toHaveCount(0);
+    const rowToMark = page.locator('tr', { hasText: 'NAV-8821K9M4P7X2' }).first();
+    await expect(rowToMark).toBeVisible();
+
+    await rowToMark.locator('[data-testid="toggle-test-order-btn"]').click();
+    await expect(rowToMark.locator('[data-testid="test-order-badge"]')).toBeVisible();
+
+    try {
+      // Executive analytics excludes the test order by default and reveals toggle
+      await page.goto('/admin');
+      const toggleBtn = page.locator('[data-testid="toggle-include-test-orders"]');
+      await expect(toggleBtn).toContainText(`Test Orders Excluded (${baselineCount + 1})`);
+      await toggleBtn.click();
+      await page.waitForURL('**/admin?includeTestOrders=1');
+      await expect(page.locator('[data-testid="toggle-include-test-orders"]')).toContainText(
+        `Showing Test Orders (${baselineCount + 1})`
+      );
+    } finally {
+      // Cleanly unmark so DB fixture returns to default state
+      await page.goto('/admin/orders');
+      await page.locator('[data-testid="orders-search-input"]').fill('NAV-8821K9M4P7X2');
+      await page.locator('[data-testid="orders-search-submit"]').click();
+      const rowAfter = page.locator('tr', { hasText: 'NAV-8821K9M4P7X2' }).first();
+      if ((await rowAfter.locator('[data-testid="test-order-badge"]').count()) > 0) {
+        await rowAfter.locator('[data-testid="toggle-test-order-btn"]').click();
+        await expect(rowAfter.locator('[data-testid="test-order-badge"]')).toHaveCount(0);
+      }
+    }
   });
 });

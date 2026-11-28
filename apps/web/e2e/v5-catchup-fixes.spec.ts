@@ -57,11 +57,10 @@ test.describe('NAVA V5 Batch 1 Catch-Up Fixes', () => {
       await expect(codReason).toContainText('UPI');
       await expect(page.locator('input[name="paymentMethod"][value="COD"]')).toBeDisabled();
       await page.close();
-
+    } finally {
       await ownerCtx.request.patch('http://127.0.0.1:3000/api/admin/settings', {
         data: { codBlockedPincodes: [] },
-      });
-    } finally {
+      }).catch(() => {});
       await ownerCtx.close();
       await buyerCtx.close();
       await prisma.$disconnect();

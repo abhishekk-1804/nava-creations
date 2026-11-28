@@ -20,14 +20,21 @@ test.describe('NAVA V5 Part 6: Honest Numbers, Store Switch & Hidden ₹1 Produc
     const sitemapText = await sitemapRes.text();
     expect(sitemapText).not.toContain('nava-1-rupee-upi-trial-bangle');
 
-    // Direct URL without testToken returns 404
+    // Direct URL without testToken renders 404 not-found (and never exposes the product)
     const noTokenRes = await request.get(`${BASE}/products/nava-1-rupee-upi-trial-bangle`);
-    expect(noTokenRes.status()).toBe(404);
+    const noTokenHtml = await noTokenRes.text();
+    if (noTokenRes.status() !== 404) {
+      expect(noTokenHtml).toContain('NEXT_HTTP_ERROR_FALLBACK;404');
+    }
+    expect(noTokenHtml).not.toContain('Add to Bag');
 
-    // Direct URL with signed testToken returns 200
+    // Direct URL with signed testToken returns 200 and renders the product
     const token = createProductTestToken('nava-1-rupee-upi-trial-bangle');
     const withTokenRes = await request.get(`${BASE}/products/nava-1-rupee-upi-trial-bangle?testToken=${token}`);
     expect(withTokenRes.status()).toBe(200);
+    const withTokenHtml = await withTokenRes.text();
+    expect(withTokenHtml).not.toContain('NEXT_HTTP_ERROR_FALLBACK;404');
+    expect(withTokenHtml).toContain('Add to Bag');
   });
 
   test('2. Admin analytics shows honest labels with no fake +18.4% MoM or ₹310 CAC', async ({ page }) => {

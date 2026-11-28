@@ -105,7 +105,7 @@ test.describe('NAVA V5 Part 1 — Protect the Money and the Accounts', () => {
           // Dashboard renders the 72-hour red banner
           const page = await pwLoginCtx.newPage();
           await page.goto('/admin');
-          await expect(page.locator('[data-testid="vpa-changed-banner"]')).toBeVisible();
+          await expect(page.locator('[data-testid="vpa-changed-banner"]').first()).toBeVisible();
         } finally {
           await pwLoginCtx.request.patch('http://127.0.0.1:3000/api/admin/settings', {
             data: {

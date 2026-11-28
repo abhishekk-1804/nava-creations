@@ -57,12 +57,15 @@ function parsePlaywrightArgs(rawTarget) {
 }
 
 async function main() {
-  const targetSpec = process.argv.slice(2).join(' ') || 'e2e/orders-checkout.spec.ts';
-  const playwrightTargetArgs = parsePlaywrightArgs(targetSpec);
+  const rawTarget = process.argv.slice(2).join(' ') || 'e2e/orders-checkout.spec.ts';
+  const parsedArgs = parsePlaywrightArgs(rawTarget);
+  const noSeed = parsedArgs.includes('--no-seed');
+  const playwrightTargetArgs = parsedArgs.filter((arg) => arg !== '--no-seed');
+  const targetSpec = playwrightTargetArgs.join(' ');
 
   console.log('=============================================================');
   console.log('NAVA CREATIONS — PLAYWRIGHT E2E TEST RUNNER');
-  console.log(`Target Spec: ${targetSpec}`);
+  console.log(`Target Spec: ${targetSpec}${noSeed ? ' (--no-seed)' : ''}`);
   console.log('=============================================================');
 
   // Fail fast before seeding or spawning if port 3000 is already taken
@@ -71,10 +74,14 @@ async function main() {
   const guard = verifyTestDatabaseSafeguards();
   console.log(`[PASS] Guard verified: Target DB "${guard.database}" on "${guard.host}".`);
 
-  // Ensure database fixtures are seeded and reset to known initial state
-  console.log('\n[0/3] Resetting test database fixtures...');
-  execFileSync('node', [path.resolve(__dirname, 'seed-test-database.js')], { stdio: 'inherit' });
-  execFileSync('node', [path.resolve(__dirname, 'seed-demo-catalog.js')], { stdio: 'inherit' });
+  if (noSeed) {
+    console.log('\n[0/3] Skipping database seed (--no-seed requested; DB guard verified).');
+  } else {
+    // Ensure database fixtures are seeded and reset to known initial state
+    console.log('\n[0/3] Resetting test database fixtures...');
+    execFileSync('node', [path.resolve(__dirname, 'seed-test-database.js')], { stdio: 'inherit' });
+    execFileSync('node', [path.resolve(__dirname, 'seed-demo-catalog.js')], { stdio: 'inherit' });
+  }
 
   const env = loadEnvTest();
 

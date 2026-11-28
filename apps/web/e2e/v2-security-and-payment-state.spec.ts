@@ -1442,7 +1442,7 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
       if (invBefore) {
         await prisma.inventoryItem.update({
           where: { variantId: 'var-1-24' },
-          data: { availableQty: invBefore.availableQty },
+          data: { availableQty: invBefore.availableQty, reservedQty: invBefore.reservedQty },
         });
       }
     }
