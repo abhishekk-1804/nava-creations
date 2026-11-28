@@ -140,6 +140,7 @@ export default function AdminEnquiriesPage() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'ALL' | EnquiryStatusValue>('ALL');
   const [search, setSearch] = useState('');
+  const [includeTestData, setIncludeTestData] = useState(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -178,6 +179,7 @@ export default function AdminEnquiriesPage() {
       const params = new URLSearchParams();
       if (filter !== 'ALL') params.set('status', filter);
       if (search.trim()) params.set('search', search.trim());
+      if (includeTestData) params.set('includeTestData', 'true');
       params.set('page', String(page));
       params.set('pageSize', '50');
       const res = await fetch(`/api/admin/enquiries?${params.toString()}`);
@@ -193,11 +195,11 @@ export default function AdminEnquiriesPage() {
     } finally {
       setLoading(false);
     }
-  }, [filter, search, page]);
+  }, [filter, search, includeTestData, page]);
 
   useEffect(() => {
     setPage(1);
-  }, [filter, search]);
+  }, [filter, search, includeTestData]);
 
   useEffect(() => {
     fetchEnquiries();
@@ -572,14 +574,26 @@ export default function AdminEnquiriesPage() {
           ))}
         </div>
 
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search ENQ#, customer, phone..."
-          data-testid="enquiries-search-input"
-          className="px-3.5 py-2 text-base sm:text-[13px] min-h-[44px] bg-white border border-stone-300 rounded-md w-full md:w-72"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-md border border-stone-200 bg-white text-[13px] font-medium text-stone-800 cursor-pointer whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={includeTestData}
+              onChange={(e) => setIncludeTestData(e.target.checked)}
+              data-testid="toggle-show-test-data"
+              className="h-4 w-4 rounded border-stone-300 text-brand-maroon"
+            />
+            <span>Show test data</span>
+          </label>
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search ENQ#, customer, phone..."
+            data-testid="enquiries-search-input"
+            className="px-3.5 py-2 text-base sm:text-[13px] min-h-[44px] bg-white border border-stone-300 rounded-md w-full md:w-64"
+          />
+        </div>
       </div>
 
       {/* Responsive Enquiries Table & Mobile Cards */}

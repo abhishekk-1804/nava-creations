@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
 import { hashPassword } from '@/lib/customer-auth';
+import { hasZzTestPrefix } from '@/lib/test-markers';
 
 const STAFF_ROLES = ['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR', 'CATALOG_EDITOR'] as const;
 type StaffRole = (typeof STAFF_ROLES)[number];
@@ -26,8 +27,21 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Forbidden: Only SUPER_ADMIN can manage staff.' }, { status: 403 });
   }
 
+  const includeTestData = request.nextUrl.searchParams.get('includeTestData') === 'true';
+
   const staff = await prisma.user.findMany({
-    where: { role: { in: [...STAFF_ROLES] } },
+    where: {
+      role: { in: [...STAFF_ROLES] },
+      ...(!includeTestData
+        ? {
+            isTest: false,
+            NOT: [
+              { email: { startsWith: 'zz-test-', mode: 'insensitive' } },
+              { name: { startsWith: 'zz-test-', mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    },
     orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
     select: {
       id: true,
@@ -36,6 +50,7 @@ export async function GET(request: NextRequest) {
       phone: true,
       role: true,
       isActive: true,
+      isTest: true,
       totpEnabled: true,
       mustChangePassword: true,
       lastLoginAt: true,
@@ -63,6 +78,7 @@ export async function POST(request: NextRequest) {
     phone?: string;
     role?: StaffRole;
     isActive?: boolean;
+    isTest?: boolean;
   };
 
   if (body.action === 'create') {
@@ -97,6 +113,7 @@ export async function POST(request: NextRequest) {
         role,
         passwordHash,
         isActive: true,
+        isTest: Boolean(body.isTest) || hasZzTestPrefix(email, name),
         mustChangePassword: true,
       },
       select: {

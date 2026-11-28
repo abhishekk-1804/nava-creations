@@ -19,6 +19,9 @@ export async function GET(request: NextRequest) {
     const dateTo = searchParams.get('dateTo') || undefined;
     const page = parseInt(searchParams.get('page') || '1', 10);
     const limit = parseInt(searchParams.get('limit') || '20', 10);
+    const includeTestData =
+      searchParams.get('includeTestData') === 'true' ||
+      searchParams.get('includeTestOrders') === 'true';
 
     const result = await OrderService.listOrders({
       status,
@@ -27,6 +30,7 @@ export async function GET(request: NextRequest) {
       search,
       dateFrom,
       dateTo,
+      excludeTestOrders: !includeTestData,
       page,
       limit,
     });

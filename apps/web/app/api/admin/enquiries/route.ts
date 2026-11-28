@@ -91,6 +91,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const statusFilter = searchParams.get('status');
     const search = (searchParams.get('search') || '').trim();
+    const includeTestData = searchParams.get('includeTestData') === 'true';
     const rawPage = parseInt(searchParams.get('page') || '1', 10);
     const rawPageSize = parseInt(searchParams.get('pageSize') || '50', 10);
     const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
@@ -99,6 +100,13 @@ export async function GET(request: NextRequest) {
     if (isDatabaseAvailable()) {
       try {
         const whereClause: Record<string, unknown> = {};
+        if (!includeTestData) {
+          whereClause.isTest = false;
+          whereClause.NOT = [
+            { name: { startsWith: 'zz-test-', mode: 'insensitive' } },
+            { enquiryNumber: { startsWith: 'zz-test-', mode: 'insensitive' } },
+          ];
+        }
         if (statusFilter && statusFilter !== 'ALL') {
           whereClause.status = statusFilter;
         }

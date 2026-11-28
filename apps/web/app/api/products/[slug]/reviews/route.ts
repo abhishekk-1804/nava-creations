@@ -52,6 +52,7 @@ export async function POST(
       orderNumber: body.orderNumber,
       photos: Array.isArray(body.photos) ? body.photos : undefined,
       userId: customer?.userId,
+      isTest: Boolean(body.isTest),
     });
 
     const updatedSummary = await ReviewService.getProductReviews(slug);

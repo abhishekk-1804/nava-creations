@@ -10,6 +10,7 @@ import { authRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
 import { sanitizeRedirectPath } from '@/lib/redirect-utils';
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/server';
+import { hasZzTestPrefix } from '@/lib/test-markers';
 
 export async function POST(request: NextRequest) {
   try {
@@ -108,6 +109,7 @@ export async function POST(request: NextRequest) {
           passwordHash,
           role: 'CUSTOMER',
           isActive: true,
+          isTest: Boolean(body.isTest) || hasZzTestPrefix(name, email),
         },
       });
     } else {

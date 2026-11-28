@@ -35,11 +35,13 @@ export function AdminStaffClient({ currentUserId }: { currentUserId: string }) {
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<'STORE_MANAGER' | 'ORDER_OPERATOR' | 'CATALOG_EDITOR' | 'SUPER_ADMIN'>('ORDER_OPERATOR');
   const [submitting, setSubmitting] = useState(false);
+  const [includeTestData, setIncludeTestData] = useState(false);
 
-  const loadStaff = async () => {
+  const loadStaff = async (showTest = includeTestData) => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/staff', { cache: 'no-store' });
+      const qs = showTest ? '?includeTestData=true' : '';
+      const res = await fetch(`/api/admin/staff${qs}`, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load staff');
       setStaff(data.staff || []);
@@ -51,8 +53,9 @@ export function AdminStaffClient({ currentUserId }: { currentUserId: string }) {
   };
 
   useEffect(() => {
-    loadStaff();
-  }, []);
+    loadStaff(includeTestData);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [includeTestData]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,6 +220,19 @@ export function AdminStaffClient({ currentUserId }: { currentUserId: string }) {
           {submitting ? 'Creating...' : 'Create Staff Account'}
         </button>
       </form>
+
+      <div className="flex items-center justify-end">
+        <label className="inline-flex items-center gap-2 min-h-[40px] px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-[13px] font-medium text-stone-800 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={includeTestData}
+            onChange={(e) => setIncludeTestData(e.target.checked)}
+            data-testid="toggle-show-test-data"
+            className="h-4 w-4 rounded border-stone-300 text-brand-maroon"
+          />
+          <span>Show test data</span>
+        </label>
+      </div>
 
       {/* Staff Table */}
       <AdminResponsiveTable

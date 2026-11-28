@@ -3,6 +3,7 @@ import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
 import { PromotionService } from '@/lib/promotion-service';
 import { computeCouponDisplayStatus } from '@/lib/promotion-status';
+import { hasZzTestPrefix } from '@/lib/test-markers';
 import { ValidationError } from '@nava/shared';
 
 export async function GET(request: NextRequest) {
@@ -14,6 +15,7 @@ export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
   const statusFilter = (sp.get('status') || 'ALL').toUpperCase();
   const search = (sp.get('search') || '').trim().toLowerCase();
+  const includeTestData = sp.get('includeTestData') === 'true';
   const rawPage = parseInt(sp.get('page') || '1', 10);
   const rawPageSize = parseInt(sp.get('pageSize') || '50', 10);
   const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
@@ -27,6 +29,8 @@ export async function GET(request: NextRequest) {
   }));
 
   const filtered = enriched.filter((c) => {
+    const isTestCoupon = Boolean(c.isTest) || hasZzTestPrefix(c.code, c.description);
+    if (!includeTestData && isTestCoupon) return false;
     if (statusFilter !== 'ALL' && c.computedStatus !== statusFilter) return false;
     if (search && !`${c.code} ${c.description || ''}`.toLowerCase().includes(search)) return false;
     return true;
@@ -65,6 +69,7 @@ export async function POST(request: NextRequest) {
       usageLimit: body.usageLimit || null,
       validFrom: body.validFrom || null,
       validUntil: body.validUntil || null,
+      isTest: Boolean(body.isTest) || hasZzTestPrefix(body.code, body.description),
     });
 
     await prisma.auditLog

@@ -2,6 +2,7 @@ import { prisma, Prisma } from '@nava/db';
 import { CouponDto, DiscountCalculationResult, PromotionEngine, PromotionType } from '@nava/domain';
 import { NotFoundError, ValidationError } from '@nava/shared';
 import { isDatabaseAvailable } from './catalog-service';
+import { hasZzTestPrefix } from './test-markers';
 
 // Global singleton registry for in-memory promotion management (fallback for unit tests / offline)
 const globalForPromotions = globalThis as unknown as {
@@ -78,6 +79,7 @@ export interface CreateCouponInput {
   usageLimit?: number | null;
   validFrom?: string | null;
   validUntil?: string | null;
+  isTest?: boolean;
 }
 
 export class PromotionService {
@@ -110,6 +112,7 @@ export class PromotionService {
             usageLimit: c.usageLimit,
             usageCount: c.usageCount,
             isActive: c.isActive,
+            isTest: c.isTest,
             validFrom: c.validFrom ? c.validFrom.toISOString() : null,
             validUntil: c.validUntil ? c.validUntil.toISOString() : null,
           }));
@@ -151,6 +154,7 @@ export class PromotionService {
             usageLimit: dbCoupon.usageLimit,
             usageCount: dbCoupon.usageCount,
             isActive: dbCoupon.isActive,
+            isTest: dbCoupon.isTest,
             validFrom: dbCoupon.validFrom ? dbCoupon.validFrom.toISOString() : null,
             validUntil: dbCoupon.validUntil ? dbCoupon.validUntil.toISOString() : null,
           };
@@ -276,6 +280,7 @@ export class PromotionService {
         throw new ValidationError(`Coupon with code '${code}' already exists.`);
       }
 
+      const markedTest = Boolean(input.isTest) || hasZzTestPrefix(code, input.description);
       const created = await prisma.coupon.create({
         data: {
           code,
@@ -286,6 +291,7 @@ export class PromotionService {
           maxDiscountPaise: input.maxDiscountPaise || null,
           usageLimit: input.usageLimit || null,
           isActive: true,
+          isTest: markedTest,
           validFrom: input.validFrom ? new Date(input.validFrom) : null,
           validUntil: input.validUntil ? new Date(input.validUntil) : null,
         },
@@ -302,6 +308,7 @@ export class PromotionService {
         usageLimit: created.usageLimit,
         usageCount: created.usageCount,
         isActive: created.isActive,
+        isTest: created.isTest,
         validFrom: created.validFrom ? created.validFrom.toISOString() : null,
         validUntil: created.validUntil ? created.validUntil.toISOString() : null,
       };

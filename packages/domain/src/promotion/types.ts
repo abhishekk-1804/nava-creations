@@ -9,6 +9,7 @@ export interface CouponDto {
   minOrderPaise: number; // minimum order subtotal in paise to qualify
   maxDiscountPaise?: number | null; // optional cap for percentage discounts
   isActive: boolean;
+  isTest?: boolean;
   validFrom?: string | null;
   validUntil?: string | null;
   usageCount: number;

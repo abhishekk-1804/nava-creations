@@ -70,7 +70,10 @@ test.describe('V5 Finish Step 4 — Enquiries, Promotions, Collections, Categori
       await expect(page.locator('[data-testid="enquiry-filter-WON"]')).toHaveCount(0);
       await expect(page.locator('[data-testid="enquiry-filter-CLOSED"]')).toHaveCount(0);
 
+      // zz-test-* enquiry is hidden by default until Show test data is checked
       await page.getByTestId('enquiries-search-input').fill(createdEnquiryNumber);
+      await expect(page.locator('tr', { hasText: createdEnquiryNumber })).toHaveCount(0);
+      await page.getByTestId('toggle-show-test-data').check();
       const row = page.locator('tr', { hasText: createdEnquiryNumber }).first();
       await expect(row).toBeVisible({ timeout: 10000 });
       await expect(row).toContainText('Event: 20 Dec 2026');
@@ -100,6 +103,7 @@ test.describe('V5 Finish Step 4 — Enquiries, Promotions, Collections, Categori
       await expect(crmModal).toBeHidden({ timeout: 10000 });
 
       await page.reload({ waitUntil: 'networkidle' });
+      await page.getByTestId('toggle-show-test-data').check();
       await page.getByTestId('enquiries-search-input').fill(createdEnquiryNumber);
       const reloadedRow = page.locator('tr', { hasText: createdEnquiryNumber }).first();
       await expect(reloadedRow).toContainText('Owner:', { timeout: 10000 });
@@ -113,6 +117,7 @@ test.describe('V5 Finish Step 4 — Enquiries, Promotions, Collections, Categori
       await page.locator('button:has-text("Close")').first().click();
 
       await page.reload({ waitUntil: 'networkidle' });
+      await page.getByTestId('toggle-show-test-data').check();
       await page.getByTestId('enquiries-search-input').fill(createdEnquiryNumber);
       const quotedRow = page.locator('tr', { hasText: createdEnquiryNumber }).first();
       await expect(quotedRow.getByTestId(`enquiry-status-badge-${createdEnquiryNumber}`)).toHaveText('Quoted');

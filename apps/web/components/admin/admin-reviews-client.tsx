@@ -24,16 +24,20 @@ interface AdminReviewRow {
 export default function AdminReviewsClient({ adminRole }: { adminRole: string }) {
   const [reviews, setReviews] = useState<AdminReviewRow[]>([]);
   const [filter, setFilter] = useState<string>('ALL');
+  const [includeTestData, setIncludeTestData] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const canModerate = adminRole !== 'ORDER_OPERATOR';
 
-  const loadReviews = useCallback(async (statusFilter: string) => {
+  const loadReviews = useCallback(async (statusFilter: string, showTest: boolean) => {
     setLoading(true);
     try {
-      const qs = statusFilter && statusFilter !== 'ALL' ? `?status=${encodeURIComponent(statusFilter)}` : '';
+      const sp = new URLSearchParams();
+      if (statusFilter && statusFilter !== 'ALL') sp.set('status', statusFilter);
+      if (showTest) sp.set('includeTestData', 'true');
+      const qs = sp.toString() ? `?${sp.toString()}` : '';
       const res = await fetch(`/api/admin/reviews${qs}`, { cache: 'no-store' });
       const data = await res.json();
       if (res.ok && Array.isArray(data.reviews)) {
@@ -47,8 +51,8 @@ export default function AdminReviewsClient({ adminRole }: { adminRole: string })
   }, []);
 
   useEffect(() => {
-    loadReviews(filter);
-  }, [filter, loadReviews]);
+    loadReviews(filter, includeTestData);
+  }, [filter, includeTestData, loadReviews]);
 
   const handleModerate = async (
     reviewId: string,
@@ -69,7 +73,7 @@ export default function AdminReviewsClient({ adminRole }: { adminRole: string })
         return;
       }
       setFeedback(`Review ${reviewId.slice(0, 8)} marked ${status}.`);
-      await loadReviews(filter);
+      await loadReviews(filter, includeTestData);
     } catch {
       setFeedback('Network error updating review status.');
     } finally {
@@ -89,7 +93,17 @@ export default function AdminReviewsClient({ adminRole }: { adminRole: string })
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-2 min-h-[40px] px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-[13px] font-medium text-stone-800 cursor-pointer whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={includeTestData}
+              onChange={(e) => setIncludeTestData(e.target.checked)}
+              data-testid="toggle-show-test-data"
+              className="h-4 w-4 rounded border-stone-300 text-brand-maroon"
+            />
+            <span>Show test data</span>
+          </label>
           {(['ALL', 'PUBLISHED', 'HIDDEN', 'REJECTED'] as const).map((st) => (
             <button
               key={st}

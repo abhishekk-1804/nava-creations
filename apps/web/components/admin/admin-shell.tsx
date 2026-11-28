@@ -37,6 +37,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Orders Queue', href: '/admin/orders', icon: ShoppingBagIcon, badgeKey: 'ordersToPack' },
       { label: 'Payment Review', href: '/admin/payments', icon: ShieldCheckIcon, badgeKey: 'paymentsWaiting' },
       { label: 'Enquiries', href: '/admin/enquiries', icon: TagIcon, badgeKey: 'newEnquiries' },
+      { label: 'Customers', href: '/admin/customers', icon: ShieldCheckIcon },
     ],
   },
   {

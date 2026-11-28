@@ -501,6 +501,7 @@ async function seedDatabase() {
       where: { legacyOrderNumber: 'NAV-2026-8821' },
       update: {
         orderNumber: 'NAV-8821K9M4P7X2',
+        isTestOrder: false,
         status: 'PROCESSING',
         paymentState: 'paid',
         shippingAddress: {

@@ -32,6 +32,7 @@ model User {
   passwordHash        String?   @map("password_hash")
   role                UserRole  @default(CUSTOMER)
   isActive            Boolean   @default(true) @map("is_active")
+  isTest              Boolean   @default(false) @map("is_test")
   totpSecretEncrypted String?   @map("totp_secret_encrypted")
   totpEnabled         Boolean   @default(false) @map("totp_enabled")
   totpRecoveryHashes  Json?     @map("totp_recovery_hashes")
@@ -49,6 +50,7 @@ model User {
   carts               Cart[]
   returnRequests      ReturnRequest[]
 
+  @@index([isTest])
   @@map("users")
 }
 
@@ -742,6 +744,7 @@ model Enquiry {
   internalNotes       String?       @map("internal_notes")
   whatsappUrl         String?       @map("whatsapp_url")
   emailSent           Boolean       @default(false) @map("email_sent")
+  isTest              Boolean       @default(false) @map("is_test")
   createdAt           DateTime      @default(now()) @map("created_at")
   updatedAt           DateTime      @updatedAt @map("updated_at")
 
@@ -750,6 +753,7 @@ model Enquiry {
 
   @@index([status])
   @@index([createdAt])
+  @@index([isTest])
   @@map("enquiries")
 }
 
@@ -838,6 +842,7 @@ model Coupon {
   usageLimit       Int?          @map("usage_limit")
   usageCount       Int           @default(0) @map("usage_count")
   isActive         Boolean       @default(true) @map("is_active")
+  isTest           Boolean       @default(false) @map("is_test")
   validFrom        DateTime?     @map("valid_from")
   validUntil       DateTime?     @map("valid_until")
   createdAt        DateTime      @default(now()) @map("created_at")
@@ -845,6 +850,7 @@ model Coupon {
 
   orders Order[]
 
+  @@index([isTest])
   @@map("coupons")
 }
 

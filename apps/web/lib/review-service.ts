@@ -18,6 +18,7 @@ import { compareIndianPhones } from './format-utils';
 import { computeBayesianRating } from './catalog-ranking';
 import { SettingsService } from './settings-service';
 import { ValidationError } from '@nava/shared';
+import { hasZzTestPrefix } from './test-markers';
 
 export type ModerationStatus = 'PUBLISHED' | 'HIDDEN' | 'REJECTED';
 
@@ -37,6 +38,7 @@ export interface ReviewDto {
   photos?: string[];
   moderationStatus?: ModerationStatus;
   helpfulVotes: number;
+  isTest?: boolean;
   createdAt: string; // ISO 8601 string
 }
 
@@ -83,6 +85,7 @@ export interface SubmitReviewInput {
   orderNumber?: string;
   photos?: string[];
   userId?: string;
+  isTest?: boolean;
 }
 
 function sanitizeReviewPhotos(raw?: string[]): string[] {
@@ -187,6 +190,7 @@ export class ReviewService {
             const nv = (log.newValues as Record<string, any>) || {};
             if (!nv.rating || !nv.reviewerName) return null;
             if (nv.moderationStatus === 'REJECTED' || nv.moderationStatus === 'HIDDEN') return null;
+            if (nv.isTest === true || hasZzTestPrefix(nv.reviewerName, nv.title)) return null;
             return {
               id: log.id,
               productId: nv.productId || productId,
@@ -449,6 +453,8 @@ export class ReviewService {
       phone: reviewerPhone,
     });
 
+    const isTestMarked = Boolean(input.isTest) || hasZzTestPrefix(reviewerName, title);
+
     const newReview: ReviewDto = {
       id: `rev-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       productId: resolvedProductId,
@@ -465,6 +471,7 @@ export class ReviewService {
       photos: sanitizeReviewPhotos(input.photos),
       moderationStatus: 'PUBLISHED',
       helpfulVotes: 0,
+      isTest: isTestMarked,
       createdAt: new Date().toISOString(),
     };
 
@@ -559,7 +566,10 @@ export class ReviewService {
   /**
    * Lists all submitted product reviews for Admin moderation across all moderation states.
    */
-  static async listAllReviewsForAdmin(statusFilter?: string): Promise<Array<ReviewDto & { moderationStatus: ModerationStatus }>> {
+  static async listAllReviewsForAdmin(
+    statusFilter?: string,
+    options: { includeTestData?: boolean } = {}
+  ): Promise<Array<ReviewDto & { moderationStatus: ModerationStatus }>> {
     if (!isDatabaseAvailable()) return [];
     const logs = await prisma.auditLog.findMany({
       where: {
@@ -567,13 +577,16 @@ export class ReviewService {
         action: { in: ['SUBMIT_REVIEW', 'REVIEW'] },
       },
       orderBy: { createdAt: 'desc' },
-      take: 150,
+      take: 250,
     });
 
+    const includeTest = Boolean(options.includeTestData);
     const rows = logs
       .map((log) => {
         const nv = (log.newValues as Record<string, any>) || {};
         if (!nv.rating || !nv.reviewerName) return null;
+        const rowIsTest = Boolean(nv.isTest) || hasZzTestPrefix(nv.reviewerName, nv.title);
+        if (!includeTest && rowIsTest) return null;
         const moderationStatus: ModerationStatus =
           nv.moderationStatus === 'REJECTED' || nv.moderationStatus === 'HIDDEN'
             ? nv.moderationStatus
@@ -594,6 +607,7 @@ export class ReviewService {
           photos: Array.isArray(nv.photos) ? nv.photos : [],
           moderationStatus,
           helpfulVotes: Number(nv.helpfulVotes) || 0,
+          isTest: rowIsTest,
           createdAt: String(nv.createdAt || log.createdAt.toISOString()),
         } as ReviewDto & { moderationStatus: ModerationStatus };
       })

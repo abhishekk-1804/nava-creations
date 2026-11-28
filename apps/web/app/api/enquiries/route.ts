@@ -8,6 +8,7 @@ import { MemoryRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
 import { isValidGstin } from '@/lib/bulk-pricing';
 import { SettingsService } from '@/lib/settings-service';
+import { hasZzTestPrefix } from '@/lib/test-markers';
 
 const enquiryRateLimiter = new MemoryRateLimiter();
 
@@ -29,6 +30,7 @@ interface EnquiryPayload {
   sareeUploadId?: string;
   honeypot?: string;
   clientTimestamp?: number;
+  isTest?: boolean;
 }
 
 export type EnquiryOutcome = 'RECORDED' | 'UNPERSISTED_FALLBACK';
@@ -202,6 +204,8 @@ export async function POST(request: NextRequest) {
       receivedAt,
     });
 
+    const isTestEnquiry = Boolean(body.isTest) || hasZzTestPrefix(name, companyName, notes);
+
     // 7. Persist to PostgreSQL if database connection is available
     let persistedToDb = false;
     if (isDatabaseAvailable()) {
@@ -225,6 +229,7 @@ export async function POST(request: NextRequest) {
             notes,
             whatsappUrl: whatsappDirectUrl,
             emailSent: emailResult.status === 'ACCEPTED_BY_PROVIDER',
+            isTest: isTestEnquiry,
           },
         });
         if (sareeUploadId) {

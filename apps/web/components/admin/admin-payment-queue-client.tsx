@@ -78,7 +78,7 @@ export function AdminPaymentQueueClient({
   const fetchQueue = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/orders?paymentState=under_review,paid_late,amount_mismatch&limit=100', {
+      const res = await fetch('/api/admin/orders?paymentState=under_review,paid_late,amount_mismatch&includeTestOrders=true&limit=100', {
         cache: 'no-store',
       });
       if (res.ok) {

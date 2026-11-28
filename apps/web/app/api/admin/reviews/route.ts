@@ -11,7 +11,8 @@ export async function GET(request: NextRequest) {
   }
 
   const filter = request.nextUrl.searchParams.get('status') || undefined;
-  const reviews = await ReviewService.listAllReviewsForAdmin(filter);
+  const includeTestData = request.nextUrl.searchParams.get('includeTestData') === 'true';
+  const reviews = await ReviewService.listAllReviewsForAdmin(filter, { includeTestData });
   return NextResponse.json({ success: true, reviews });
 }
 

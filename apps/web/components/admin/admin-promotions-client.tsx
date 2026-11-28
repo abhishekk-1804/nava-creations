@@ -75,6 +75,7 @@ export default function AdminPromotionsPage() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'ALL' | CouponComputedStatus>('ALL');
   const [search, setSearch] = useState('');
+  const [includeTestData, setIncludeTestData] = useState(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -99,6 +100,7 @@ export default function AdminPromotionsPage() {
       const sp = new URLSearchParams();
       if (statusFilter !== 'ALL') sp.set('status', statusFilter);
       if (search.trim()) sp.set('search', search.trim());
+      if (includeTestData) sp.set('includeTestData', 'true');
       sp.set('page', String(page));
       sp.set('pageSize', '50');
       const res = await fetch(`/api/admin/promotions?${sp.toString()}`);
@@ -113,11 +115,11 @@ export default function AdminPromotionsPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, search, page]);
+  }, [statusFilter, search, includeTestData, page]);
 
   useEffect(() => {
     setPage(1);
-  }, [statusFilter, search]);
+  }, [statusFilter, search, includeTestData]);
 
   useEffect(() => {
     fetchCoupons();
@@ -413,14 +415,26 @@ export default function AdminPromotionsPage() {
           ))}
         </div>
 
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search code or description..."
-          data-testid="promotions-search-input"
-          className="px-3.5 py-2 text-base sm:text-[13px] min-h-[44px] bg-white border border-stone-300 rounded-md w-full lg:w-72"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-md border border-stone-200 bg-white text-[13px] font-medium text-stone-800 cursor-pointer whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={includeTestData}
+              onChange={(e) => setIncludeTestData(e.target.checked)}
+              data-testid="toggle-show-test-data"
+              className="h-4 w-4 rounded border-stone-300 text-brand-maroon"
+            />
+            <span>Show test data</span>
+          </label>
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search code or description..."
+            data-testid="promotions-search-input"
+            className="px-3.5 py-2 text-base sm:text-[13px] min-h-[44px] bg-white border border-stone-300 rounded-md w-full lg:w-64"
+          />
+        </div>
       </div>
 
       <AdminResponsiveTable<CouponRow>

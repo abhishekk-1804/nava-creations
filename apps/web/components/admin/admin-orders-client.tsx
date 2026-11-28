@@ -24,6 +24,7 @@ export default function AdminOrdersPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [includeTestData, setIncludeTestData] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -100,6 +101,7 @@ export default function AdminOrdersPage() {
       if (searchQuery.trim()) params.set('search', searchQuery.trim());
       if (dateFrom) params.set('dateFrom', dateFrom);
       if (dateTo) params.set('dateTo', dateTo);
+      if (includeTestData) params.set('includeTestData', 'true');
       const qs = params.toString();
       const res = await fetch(qs ? `/api/admin/orders?${qs}` : '/api/admin/orders');
       if (res.ok) {
@@ -116,7 +118,7 @@ export default function AdminOrdersPage() {
     fetchOrders(statusFilter);
     fetchReturns();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, paymentStateFilter, dateFrom, dateTo]);
+  }, [statusFilter, paymentStateFilter, dateFrom, dateTo, includeTestData]);
 
   const handleExportCsv = () => {
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -620,6 +622,17 @@ export default function AdminOrdersPage() {
             onChange={(e) => setDateTo(e.target.value)}
             className="text-xs border border-stone-300 rounded-lg px-2.5 py-2 bg-white text-stone-800"
           />
+
+          <label className="sm:col-span-2 lg:col-span-5 inline-flex items-center gap-2 text-[13px] font-medium text-stone-800 cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={includeTestData}
+              onChange={(e) => setIncludeTestData(e.target.checked)}
+              data-testid="toggle-show-test-data"
+              className="h-4 w-4 rounded border-stone-300 text-brand-maroon"
+            />
+            <span>Show test data</span>
+          </label>
         </div>
 
         {loading ? (

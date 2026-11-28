@@ -40,6 +40,7 @@ Migrations included on `feat/nava-v2`:
 7. `packages/db/prisma/migrations/2026112704_v5_part5_owner_alerts/migration.sql` — V5 Part 5 `admin_notifications` table with `nava_app_all` RLS policy.
 8. `packages/db/prisma/migrations/2026112801_v5_finish_notifications/migration.sql` — V5 Finish Step 2 additive columns on `admin_notifications` (`event_key`, `occurrence_count`, `read_at`, `is_test`, `updated_at`) plus deduplication & test-suppression indexes.
 9. `packages/db/prisma/migrations/2026112802_v5_finish_step4_ops/migration.sql` — V5 Finish Step 4 enquiry enum transition (`WON` → `ACCEPTED` unless already converted via quote order → `CONVERTED`; `CLOSED` → `LOST`), enquiry CRM columns (`assigned_to_user_id`, `follow_up_at`, `internal_notes`), `categories` (`image_url`, `display_order`), and `collections` (`publish_at`).
+10. `packages/db/prisma/migrations/2026112901_v5_finish_step6_test_markers/migration.sql` — V5 Finish Step 6 additive `is_test BOOLEAN NOT NULL DEFAULT false` isolation markers and indexes on `users`, `enquiries`, and `coupons`.
 
 ```bash
 # Apply to target real database using DIRECT_URL (nava_migrator / table owner)
