@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { cleanupTestOrders } from './helpers/cleanup';
 
 const ADMIN_SECRET =
   process.env.ADMIN_AUTH_SECRET ||
@@ -96,6 +97,7 @@ test.describe('NAVA V3 Section 3 — Success Screen Order, Once-Only Celebration
         headers: { Cookie: `nava_admin_session=${adminCookie}` },
         data: { referralFriendRewardPaise: 20000, referralAdvocateRewardPaise: 20000 },
       });
+      await cleanupTestOrders([order.orderNumber]);
     }
   });
 });

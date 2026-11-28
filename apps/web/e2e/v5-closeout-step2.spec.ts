@@ -263,6 +263,12 @@ test.describe('NAVA V5 Close-Out Step 2 — Catalog, Media, COD Allowlist, Bulk 
           data: { require2faForApprovers: false },
         })
         .catch(() => {});
+      await prisma.order
+        .updateMany({
+          where: { orderNumber: 'NAV-8821K9M4P7X2' },
+          data: { status: 'PROCESSING', paymentState: 'paid', isTestOrder: false },
+        })
+        .catch(() => {});
       await ownerCtx.close();
       await catCtx.close();
       await prisma.$disconnect();

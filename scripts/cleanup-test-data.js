@@ -160,7 +160,7 @@ async function runTestDataCleanup(prisma, { apply = false, backupFile = null } =
             },
           ],
         },
-        select: { id: true },
+        select: { id: true, orderNumber: true },
       }),
       prisma.collection.findMany({
         where: {
@@ -237,6 +237,7 @@ async function runTestDataCleanup(prisma, { apply = false, backupFile = null } =
   const enquiryIds = testEnquiries.map((e) => e.id);
   const couponIds = testCoupons.map((c) => c.id);
   const orderIds = testOrders.map((o) => o.id);
+  const orderNumbers = testOrders.map((o) => o.orderNumber).filter(Boolean);
   const collectionIds = testCollections.map((c) => c.id);
   const categoryIds = testCategories.map((c) => c.id);
   const productIds = testProducts.map((p) => p.id);
@@ -277,7 +278,9 @@ async function runTestDataCleanup(prisma, { apply = false, backupFile = null } =
           where: { reservation: { orderId: { in: orderIds } } },
         });
         await tx.inventoryReservation.deleteMany({ where: { orderId: { in: orderIds } } });
-        await tx.walletLedger.deleteMany({ where: { orderId: { in: orderIds } } });
+        if (orderNumbers.length > 0) {
+          await tx.walletLedger.deleteMany({ where: { orderReference: { in: orderNumbers } } });
+        }
         await tx.quote.updateMany({
           where: { acceptedOrderId: { in: orderIds } },
           data: { acceptedOrderId: null },

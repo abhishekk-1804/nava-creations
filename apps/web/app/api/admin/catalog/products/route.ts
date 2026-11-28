@@ -25,19 +25,28 @@ export async function GET(request: NextRequest) {
       conflictProductName: existing?.product?.name || null,
     });
   }
-  if (request.nextUrl.searchParams.get('list') === 'summary') {
+  const listMode = request.nextUrl.searchParams.get('list');
+  const limitParam = request.nextUrl.searchParams.get('limit');
+  if (listMode === 'summary' || limitParam !== null) {
+    const canSeeCost = session.role === 'SUPER_ADMIN' || session.role === 'STORE_MANAGER';
+    const parsedLimit = limitParam ? Number.parseInt(limitParam, 10) : NaN;
+    const take =
+      Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 200) : undefined;
     const products = await prisma.product.findMany({
       where: { status: { not: 'ARCHIVED' } },
-      orderBy: [{ name: 'asc' }],
+      orderBy:
+        listMode === 'summary' ? [{ name: 'asc' }] : [{ updatedAt: 'desc' }, { name: 'asc' }],
+      ...(take ? { take } : {}),
       select: {
         id: true,
         name: true,
         slug: true,
         pricePaise: true,
         status: true,
+        ...(canSeeCost ? { costPricePaise: true } : {}),
       },
     });
-    return NextResponse.json({ success: true, products });
+    return NextResponse.json({ success: true, products, items: products });
   }
   return NextResponse.json({ ok: true });
 }

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { isPaymentVerified, ALL_PAYMENT_LIFECYCLE_STATES } from '../lib/orders/state';
+import { cleanupTestOrders } from './helpers/cleanup';
 
 const ADMIN_SECRET =
   process.env.ADMIN_AUTH_SECRET ||
@@ -119,6 +120,7 @@ test.describe('NAVA V3 Section 2 — Payment Page Declutter, Calm Timer & Return
       await expect(page.locator('[data-testid="referral-share-card"]')).toBeVisible();
       await expect(page.locator('text=Packed flat in cushioned keepsake boxes')).toBeVisible();
     } finally {
+      await cleanupTestOrders([createdOrderNum]);
       await prisma.$disconnect();
     }
   });

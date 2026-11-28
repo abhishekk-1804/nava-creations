@@ -1,8 +1,15 @@
 import { test, expect } from '@playwright/test';
 import crypto from 'node:crypto';
+import { cleanupTestOrders, restoreSeededSampleOrder } from './helpers/cleanup';
 
 test.describe('Phase 2 Master Commerce: Customer Checkout & Admin Operations Verification', () => {
   const ADMIN_SECRET = process.env.ADMIN_AUTH_SECRET || 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  const createdOrderNumbers: string[] = [];
+
+  test.afterAll(async () => {
+    await cleanupTestOrders(createdOrderNumbers);
+    await restoreSeededSampleOrder();
+  });
 
   // Helper to generate a valid administrative session token via official auth endpoint
   const getAdminSessionCookie = async (request: any): Promise<string> => {
@@ -51,6 +58,7 @@ test.describe('Phase 2 Master Commerce: Customer Checkout & Admin Operations Ver
 
     expect(response.status()).toBe(201);
     const body = await response.json();
+    createdOrderNumbers.push(body.order.orderNumber);
     expect(body.success).toBe(true);
     expect(body.order).toBeDefined();
     expect(body.order.orderNumber).toMatch(/^NAV-[A-Z0-9]{10,}$/);
@@ -83,6 +91,7 @@ test.describe('Phase 2 Master Commerce: Customer Checkout & Admin Operations Ver
     expect(orderRes.status()).toBe(201);
     const orderData = await orderRes.json();
     const orderNumber = orderData.order.orderNumber;
+    createdOrderNumbers.push(orderNumber);
 
     // 2. Submit UTR
     const dynamicUtr = `4312${Date.now().toString().slice(-8)}`;
@@ -117,6 +126,7 @@ test.describe('Phase 2 Master Commerce: Customer Checkout & Admin Operations Ver
       },
     });
     const ord1 = (await res1.json()).order.orderNumber;
+    createdOrderNumbers.push(ord1);
     const utr1Res = await request.post(`/api/orders/${ord1}/submit-utr`, { data: { claimedUtr: sharedUtr } });
     expect([200, 201]).toContain(utr1Res.status());
 
@@ -138,6 +148,7 @@ test.describe('Phase 2 Master Commerce: Customer Checkout & Admin Operations Ver
       },
     });
     const ord2 = (await res2.json()).order.orderNumber;
+    createdOrderNumbers.push(ord2);
     const utr2Res = await request.post(`/api/orders/${ord2}/submit-utr`, { data: { claimedUtr: sharedUtr } });
     expect([200, 409]).toContain(utr2Res.status());
     const utr2Body = await utr2Res.json();
@@ -168,6 +179,7 @@ test.describe('Phase 2 Master Commerce: Customer Checkout & Admin Operations Ver
 
     expect(response.status()).toBe(201);
     const body = await response.json();
+    createdOrderNumbers.push(body.order.orderNumber);
     expect(body.order.paymentMethod).toBe('COD');
     expect(body.order.status).toBe('PENDING_PAYMENT');
     expect(body.order.payment.status).toBe('PENDING_COLLECTION');
@@ -219,6 +231,7 @@ test.describe('Phase 2 Master Commerce: Customer Checkout & Admin Operations Ver
     expect(createRes.status()).toBe(201);
     const createData = await createRes.json();
     const orderNumber = createData.order.orderNumber;
+    createdOrderNumbers.push(orderNumber);
 
     // Security check: guestAccessToken MUST NOT be disclosed in JSON response payload
     expect(createData.order.guestAccessToken).toBeUndefined();
@@ -240,7 +253,7 @@ test.describe('Phase 2 Master Commerce: Customer Checkout & Admin Operations Ver
 
     // 4. Unauthorized attempt to modify order (submit UTR) without authorization returns HTTP 404
     const tamperRes = await cleanRequest.post(`/api/orders/${orderNumber}/submit-utr`, {
-      data: { claimedUtr: '431288990011' },
+      data: { claimedUtr: `4312${Date.now().toString().slice(-8)}` },
     });
     expect(tamperRes.status()).toBe(404);
 
@@ -290,6 +303,7 @@ test.describe('Phase 2 Master Commerce: Customer Checkout & Admin Operations Ver
       },
     });
     const orderNumber = (await orderRes.json()).order.orderNumber;
+    createdOrderNumbers.push(orderNumber);
     const freshClaimedUtr = `4312${Date.now().toString().slice(-8)}`;
     await request.post(`/api/orders/${orderNumber}/submit-utr`, {
       data: { claimedUtr: freshClaimedUtr },
@@ -332,6 +346,7 @@ test.describe('Phase 2 Master Commerce: Customer Checkout & Admin Operations Ver
     const patchBody = await patchRes.json();
     expect(patchBody.order.status).toBe('SHIPPED');
     expect(patchBody.order.courierAwb).toBe('DELHIVERY-BLR-99812-V2');
+    await restoreSeededSampleOrder();
   });
 
   test('ORD-10: Admin enquiries list retrieval and status update (HTTP 200)', async ({ request }) => {

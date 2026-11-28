@@ -102,9 +102,9 @@ const SAMPLE_PRODUCTS = [
       { id: 'img-2', url: 'https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&w=1000&q=80', isPrimary: false, displayOrder: 2 },
     ],
     variants: [
-      { id: 'var-1-24', sku: 'NAV-BDL-KDN-001-24', title: 'Size 2.4 (57.2 mm)', size: '2.4', colour: 'Deep Maroon & Gold', pricePaise: 349900, mrpPaise: 449900, stock: 500 },
+      { id: 'var-1-24', sku: 'NAV-BDL-KDN-001-24', title: 'Size 2.4 (57.2 mm)', size: '2.4', colour: 'Deep Maroon & Gold', pricePaise: 349900, mrpPaise: 449900, stock: 50 },
       { id: 'var-1-26', sku: 'NAV-BDL-KDN-001-26', title: 'Size 2.6 (60.3 mm)', size: '2.6', colour: 'Deep Maroon & Gold', pricePaise: 349900, mrpPaise: 449900, stock: 8 },
-      { id: 'var-1-28', sku: 'NAV-BDL-KDN-001-28', title: 'Size 2.8 (63.5 mm)', size: '2.8', colour: 'Deep Maroon & Gold', pricePaise: 349900, mrpPaise: 449900, stock: 500 },
+      { id: 'var-1-28', sku: 'NAV-BDL-KDN-001-28', title: 'Size 2.8 (63.5 mm)', size: '2.8', colour: 'Deep Maroon & Gold', pricePaise: 349900, mrpPaise: 449900, stock: 50 },
     ],
     collections: ['col-bridal-2026', 'col-bestsellers'],
   },

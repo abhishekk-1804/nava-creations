@@ -479,8 +479,8 @@ async function seedDemoCatalog() {
       if (existing) {
         await prisma.inventoryItem.upsert({
           where: { variantId: vid },
-          update: { availableQty: 500, reservedQty: 0 },
-          create: { variantId: vid, availableQty: 500, reservedQty: 0, safetyStock: 0 },
+          update: { availableQty: 50, reservedQty: 0 },
+          create: { variantId: vid, availableQty: 50, reservedQty: 0, safetyStock: 0 },
         });
       }
     }

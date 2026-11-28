@@ -3,10 +3,16 @@ import { resolveClientIp, isValidIp } from '../lib/proxy-trust';
 import { HybridRateLimiter } from '../lib/rate-limiter';
 import { validateEnvironment, assertProductionSecrets } from '../lib/env-validator';
 import { PromotionService } from '../lib/promotion-service';
+import { cleanupTestOrders } from './helpers/cleanup';
 
 test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification', () => {
   const ADMIN_SECRET = process.env.ADMIN_AUTH_SECRET || 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
   const CRON_SECRET = process.env.CRON_SECRET || 'c1d2e3f4a5b60718293a4b5c6d7e8f90c1d2e3f4a5b60718293a4b5c6d7e8f90';
+  const createdOrderNumbers: string[] = [];
+
+  test.afterAll(async () => {
+    await cleanupTestOrders(createdOrderNumbers);
+  });
 
   test('SEC.1: POST /api/admin/auth returns rate limit headers on request', async ({
     request,
@@ -501,6 +507,7 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     expect(createRes.status()).toBe(201);
     const createData = await createRes.json();
     const orderNumber = createData.order.orderNumber;
+    createdOrderNumbers.push(orderNumber);
 
     // Verify raw guest token is NOT disclosed in JSON payload
     expect(createData.order.guestAccessToken).toBeUndefined();
@@ -519,8 +526,9 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     expect(authViewBody.order.orderNumber).toBe(orderNumber);
     expect(authViewBody.order.guestAccessToken).toBeUndefined();
 
+    const dynamicUtr = `4312${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 89)}`;
     const submitUtrRes = await request.post(`/api/orders/${orderNumber}/submit-utr`, {
-      data: { claimedUtr: '431289110099' },
+      data: { claimedUtr: dynamicUtr },
     });
     expect(submitUtrRes.status()).toBe(200);
     const utrData = await submitUtrRes.json();
@@ -742,6 +750,7 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     expect(createRes.status()).toBe(201);
     const createBody = await createRes.json();
     const orderNumber = createBody.order.orderNumber;
+    createdOrderNumbers.push(orderNumber);
     expect(orderNumber).toBeTruthy();
 
     // 2. Bare unauthenticated request must receive uniform 404 (zero PII disclosed)
@@ -785,6 +794,7 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     });
     expect(orderA.status()).toBe(201);
     const orderNumberA = (await orderA.json()).order.orderNumber;
+    createdOrderNumbers.push(orderNumberA);
 
     // 2. Attempt to read Customer A order with Customer B fake/wrong session
     const wrongUserRes = await request.get(`/api/orders/${orderNumberA}`, {
@@ -829,6 +839,7 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     expect(createRes.status()).toBe(201);
     const createBody = await createRes.json();
     const orderNumber = createBody.order.orderNumber;
+    createdOrderNumbers.push(orderNumber);
 
     // Extract 32-byte guest token from Set-Cookie header
     const setCookie = createRes.headers()['set-cookie'] || '';
@@ -882,6 +893,7 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     });
     expect(createRes.status()).toBe(201);
     const orderNumber = (await createRes.json()).order.orderNumber;
+    createdOrderNumbers.push(orderNumber);
 
     // 1. Wrong-length token (too short)
     const shortRes = await request.get(`/api/orders/${orderNumber}`, {
