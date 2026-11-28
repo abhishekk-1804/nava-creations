@@ -159,6 +159,8 @@ export interface CreateCategoryInput {
   name: string;
   slug?: string;
   description?: string;
+  imageUrl?: string | null;
+  displayOrder?: number;
   parentId?: string | null;
   hsnCode?: string;
   isActive?: boolean;
@@ -168,6 +170,8 @@ export interface UpdateCategoryInput {
   name?: string;
   slug?: string;
   description?: string;
+  imageUrl?: string | null;
+  displayOrder?: number;
   parentId?: string | null;
   hsnCode?: string;
   isActive?: boolean;
@@ -180,6 +184,8 @@ export interface CreateCollectionInput {
   coverImageUrl?: string;
   status?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
   displayOrder?: number;
+  publishAt?: string | Date | null;
+  productIds?: string[];
 }
 
 export interface UpdateCollectionInput {
@@ -188,6 +194,9 @@ export interface UpdateCollectionInput {
   coverImageUrl?: string;
   status?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
   displayOrder?: number;
+  publishAt?: string | Date | null;
+  productIds?: string[];
+  swapWithCollectionId?: string;
 }
 
 export function isDatabaseAvailable(): boolean {
@@ -563,11 +572,29 @@ export class CatalogService {
       };
     });
 
-    const sortedItems = sortCatalogProducts(items, {
+    let sortedItems = sortCatalogProducts(items, {
       sort: options.sort,
       search: options.search,
       minReviewsForBadge: settings.minReviewsForBadge,
     });
+
+    if (options.collectionId && !options.sort) {
+      const orderByProductId = new Map<string, number>();
+      for (const prod of products) {
+        const match = prod.collections.find(
+          (cp) => cp.collectionId === options.collectionId || cp.collection.slug === options.collectionId
+        );
+        if (match) {
+          orderByProductId.set(prod.id, match.displayOrder);
+        }
+      }
+      sortedItems = [...items].sort((a, b) => {
+        const oa = orderByProductId.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+        const ob = orderByProductId.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+        if (oa !== ob) return oa - ob;
+        return a.name.localeCompare(b.name);
+      });
+    }
 
     const total = sortedItems.length;
     const paginatedItems = sortedItems.slice(offset, offset + limit);
@@ -808,7 +835,7 @@ export class CatalogService {
           { name: { startsWith: 'Test Category ' } },
         ],
       },
-      orderBy: { name: 'asc' },
+      orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
     });
 
     const categoryMap = new Map<string, CategoryDto>();
@@ -830,6 +857,8 @@ export class CatalogService {
         name: cat.name,
         slug: cat.slug,
         description: cat.description,
+        imageUrl: cat.imageUrl,
+        displayOrder: cat.displayOrder,
         parentId: cat.parentId,
         hsnCode: cat.hsnCode,
         isActive: cat.isActive,
@@ -856,12 +885,18 @@ export class CatalogService {
       checkReadAvailability();
       return memoryCategories
         .filter((c) => includeInactive || c.isActive)
+        .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0) || a.name.localeCompare(b.name))
         .map((c) => ({ ...c }));
     }
 
     const categories = await prisma.category.findMany({
       where: includeInactive ? undefined : { isActive: true },
-      orderBy: { name: 'asc' },
+      orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
+      include: {
+        _count: {
+          select: { products: true },
+        },
+      },
     });
 
     return categories.map((c) => ({
@@ -869,6 +904,9 @@ export class CatalogService {
       name: c.name,
       slug: c.slug,
       description: c.description,
+      imageUrl: c.imageUrl,
+      displayOrder: c.displayOrder,
+      productCount: c._count.products,
       parentId: c.parentId,
       hsnCode: c.hsnCode,
       isActive: c.isActive,
@@ -892,11 +930,18 @@ export class CatalogService {
         throw new ConflictError(`Category with slug "${slug}" already exists`);
       }
 
+      const maxOrder = memoryCategories.reduce((m, c) => Math.max(m, c.displayOrder ?? 0), 0);
       const newCat: CategoryDto = {
         id: `cat-${Date.now()}`,
         name: input.name.trim(),
         slug,
         description: input.description?.trim() || null,
+        imageUrl: input.imageUrl?.trim() || null,
+        displayOrder:
+          typeof input.displayOrder === 'number' && Number.isFinite(input.displayOrder)
+            ? Math.max(0, Math.round(input.displayOrder))
+            : maxOrder + 1,
+        productCount: 0,
         parentId: input.parentId || null,
         hsnCode: input.hsnCode?.trim() || '7117',
         isActive: input.isActive ?? true,
@@ -911,11 +956,22 @@ export class CatalogService {
       throw new ConflictError(`Category with slug "${slug}" already exists`);
     }
 
+    let nextOrder =
+      typeof input.displayOrder === 'number' && Number.isFinite(input.displayOrder)
+        ? Math.max(0, Math.round(input.displayOrder))
+        : undefined;
+    if (nextOrder === undefined) {
+      const agg = await prisma.category.aggregate({ _max: { displayOrder: true } });
+      nextOrder = (agg._max.displayOrder ?? 0) + 1;
+    }
+
     const cat = await prisma.category.create({
       data: {
         name: input.name.trim(),
         slug,
         description: input.description?.trim() || null,
+        imageUrl: input.imageUrl?.trim() || null,
+        displayOrder: nextOrder,
         parentId: input.parentId || null,
         hsnCode: input.hsnCode?.trim() || '7117',
         isActive: input.isActive ?? true,
@@ -927,6 +983,9 @@ export class CatalogService {
       name: cat.name,
       slug: cat.slug,
       description: cat.description,
+      imageUrl: cat.imageUrl,
+      displayOrder: cat.displayOrder,
+      productCount: 0,
       parentId: cat.parentId,
       hsnCode: cat.hsnCode,
       isActive: cat.isActive,
@@ -946,6 +1005,10 @@ export class CatalogService {
       if (input.name !== undefined) cat.name = input.name.trim();
       if (input.slug !== undefined) cat.slug = generateSlug(input.slug);
       if (input.description !== undefined) cat.description = input.description?.trim() || null;
+      if (input.imageUrl !== undefined) cat.imageUrl = input.imageUrl?.trim() || null;
+      if (input.displayOrder !== undefined && Number.isFinite(input.displayOrder)) {
+        cat.displayOrder = Math.max(0, Math.round(input.displayOrder));
+      }
       if (input.parentId !== undefined) cat.parentId = input.parentId;
       if (input.hsnCode !== undefined) cat.hsnCode = input.hsnCode?.trim() || null;
       if (input.isActive !== undefined) cat.isActive = Boolean(input.isActive);
@@ -957,10 +1020,18 @@ export class CatalogService {
       throw new NotFoundError(`Category with ID ${id} not found`);
     }
 
+    if (input.parentId === id) {
+      throw new ValidationError('A category cannot be placed inside itself.');
+    }
+
     const data: Record<string, unknown> = {};
     if (input.name !== undefined) data.name = input.name.trim();
     if (input.slug !== undefined) data.slug = generateSlug(input.slug);
     if (input.description !== undefined) data.description = input.description?.trim() || null;
+    if (input.imageUrl !== undefined) data.imageUrl = input.imageUrl?.trim() || null;
+    if (input.displayOrder !== undefined && Number.isFinite(input.displayOrder)) {
+      data.displayOrder = Math.max(0, Math.round(input.displayOrder));
+    }
     if (input.parentId !== undefined) data.parentId = input.parentId;
     if (input.hsnCode !== undefined) data.hsnCode = input.hsnCode?.trim() || null;
     if (input.isActive !== undefined) data.isActive = Boolean(input.isActive);
@@ -968,6 +1039,11 @@ export class CatalogService {
     const updated = await prisma.category.update({
       where: { id },
       data,
+      include: {
+        _count: {
+          select: { products: true },
+        },
+      },
     });
 
     return {
@@ -975,11 +1051,105 @@ export class CatalogService {
       name: updated.name,
       slug: updated.slug,
       description: updated.description,
+      imageUrl: updated.imageUrl,
+      displayOrder: updated.displayOrder,
+      productCount: updated._count.products,
       parentId: updated.parentId,
       hsnCode: updated.hsnCode,
       isActive: updated.isActive,
       children: [],
     };
+  }
+
+  /**
+   * Merges all products and child categories from a source category into a destination category, then archives source.
+   */
+  static async mergeCategories(
+    sourceId: string,
+    targetId: string
+  ): Promise<{
+    mergedProductsCount: number;
+    reassignedChildrenCount: number;
+    sourceCategory: CategoryDto;
+    targetCategory: CategoryDto;
+  }> {
+    if (!sourceId || !targetId) {
+      throw new ValidationError('Both source and destination categories are required.');
+    }
+    if (sourceId === targetId) {
+      throw new ValidationError('Source and destination categories must be different.');
+    }
+    checkDatabaseConfigured();
+
+    return prisma.$transaction(async (tx) => {
+      const [source, target] = await Promise.all([
+        tx.category.findUnique({ where: { id: sourceId } }),
+        tx.category.findUnique({ where: { id: targetId } }),
+      ]);
+      if (!source) {
+        throw new NotFoundError(`Source category with ID ${sourceId} not found`);
+      }
+      if (!target) {
+        throw new NotFoundError(`Destination category with ID ${targetId} not found`);
+      }
+
+      const [prodRes, childRes] = await Promise.all([
+        tx.product.updateMany({
+          where: { categoryId: sourceId },
+          data: { categoryId: targetId },
+        }),
+        tx.category.updateMany({
+          where: { parentId: sourceId, id: { not: targetId } },
+          data: { parentId: targetId },
+        }),
+      ]);
+
+      await tx.category.updateMany({
+        where: { id: targetId, parentId: sourceId },
+        data: { parentId: null },
+      });
+
+      const archivedSource = await tx.category.update({
+        where: { id: sourceId },
+        data: { isActive: false },
+      });
+
+      const targetWithCount = await tx.category.findUniqueOrThrow({
+        where: { id: targetId },
+        include: { _count: { select: { products: true } } },
+      });
+
+      return {
+        mergedProductsCount: prodRes.count,
+        reassignedChildrenCount: childRes.count,
+        sourceCategory: {
+          id: archivedSource.id,
+          name: archivedSource.name,
+          slug: archivedSource.slug,
+          description: archivedSource.description,
+          imageUrl: archivedSource.imageUrl,
+          displayOrder: archivedSource.displayOrder,
+          productCount: 0,
+          parentId: archivedSource.parentId,
+          hsnCode: archivedSource.hsnCode,
+          isActive: archivedSource.isActive,
+          children: [],
+        },
+        targetCategory: {
+          id: targetWithCount.id,
+          name: targetWithCount.name,
+          slug: targetWithCount.slug,
+          description: targetWithCount.description,
+          imageUrl: targetWithCount.imageUrl,
+          displayOrder: targetWithCount.displayOrder,
+          productCount: targetWithCount._count.products,
+          parentId: targetWithCount.parentId,
+          hsnCode: targetWithCount.hsnCode,
+          isActive: targetWithCount.isActive,
+          children: [],
+        },
+      };
+    });
   }
 
   /**
@@ -1001,12 +1171,32 @@ export class CatalogService {
         .map((c) => ({ ...c }));
     }
 
+    const now = new Date();
     const collections = await prisma.collection.findMany({
-      where: includeUnpublished ? undefined : { status: 'PUBLISHED' },
+      where: includeUnpublished
+        ? undefined
+        : {
+            status: 'PUBLISHED',
+            OR: [{ publishAt: null }, { publishAt: { lte: now } }],
+          },
       orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
       include: {
         _count: {
           select: { products: true },
+        },
+        products: {
+          orderBy: { displayOrder: 'asc' },
+          include: {
+            product: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                pricePaise: true,
+                status: true,
+              },
+            },
+          },
         },
       },
     });
@@ -1019,7 +1209,16 @@ export class CatalogService {
       coverImageUrl: c.coverImageUrl,
       status: c.status,
       displayOrder: c.displayOrder,
+      publishAt: c.publishAt ? c.publishAt.toISOString() : null,
       productCount: c._count.products,
+      products: c.products.map((cp) => ({
+        id: cp.product.id,
+        name: cp.product.name,
+        slug: cp.product.slug,
+        pricePaise: cp.product.pricePaise,
+        status: cp.product.status,
+        displayOrder: cp.displayOrder,
+      })),
     }));
   }
 
@@ -1031,12 +1230,36 @@ export class CatalogService {
       throw new ValidationError('Collection name is required');
     }
 
+    const parsedPublishAt = input.publishAt ? new Date(input.publishAt) : null;
+    if (parsedPublishAt && Number.isNaN(parsedPublishAt.getTime())) {
+      throw new ValidationError('Invalid publishAt date/time');
+    }
+
     const slug = input.slug ? generateSlug(input.slug) : generateSlug(input.name);
 
     if (!isDatabaseAvailable()) {
       const existing = memoryCollections.find((c) => c.slug === slug);
       if (existing) {
         throw new ConflictError(`Collection with slug "${slug}" already exists`);
+      }
+
+      const maxOrder = memoryCollections.reduce((m, c) => Math.max(m, c.displayOrder ?? 0), 0);
+      const targetOrder =
+        input.displayOrder !== undefined && input.displayOrder !== null
+          ? Math.round(input.displayOrder)
+          : maxOrder + 1;
+      if (targetOrder < 0) {
+        throw new ValidationError('Display order must be zero or positive.');
+      }
+      if (input.status !== 'ARCHIVED') {
+        const orderConflict = memoryCollections.find(
+          (c) => c.status !== 'ARCHIVED' && c.displayOrder === targetOrder
+        );
+        if (orderConflict) {
+          throw new ConflictError(
+            `Display order ${targetOrder} is already assigned to "${orderConflict.name}". Please choose a different number.`
+          );
+        }
       }
 
       const newCol: CollectionDto = {
@@ -1046,8 +1269,10 @@ export class CatalogService {
         description: input.description?.trim() || null,
         coverImageUrl: input.coverImageUrl?.trim() || null,
         status: input.status || 'DRAFT',
-        displayOrder: input.displayOrder ?? (memoryCollections.length + 1),
+        displayOrder: targetOrder,
+        publishAt: parsedPublishAt ? parsedPublishAt.toISOString() : null,
         productCount: 0,
+        products: [],
       };
       memoryCollections.push(newCol);
       return newCol;
@@ -1058,15 +1283,79 @@ export class CatalogService {
       throw new ConflictError(`Collection with slug "${slug}" already exists`);
     }
 
-    const created = await prisma.collection.create({
-      data: {
-        name: input.name.trim(),
-        slug,
-        description: input.description?.trim() || null,
-        coverImageUrl: input.coverImageUrl?.trim() || null,
-        status: input.status || 'DRAFT',
-        displayOrder: input.displayOrder ?? 0,
-      },
+    const targetStatus = input.status || 'DRAFT';
+    let targetOrder: number;
+    if (input.displayOrder !== undefined && input.displayOrder !== null) {
+      if (!Number.isFinite(input.displayOrder) || input.displayOrder < 0) {
+        throw new ValidationError('Display order must be a non-negative number.');
+      }
+      targetOrder = Math.round(input.displayOrder);
+      if (targetStatus !== 'ARCHIVED') {
+        const collision = await prisma.collection.findFirst({
+          where: {
+            displayOrder: targetOrder,
+            status: { not: 'ARCHIVED' },
+          },
+          select: { id: true, name: true },
+        });
+        if (collision) {
+          throw new ConflictError(
+            `Display order ${targetOrder} is already assigned to "${collision.name}". Please choose a unique order number.`
+          );
+        }
+      }
+    } else {
+      const maxAgg = await prisma.collection.aggregate({
+        where: { status: { not: 'ARCHIVED' } },
+        _max: { displayOrder: true },
+      });
+      targetOrder = (maxAgg._max.displayOrder ?? 0) + 1;
+    }
+
+    const uniqueProductIds = Array.from(new Set((input.productIds || []).filter(Boolean)));
+    const created = await prisma.$transaction(async (tx) => {
+      const col = await tx.collection.create({
+        data: {
+          name: input.name.trim(),
+          slug,
+          description: input.description?.trim() || null,
+          coverImageUrl: input.coverImageUrl?.trim() || null,
+          status: targetStatus,
+          displayOrder: targetOrder,
+          publishAt: parsedPublishAt,
+        },
+      });
+
+      if (uniqueProductIds.length > 0) {
+        const validProducts = await tx.product.findMany({
+          where: { id: { in: uniqueProductIds } },
+          select: { id: true },
+        });
+        const validSet = new Set(validProducts.map((p) => p.id));
+        const orderedValidIds = uniqueProductIds.filter((pid) => validSet.has(pid));
+        if (orderedValidIds.length > 0) {
+          await tx.collectionProduct.createMany({
+            data: orderedValidIds.map((productId, idx) => ({
+              collectionId: col.id,
+              productId,
+              displayOrder: idx,
+            })),
+          });
+        }
+      }
+
+      return tx.collection.findUniqueOrThrow({
+        where: { id: col.id },
+        include: {
+          _count: { select: { products: true } },
+          products: {
+            orderBy: { displayOrder: 'asc' },
+            include: {
+              product: { select: { id: true, name: true, slug: true, pricePaise: true, status: true } },
+            },
+          },
+        },
+      });
     });
 
     return {
@@ -1077,7 +1366,16 @@ export class CatalogService {
       coverImageUrl: created.coverImageUrl,
       status: created.status,
       displayOrder: created.displayOrder,
-      productCount: 0,
+      publishAt: created.publishAt ? created.publishAt.toISOString() : null,
+      productCount: created._count.products,
+      products: created.products.map((cp) => ({
+        id: cp.product.id,
+        name: cp.product.name,
+        slug: cp.product.slug,
+        pricePaise: cp.product.pricePaise,
+        status: cp.product.status,
+        displayOrder: cp.displayOrder,
+      })),
     };
   }
 
@@ -1095,6 +1393,9 @@ export class CatalogService {
       if (input.coverImageUrl !== undefined) col.coverImageUrl = input.coverImageUrl?.trim() || null;
       if (input.status !== undefined) col.status = input.status;
       if (input.displayOrder !== undefined) col.displayOrder = input.displayOrder;
+      if (input.publishAt !== undefined) {
+        col.publishAt = input.publishAt ? new Date(input.publishAt).toISOString() : null;
+      }
       return { ...col };
     }
 
@@ -1103,21 +1404,131 @@ export class CatalogService {
       throw new NotFoundError(`Collection with ID ${id} not found`);
     }
 
+    if (input.swapWithCollectionId) {
+      const peerId = input.swapWithCollectionId;
+      const updated = await prisma.$transaction(async (tx) => {
+        const peer = await tx.collection.findUnique({ where: { id: peerId } });
+        if (!peer) {
+          throw new NotFoundError(`Target collection with ID ${peerId} not found`);
+        }
+        await tx.collection.update({ where: { id }, data: { displayOrder: peer.displayOrder } });
+        await tx.collection.update({ where: { id: peerId }, data: { displayOrder: existing.displayOrder } });
+        return tx.collection.findUniqueOrThrow({
+          where: { id },
+          include: {
+            _count: { select: { products: true } },
+            products: {
+              orderBy: { displayOrder: 'asc' },
+              include: {
+                product: { select: { id: true, name: true, slug: true, pricePaise: true, status: true } },
+              },
+            },
+          },
+        });
+      });
+
+      return {
+        id: updated.id,
+        name: updated.name,
+        slug: updated.slug,
+        description: updated.description,
+        coverImageUrl: updated.coverImageUrl,
+        status: updated.status,
+        displayOrder: updated.displayOrder,
+        publishAt: updated.publishAt ? updated.publishAt.toISOString() : null,
+        productCount: updated._count.products,
+        products: updated.products.map((cp) => ({
+          id: cp.product.id,
+          name: cp.product.name,
+          slug: cp.product.slug,
+          pricePaise: cp.product.pricePaise,
+          status: cp.product.status,
+          displayOrder: cp.displayOrder,
+        })),
+      };
+    }
+
+    let parsedPublishAt: Date | null | undefined = undefined;
+    if (input.publishAt !== undefined) {
+      parsedPublishAt = input.publishAt ? new Date(input.publishAt) : null;
+      if (parsedPublishAt && Number.isNaN(parsedPublishAt.getTime())) {
+        throw new ValidationError('Invalid publishAt date/time');
+      }
+    }
+
+    const resultingStatus = input.status ?? existing.status;
+    let targetOrder = existing.displayOrder;
+    if (input.displayOrder !== undefined && input.displayOrder !== null) {
+      if (!Number.isFinite(input.displayOrder) || input.displayOrder < 0) {
+        throw new ValidationError('Display order must be a non-negative number.');
+      }
+      targetOrder = Math.round(input.displayOrder);
+    }
+
+    if (
+      resultingStatus !== 'ARCHIVED' &&
+      (input.displayOrder !== undefined || existing.status !== resultingStatus)
+    ) {
+      const collision = await prisma.collection.findFirst({
+        where: {
+          id: { not: id },
+          displayOrder: targetOrder,
+          status: { not: 'ARCHIVED' },
+        },
+        select: { id: true, name: true },
+      });
+      if (collision) {
+        throw new ConflictError(
+          `Display order ${targetOrder} is already assigned to "${collision.name}". Please choose a unique order number.`
+        );
+      }
+    }
+
     const data: Record<string, unknown> = {};
     if (input.name !== undefined) data.name = input.name.trim();
     if (input.description !== undefined) data.description = input.description?.trim() || null;
     if (input.coverImageUrl !== undefined) data.coverImageUrl = input.coverImageUrl?.trim() || null;
     if (input.status !== undefined) data.status = input.status;
-    if (input.displayOrder !== undefined) data.displayOrder = input.displayOrder;
+    if (input.displayOrder !== undefined) data.displayOrder = targetOrder;
+    if (parsedPublishAt !== undefined) data.publishAt = parsedPublishAt;
 
-    const updated = await prisma.collection.update({
-      where: { id },
-      data,
-      include: {
-        _count: {
-          select: { products: true },
+    const updated = await prisma.$transaction(async (tx) => {
+      if (Object.keys(data).length > 0) {
+        await tx.collection.update({ where: { id }, data });
+      }
+      if (input.productIds !== undefined) {
+        const uniqueProductIds = Array.from(new Set(input.productIds.filter(Boolean)));
+        await tx.collectionProduct.deleteMany({ where: { collectionId: id } });
+        if (uniqueProductIds.length > 0) {
+          const validProducts = await tx.product.findMany({
+            where: { id: { in: uniqueProductIds } },
+            select: { id: true },
+          });
+          const validSet = new Set(validProducts.map((p) => p.id));
+          const orderedValidIds = uniqueProductIds.filter((pid) => validSet.has(pid));
+          if (orderedValidIds.length > 0) {
+            await tx.collectionProduct.createMany({
+              data: orderedValidIds.map((productId, idx) => ({
+                collectionId: id,
+                productId,
+                displayOrder: idx,
+              })),
+            });
+          }
+        }
+      }
+      return tx.collection.findUniqueOrThrow({
+        where: { id },
+        include: {
+          _count: { select: { products: true } },
+          products: {
+            orderBy: { displayOrder: 'asc' },
+            include: {
+              product: { select: { id: true, name: true, slug: true, pricePaise: true, status: true } },
+            },
+          },
         },
-      },
+      });
     });
 
     return {
@@ -1128,7 +1539,16 @@ export class CatalogService {
       coverImageUrl: updated.coverImageUrl,
       status: updated.status,
       displayOrder: updated.displayOrder,
+      publishAt: updated.publishAt ? updated.publishAt.toISOString() : null,
       productCount: updated._count.products,
+      products: updated.products.map((cp) => ({
+        id: cp.product.id,
+        name: cp.product.name,
+        slug: cp.product.slug,
+        pricePaise: cp.product.pricePaise,
+        status: cp.product.status,
+        displayOrder: cp.displayOrder,
+      })),
     };
   }
 
@@ -1149,7 +1569,8 @@ export class CatalogService {
       const dbCol = await prisma.collection.findUnique({
         where: { slug: cleanSlug },
       });
-      if (dbCol && dbCol.status === 'PUBLISHED') {
+      const now = new Date();
+      if (dbCol && dbCol.status === 'PUBLISHED' && (!dbCol.publishAt || dbCol.publishAt <= now)) {
         collection = {
           id: dbCol.id,
           name: dbCol.name,
@@ -1158,6 +1579,7 @@ export class CatalogService {
           coverImageUrl: dbCol.coverImageUrl,
           status: dbCol.status,
           displayOrder: dbCol.displayOrder,
+          publishAt: dbCol.publishAt ? dbCol.publishAt.toISOString() : null,
         };
       }
     }

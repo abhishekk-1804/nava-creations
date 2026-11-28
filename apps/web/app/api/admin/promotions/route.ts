@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdminSession } from '@/lib/auth';
 import { PromotionService } from '@/lib/promotion-service';
+import { computeCouponDisplayStatus } from '@/lib/promotion-status';
 import { ValidationError } from '@nava/shared';
 
 export async function GET(request: NextRequest) {
@@ -9,8 +10,40 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const coupons = await PromotionService.listCoupons();
-  return NextResponse.json({ success: true, coupons });
+  const sp = request.nextUrl.searchParams;
+  const statusFilter = (sp.get('status') || 'ALL').toUpperCase();
+  const search = (sp.get('search') || '').trim().toLowerCase();
+  const rawPage = parseInt(sp.get('page') || '1', 10);
+  const rawPageSize = parseInt(sp.get('pageSize') || '50', 10);
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+  const pageSize = Number.isFinite(rawPageSize) && rawPageSize > 0 ? Math.min(100, rawPageSize) : 50;
+
+  const all = await PromotionService.listCoupons();
+  const now = new Date();
+  const enriched = all.map((c) => ({
+    ...c,
+    computedStatus: computeCouponDisplayStatus(c, now),
+  }));
+
+  const filtered = enriched.filter((c) => {
+    if (statusFilter !== 'ALL' && c.computedStatus !== statusFilter) return false;
+    if (search && !`${c.code} ${c.description || ''}`.toLowerCase().includes(search)) return false;
+    return true;
+  });
+
+  const totalCount = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  return NextResponse.json({
+    success: true,
+    coupons: paged,
+    totalCount,
+    page: safePage,
+    pageSize,
+    totalPages,
+  });
 }
 
 export async function POST(request: NextRequest) {

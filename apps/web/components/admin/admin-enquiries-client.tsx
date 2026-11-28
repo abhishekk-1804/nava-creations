@@ -1,9 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { TagIcon, ExternalLinkIcon } from '@/components/admin-icons';
-import { CheckIcon } from '@/components/icons';
-import { AdminResponsiveTable, TruncatedCell } from '@/components/admin/admin-responsive-table';
+import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
+import {
+  AdminResponsiveTable,
+  type ResponsiveColumn,
+} from '@/components/admin/admin-responsive-table';
+import { humanizeEnquiryStatus } from '@/lib/human-labels';
+
+type EnquiryStatusValue = 'NEW' | 'CONTACTED' | 'QUOTED' | 'ACCEPTED' | 'CONVERTED' | 'LOST';
 
 interface SareeUploadSummary {
   id: string;
@@ -20,46 +25,128 @@ interface QuoteSummary {
   accessToken: string;
   status: string;
   totalPaise: number;
-  validUntil: string;
+  validUntil?: string | null;
+}
+
+interface StaffMemberSummary {
+  id: string;
+  name: string;
+  role: string;
 }
 
 interface Enquiry {
   id: string;
   enquiryNumber: string;
-  enquiryCategory?: string;
   name: string;
   phone: string;
   email?: string | null;
   companyName?: string | null;
   gstin?: string | null;
+  city?: string | null;
   eventType: string;
   eventDate?: string | null;
   bangleSize?: string | null;
   quantityEstimate?: number | null;
   budgetRange?: string | null;
-  city?: string | null;
-  sareeMatchRequested?: boolean;
   sareeUploads?: SareeUploadSummary[];
   quotes?: QuoteSummary[];
   notes: string;
-  status: 'NEW' | 'CONTACTED' | 'QUOTED' | 'WON' | 'CONVERTED' | 'CLOSED';
+  status: EnquiryStatusValue;
+  assignedToUserId?: string | null;
+  followUpAt?: string | null;
+  internalNotes?: string | null;
   whatsappUrl?: string | null;
-  emailSent: boolean;
   createdAt: string;
-  updatedAt: string;
+}
+
+const STATUS_TABS: { value: 'ALL' | EnquiryStatusValue; label: string }[] = [
+  { value: 'ALL', label: 'All' },
+  { value: 'NEW', label: 'New' },
+  { value: 'CONTACTED', label: 'Contacted' },
+  { value: 'QUOTED', label: 'Quoted' },
+  { value: 'ACCEPTED', label: 'Accepted' },
+  { value: 'CONVERTED', label: 'Converted' },
+  { value: 'LOST', label: 'Lost' },
+];
+
+function getQuoteExpiryCountdown(validUntil?: string | null): {
+  label: string;
+  toneClass: string;
+} | null {
+  if (!validUntil) return null;
+  const expiryMs = new Date(validUntil).getTime();
+  if (Number.isNaN(expiryMs)) return null;
+  const diffMs = expiryMs - Date.now();
+  if (diffMs <= 0) {
+    return { label: 'Quote expired', toneClass: 'bg-rose-50 text-rose-800 border-rose-200' };
+  }
+  const hours = Math.ceil(diffMs / 3_600_000);
+  if (hours < 24) {
+    return {
+      label: `Expires in ${hours}h`,
+      toneClass: 'bg-amber-50 text-amber-900 border-amber-200',
+    };
+  }
+  const days = Math.ceil(diffMs / 86_400_000);
+  return {
+    label: `Expires in ${days}d`,
+    toneClass:
+      days <= 2
+        ? 'bg-amber-50 text-amber-900 border-amber-200'
+        : 'bg-stone-100 text-stone-700 border-stone-200',
+  };
+}
+
+function getStatusBadgeClass(status: EnquiryStatusValue): string {
+  switch (status) {
+    case 'NEW':
+      return 'bg-amber-50 text-amber-900 border-amber-200';
+    case 'CONTACTED':
+      return 'bg-sky-50 text-sky-900 border-sky-200';
+    case 'QUOTED':
+      return 'bg-violet-50 text-violet-900 border-violet-200';
+    case 'ACCEPTED':
+    case 'CONVERTED':
+      return 'bg-emerald-50 text-emerald-900 border-emerald-200';
+    case 'LOST':
+    default:
+      return 'bg-stone-100 text-stone-700 border-stone-200';
+  }
+}
+
+function toDateTimeLocalInput(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatIstDate(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata',
+  });
 }
 
 export default function AdminEnquiriesPage() {
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
+  const [staffMembers, setStaffMembers] = useState<StaffMemberSummary[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
-  const [page, setPage] = useState<number>(1);
-  const [totalCount, setTotalCount] = useState<number>(0);
-  const [totalPages, setTotalPages] = useState<number>(1);
-  const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [photoModalId, setPhotoModalId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<'ALL' | EnquiryStatusValue>('ALL');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [activePhotoModalUrl, setActivePhotoModalUrl] = useState<string | null>(null);
+  const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
 
   // Quote Builder modal state
   const [quoteTarget, setQuoteTarget] = useState<Enquiry | null>(null);
@@ -67,7 +154,7 @@ export default function AdminEnquiriesPage() {
   const [quoteSize, setQuoteSize] = useState('Assorted 2.4 / 2.6 / 2.8');
   const [quoteQty, setQuoteQty] = useState('25');
   const [quoteUnitRupees, setQuoteUnitRupees] = useState('1200');
-  const [quoteDiscountRupees, setQuoteDiscountRupees] = useState('3000');
+  const [quoteDiscountRupees, setQuoteDiscountRupees] = useState('0');
   const [quoteShippingRupees, setQuoteShippingRupees] = useState('0');
   const [quoteNotes, setQuoteNotes] = useState('');
   const [quoteSaving, setQuoteSaving] = useState(false);
@@ -77,53 +164,72 @@ export default function AdminEnquiriesPage() {
     whatsappShareUrl: string;
   } | null>(null);
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setDebouncedSearch(searchQuery.trim());
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [searchQuery]);
+  // CRM Management Drawer/Modal state
+  const [crmTarget, setCrmTarget] = useState<Enquiry | null>(null);
+  const [crmStatus, setCrmStatus] = useState<EnquiryStatusValue>('NEW');
+  const [crmAssignedTo, setCrmAssignedTo] = useState<string>('');
+  const [crmFollowUpAt, setCrmFollowUpAt] = useState<string>('');
+  const [crmInternalNotes, setCrmInternalNotes] = useState<string>('');
+  const [crmSaving, setCrmSaving] = useState(false);
 
-  const fetchEnquiries = async (status?: string, targetPage = page, search = debouncedSearch) => {
+  const fetchEnquiries = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      params.set('page', String(targetPage));
+      if (filter !== 'ALL') params.set('status', filter);
+      if (search.trim()) params.set('search', search.trim());
+      params.set('page', String(page));
       params.set('pageSize', '50');
-      if (status && status !== 'ALL') params.set('status', status);
-      if (search) params.set('search', search);
       const res = await fetch(`/api/admin/enquiries?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
         setEnquiries(data.enquiries || []);
-        setTotalCount(typeof data.totalCount === 'number' ? data.totalCount : (data.enquiries || []).length);
-        setTotalPages(typeof data.totalPages === 'number' ? data.totalPages : 1);
+        setStaffMembers(data.staffMembers || []);
+        setTotalPages(data.totalPages || 1);
+        setTotalCount(data.totalCount ?? (data.enquiries?.length || 0));
       }
-    } catch (_e) {
+    } catch {
+      // handled gracefully via empty state
     } finally {
       setLoading(false);
     }
-  };
+  }, [filter, search, page]);
 
   useEffect(() => {
-    fetchEnquiries(statusFilter, page, debouncedSearch);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, page, debouncedSearch]);
+    setPage(1);
+  }, [filter, search]);
 
-  const handleUpdateStatus = async (enquiryNumber: string, newStatus: string) => {
+  useEffect(() => {
+    fetchEnquiries();
+  }, [fetchEnquiries]);
+
+  const handleUpdateEnquiry = async (
+    enquiryNumber: string,
+    payload: {
+      status?: EnquiryStatusValue;
+      assignedToUserId?: string | null;
+      followUpAt?: string | null;
+      internalNotes?: string | null;
+    }
+  ) => {
     try {
-      const res = await fetch(`/api/admin/enquiries/${enquiryNumber}`, {
+      const res = await fetch(`/api/admin/enquiries/${encodeURIComponent(enquiryNumber)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify(payload),
       });
-      if (res.ok) {
-        setActionMessage(`Enquiry ${enquiryNumber} status updated to ${newStatus}`);
-        fetchEnquiries(statusFilter);
-        setTimeout(() => setActionMessage(null), 3500);
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedbackBanner({ type: 'err', text: data.message || data.error || 'Could not update enquiry.' });
+        return false;
       }
-    } catch (_e) {}
+      await fetchEnquiries();
+      setFeedbackBanner({ type: 'ok', text: `Updated ${enquiryNumber} cleanly.` });
+      return true;
+    } catch {
+      setFeedbackBanner({ type: 'err', text: 'Network error updating enquiry.' });
+      return false;
+    }
   };
 
   const openQuoteBuilder = (enq: Enquiry) => {
@@ -136,6 +242,30 @@ export default function AdminEnquiriesPage() {
     setQuoteShippingRupees('0');
     setQuoteNotes(enq.notes || '');
     setQuoteCreatedResult(null);
+  };
+
+  const openCrmDrawer = (enq: Enquiry) => {
+    setCrmTarget(enq);
+    setCrmStatus(enq.status);
+    setCrmAssignedTo(enq.assignedToUserId || '');
+    setCrmFollowUpAt(toDateTimeLocalInput(enq.followUpAt));
+    setCrmInternalNotes(enq.internalNotes || '');
+  };
+
+  const handleSaveCrm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!crmTarget) return;
+    setCrmSaving(true);
+    const ok = await handleUpdateEnquiry(crmTarget.enquiryNumber, {
+      status: crmStatus,
+      assignedToUserId: crmAssignedTo || null,
+      followUpAt: crmFollowUpAt ? new Date(crmFollowUpAt).toISOString() : null,
+      internalNotes: crmInternalNotes.trim() || null,
+    });
+    setCrmSaving(false);
+    if (ok) {
+      setCrmTarget(null);
+    }
   };
 
   const handleCreateQuote = async (e: React.FormEvent) => {
@@ -152,6 +282,7 @@ export default function AdminEnquiriesPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          enquiryId: quoteTarget.id,
           enquiryNumber: quoteTarget.enquiryNumber,
           customerName: quoteTarget.name,
           customerPhone: quoteTarget.phone,
@@ -162,7 +293,6 @@ export default function AdminEnquiriesPage() {
           notes: quoteNotes.trim() || undefined,
           discountPaise,
           shippingPaise,
-          validDays: 14,
           items: [
             {
               title: quoteTitle.trim(),
@@ -180,511 +310,662 @@ export default function AdminEnquiriesPage() {
           shareUrl: data.shareUrl,
           whatsappShareUrl: data.whatsappShareUrl,
         });
-        setActionMessage(`Quote ${data.quote.quoteNumber} created for ${quoteTarget.enquiryNumber}.`);
-        fetchEnquiries(statusFilter);
+        await fetchEnquiries();
+      } else {
+        setFeedbackBanner({ type: 'err', text: data.message || data.error || 'Could not create quote.' });
       }
     } finally {
       setQuoteSaving(false);
     }
   };
 
+  const renderPrimaryRowAction = (enq: Enquiry, mobile = false) => {
+    const btnSizing = mobile ? 'min-h-[44px] flex-1 px-4 text-[13px]' : 'min-h-[36px] px-3 text-[13px]';
+    if (enq.status === 'NEW' || enq.status === 'CONTACTED') {
+      return (
+        <button
+          type="button"
+          data-testid={`build-quote-btn-${enq.enquiryNumber}`}
+          onClick={() => openQuoteBuilder(enq)}
+          className={`${btnSizing} bg-brand-maroon text-white hover:bg-brand-maroon-dark font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap`}
+        >
+          Send Quote
+        </button>
+      );
+    }
+    if (enq.status === 'QUOTED') {
+      return (
+        <button
+          type="button"
+          data-testid={`accept-enquiry-btn-${enq.enquiryNumber}`}
+          onClick={() => handleUpdateEnquiry(enq.enquiryNumber, { status: 'ACCEPTED' })}
+          className={`${btnSizing} bg-emerald-700 text-white hover:bg-emerald-800 font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap`}
+        >
+          Mark Accepted
+        </button>
+      );
+    }
+    if (enq.status === 'ACCEPTED') {
+      return (
+        <button
+          type="button"
+          data-testid={`convert-enquiry-btn-${enq.enquiryNumber}`}
+          onClick={() => handleUpdateEnquiry(enq.enquiryNumber, { status: 'CONVERTED' })}
+          className={`${btnSizing} bg-brand-maroon text-white hover:bg-brand-maroon-dark font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap`}
+        >
+          Convert to Order
+        </button>
+      );
+    }
+    return null;
+  };
+
+  const columns: ResponsiveColumn<Enquiry>[] = [
+    {
+      key: 'enquiry',
+      header: 'Enquiry & Customer',
+      stickyLeft: true,
+      locked: true,
+      priority: 'primary',
+      renderCell: (enq) => {
+        const assignee = staffMembers.find((s) => s.id === enq.assignedToUserId);
+        return (
+          <div className="space-y-1 min-w-[190px]">
+            <span className="font-mono text-[13px] font-bold text-stone-900 block">
+              {enq.enquiryNumber}
+            </span>
+            <p className="text-[13px] font-semibold text-stone-900">{enq.name}</p>
+            <p className="text-[13px] text-stone-700">{enq.phone}</p>
+            {enq.companyName && (
+              <p className="text-[13px] text-brand-maroon font-medium">{enq.companyName}</p>
+            )}
+            {enq.city && <p className="text-[13px] text-stone-600">{enq.city}</p>}
+            {assignee && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded bg-stone-100 text-stone-700 text-[12px] font-medium">
+                Owner: {assignee.name}
+              </span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'requirements',
+      header: 'Event, Qty & Budget',
+      priority: 'primary',
+      renderCell: (enq) => {
+        const firstUpload = enq.sareeUploads?.[0];
+        return (
+          <div className="max-w-xs space-y-1">
+            <div className="flex flex-wrap gap-1.5">
+              <span className="text-[12px] uppercase font-bold tracking-wider px-2 py-0.5 bg-amber-50 text-amber-900 rounded border border-amber-200">
+                {enq.eventType}
+              </span>
+              {enq.bangleSize && (
+                <span className="text-[12px] font-semibold px-2 py-0.5 bg-stone-100 text-stone-800 rounded">
+                  Size: {enq.bangleSize}
+                </span>
+              )}
+              {enq.eventDate && (
+                <span className="text-[12px] font-medium px-2 py-0.5 bg-stone-100 text-stone-700 rounded">
+                  Event: {enq.eventDate}
+                </span>
+              )}
+              {enq.quantityEstimate && (
+                <span className="text-[12px] font-bold px-2 py-0.5 bg-stone-100 text-stone-900 rounded">
+                  Qty: {enq.quantityEstimate}
+                </span>
+              )}
+              {enq.budgetRange && (
+                <span className="text-[12px] font-medium px-2 py-0.5 bg-emerald-50 text-emerald-900 rounded border border-emerald-200">
+                  Budget: {enq.budgetRange}
+                </span>
+              )}
+            </div>
+            <p className="text-[13px] text-stone-700 line-clamp-2">{enq.notes}</p>
+            {firstUpload && (
+              <button
+                type="button"
+                data-testid={`view-saree-photo-${enq.enquiryNumber}`}
+                onClick={() => setActivePhotoModalUrl(`/api/admin/uploads/saree/${firstUpload.id}`)}
+                className="text-[13px] font-semibold text-brand-maroon hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                View Saree Photo ({Math.round(firstUpload.sizeBytes / 1024)} KB)
+              </button>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'status',
+      header: 'Status & Quote Expiry',
+      priority: 'primary',
+      renderCell: (enq) => {
+        const latestQuote = enq.quotes?.[0];
+        const countdown = latestQuote ? getQuoteExpiryCountdown(latestQuote.validUntil) : null;
+        return (
+          <div className="space-y-1.5 min-w-[165px]">
+            <span
+              data-testid={`enquiry-status-badge-${enq.enquiryNumber}`}
+              className={`inline-block text-[12px] font-bold px-2.5 py-0.5 rounded-full border ${getStatusBadgeClass(enq.status)}`}
+            >
+              {humanizeEnquiryStatus(enq.status)}
+            </span>
+            {latestQuote && (
+              <div className="space-y-1">
+                <Link
+                  href={`/quote/${latestQuote.accessToken}`}
+                  target="_blank"
+                  className="block text-[13px] font-mono text-brand-maroon underline"
+                >
+                  {latestQuote.quoteNumber} ({latestQuote.status})
+                </Link>
+                {countdown && (
+                  <span
+                    data-testid={`quote-countdown-${enq.enquiryNumber}`}
+                    className={`inline-block text-[12px] font-semibold px-2 py-0.5 rounded border ${countdown.toneClass}`}
+                  >
+                    {countdown.label}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'crm',
+      header: 'Follow-up & Notes',
+      priority: 'secondary',
+      renderExpanderValue: (enq) => {
+        const assignee = staffMembers.find((s) => s.id === enq.assignedToUserId);
+        return `${assignee ? assignee.name : 'Unassigned'} · ${enq.followUpAt ? formatIstDate(enq.followUpAt) : 'No follow-up'}${enq.internalNotes ? ` · ${enq.internalNotes}` : ''}`;
+      },
+      renderCell: (enq) => {
+        const assignee = staffMembers.find((s) => s.id === enq.assignedToUserId);
+        return (
+          <div className="space-y-1 text-[13px] text-stone-700 min-w-[160px]">
+            <p className="font-medium text-stone-900">
+              {assignee ? assignee.name : 'Unassigned'}
+            </p>
+            <p className="text-stone-600">
+              {enq.followUpAt ? `Follow up: ${formatIstDate(enq.followUpAt)}` : 'No follow-up set'}
+            </p>
+            {enq.internalNotes && (
+              <p className="text-stone-700 line-clamp-2 italic">&ldquo;{enq.internalNotes}&rdquo;</p>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'actions',
+      header: 'Action',
+      alignRight: true,
+      locked: true,
+      priority: 'primary',
+      renderCell: (enq) => (
+        <div className="inline-flex items-center justify-end gap-2">
+          {renderPrimaryRowAction(enq)}
+          <button
+            type="button"
+            data-testid={`manage-enquiry-btn-${enq.enquiryNumber}`}
+            onClick={() => openCrmDrawer(enq)}
+            className="min-h-[36px] px-3 text-[13px] font-semibold border border-stone-300 bg-white text-stone-800 hover:bg-stone-50 rounded-md transition-colors cursor-pointer"
+          >
+            Manage
+          </button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-medium text-stone-900">
-            Customer Consultations &amp; Enquiries
-          </h1>
-          <p className="text-xs text-stone-600 mt-1">
-            Bespoke bridal sets, corporate gifting requests, private saree-match photos, and formal B2B quotes.
-          </p>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search ref, name, phone..."
-            aria-label="Search enquiries"
-            data-testid="enquiries-search-input"
-            className="min-h-[44px] px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white text-stone-900"
-          />
-          <div className="flex flex-wrap items-center gap-1.5">
-            {['ALL', 'NEW', 'CONTACTED', 'QUOTED', 'WON', 'CONVERTED', 'CLOSED'].map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => {
-                  setStatusFilter(st);
-                  setPage(1);
-                }}
-                className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  statusFilter === st
-                    ? 'bg-brand-maroon text-white shadow-sm'
-                    : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-50'
-                }`}
-              >
-                {st}
-              </button>
-            ))}
-          </div>
-        </div>
+      <div>
+        <h1 className="font-serif text-2xl font-bold text-stone-900">
+          Customer Consultations &amp; Enquiries
+        </h1>
+        <p className="text-[13px] text-stone-600 mt-1">
+          Assign owners, schedule follow-ups, issue custom quote links, and convert accepted requests into studio orders.
+        </p>
       </div>
 
-      {actionMessage && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg text-xs flex items-center gap-2">
-          <CheckIcon className="w-4 h-4 text-emerald-700 flex-shrink-0" />
-          <span>{actionMessage}</span>
+      {feedbackBanner && (
+        <div
+          className={`p-3 rounded-lg border text-[13px] flex items-center justify-between gap-2 ${
+            feedbackBanner.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          <span>{feedbackBanner.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedbackBanner(null)}
+            className="text-stone-600 hover:text-stone-900 font-semibold px-2 cursor-pointer"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
-      {/* Enquiries Table */}
-      <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-stone-100 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <TagIcon className="w-5 h-5 text-brand-maroon" />
-            <h2 className="font-serif text-base font-medium text-stone-900">
-              Active Inquiries ({totalCount || enquiries.length})
-            </h2>
-          </div>
-          <span className="text-xs text-stone-500">Live B2C &amp; Corporate Gifting Registry</span>
+      {/* Search & Status Filter Bar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {STATUS_TABS.map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              data-testid={`enquiry-filter-${tab.value}`}
+              onClick={() => setFilter(tab.value)}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-full text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                filter === tab.value
+                  ? 'bg-brand-maroon text-white'
+                  : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
-        {loading ? (
-          <div className="p-12 text-center text-xs text-stone-400">Loading inquiries...</div>
-        ) : enquiries.filter((e) => {
-            if (!searchQuery.trim()) return true;
-            const q = searchQuery.trim().toLowerCase();
-            return `${e.enquiryNumber} ${e.name} ${e.phone} ${e.companyName || ''}`.toLowerCase().includes(q);
-          }).length === 0 ? (
-          <div className="p-12 text-center text-xs text-stone-500">
-            No inquiries found matching selected filter.
-          </div>
-        ) : (
-          <>
-            {/* Desktop Enquiries Table */}
-            <AdminResponsiveTable
-              tableId="admin-enquiries"
-              caption="Bridal & bulk gifting enquiries"
-              desktopOnly={true}
-              rows={enquiries}
-              getRowId={(enq) => enq.enquiryNumber}
-              columns={[
-                {
-                  key: 'refId',
-                  header: 'Ref ID & Type',
-                  priority: 'primary',
-                  locked: true,
-                  stickyLeft: true,
-                  cellClassName: 'font-mono font-semibold text-brand-maroon',
-                  renderCell: (enq) => (
-                    <>
-                      <span className="block">{enq.enquiryNumber}</span>
-                      {enq.enquiryCategory && enq.enquiryCategory !== 'INDIVIDUAL' && (
-                        <span className="inline-block mt-1 px-1.5 py-0.5 text-[10px] rounded bg-amber-100 text-amber-900 font-sans">
-                          {enq.enquiryCategory}
-                        </span>
-                      )}
-                    </>
-                  ),
-                },
-                {
-                  key: 'client',
-                  header: 'Client / Company',
-                  priority: 'primary',
-                  renderCell: (enq) => (
-                    <div>
-                      <span className="font-medium text-stone-900 block">{enq.name}</span>
-                      {enq.companyName && (
-                        <span className="text-[11px] font-semibold text-stone-700 block">
-                          {enq.companyName} {enq.gstin ? `(${enq.gstin})` : ''}
-                        </span>
-                      )}
-                      <span className="text-[11px] text-stone-500 block">{enq.phone}</span>
-                      {enq.city && <span className="text-[10px] text-stone-500 block">{enq.city}</span>}
-                      {enq.email && <span className="text-[10px] text-stone-400 block">{enq.email}</span>}
-                    </div>
-                  ),
-                },
-                {
-                  key: 'event',
-                  header: 'Event, Qty & Budget',
-                  priority: 'secondary',
-                  renderCell: (enq) => (
-                    <div>
-                      <span className="font-medium text-stone-800 block">{enq.eventType}</span>
-                      <span className="text-[11px] text-stone-600 block">
-                        {enq.quantityEstimate ? `Est. ${enq.quantityEstimate} sets` : `Size: ${enq.bangleSize || 'Standard'}`}
-                      </span>
-                      {enq.budgetRange && (
-                        <span className="text-[10px] text-stone-500 block">{enq.budgetRange}</span>
-                      )}
-                    </div>
-                  ),
-                },
-                {
-                  key: 'notes',
-                  header: 'Requirements & Saree Match',
-                  priority: 'secondary',
-                  cellClassName: 'text-stone-600',
-                  renderCell: (enq) => (
-                    <div>
-                      <TruncatedCell text={enq.notes || '—'} maxWidthClass="max-w-[220px]" />
-                      {enq.sareeUploads?.[0] && (
-                        <button
-                          type="button"
-                          data-testid={`view-saree-photo-${enq.enquiryNumber}`}
-                          onClick={() => {
-                            const firstUpload = enq.sareeUploads?.[0];
-                            if (firstUpload) setPhotoModalId(firstUpload.id);
-                          }}
-                          className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-brand-cream text-brand-maroon border border-brand-sand text-[11px] font-semibold hover:bg-brand-sand/50"
-                        >
-                          View Saree Photo
-                        </button>
-                      )}
-                    </div>
-                  ),
-                  renderExpanderValue: (enq) => enq.notes || '—',
-                },
-                {
-                  key: 'status',
-                  header: 'Status / Quotes',
-                  priority: 'primary',
-                  renderCell: (enq) => (
-                    <div>
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider ${
-                          enq.status === 'NEW'
-                            ? 'bg-blue-100 text-blue-800'
-                            : enq.status === 'CONTACTED'
-                            ? 'bg-amber-100 text-amber-800'
-                            : enq.status === 'QUOTED'
-                            ? 'bg-purple-100 text-purple-800'
-                            : enq.status === 'WON' || enq.status === 'CONVERTED'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-stone-100 text-stone-700'
-                        }`}
-                      >
-                        {enq.status}
-                      </span>
-                      {enq.quotes?.[0] && (
-                        <a
-                          href={`/quote/${enq.quotes[0].accessToken}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="block mt-1 text-[10px] font-mono text-brand-maroon underline"
-                        >
-                          {enq.quotes[0].quoteNumber} ({enq.quotes[0].status})
-                        </a>
-                      )}
-                    </div>
-                  ),
-                },
-                {
-                  key: 'date',
-                  header: 'Date',
-                  priority: 'secondary',
-                  cellClassName: 'text-stone-500 whitespace-nowrap',
-                  renderCell: (enq) =>
-                    new Date(enq.createdAt).toLocaleDateString('en-IN', {
-                      day: '2-digit',
-                      month: 'short',
-                    }),
-                },
-                {
-                  key: 'actions',
-                  header: 'Actions',
-                  priority: 'primary',
-                  locked: true,
-                  alignRight: true,
-                  cellClassName: 'whitespace-nowrap',
-                  renderCell: (enq) => (
-                    <div className="flex flex-wrap items-center justify-end gap-1.5">
-                      <button
-                        type="button"
-                        data-testid={`build-quote-btn-${enq.enquiryNumber}`}
-                        onClick={() => openQuoteBuilder(enq)}
-                        className="px-2.5 py-1 bg-brand-maroon hover:bg-brand-deepMaroon text-white rounded text-[11px] font-semibold"
-                      >
-                        Send Quote
-                      </button>
-                      {enq.whatsappUrl && (
-                        <a
-                          href={enq.whatsappUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2 py-1 bg-emerald-700 text-white rounded text-[11px] font-medium hover:bg-emerald-800 transition-colors inline-flex items-center gap-1"
-                          title="Chat on WhatsApp"
-                        >
-                          <span>WhatsApp</span>
-                          <ExternalLinkIcon className="w-3 h-3" />
-                        </a>
-                      )}
-                      {enq.status === 'NEW' && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateStatus(enq.enquiryNumber, 'CONTACTED')}
-                          className="px-2 py-1 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded text-[11px] font-medium transition-colors"
-                        >
-                          Mark Contacted
-                        </button>
-                      )}
-                      {enq.status === 'QUOTED' && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateStatus(enq.enquiryNumber, 'WON')}
-                          className="px-2 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 rounded text-[11px] font-semibold transition-colors"
-                        >
-                          Mark Accepted
-                        </button>
-                      )}
-                      {enq.status === 'WON' && (
-                        <button
-                          type="button"
-                          data-testid={`convert-enquiry-btn-${enq.enquiryNumber}`}
-                          onClick={() => handleUpdateStatus(enq.enquiryNumber, 'CONVERTED')}
-                          className="px-2 py-1 bg-brand-cream hover:bg-brand-sand text-brand-maroon rounded text-[11px] font-semibold transition-colors"
-                        >
-                          Convert to Order
-                        </button>
-                      )}
-                      {enq.status !== 'CLOSED' && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateStatus(enq.enquiryNumber, 'CLOSED')}
-                          className="px-2 py-1 text-stone-500 hover:text-stone-800 rounded text-[11px]"
-                        >
-                          Close
-                        </button>
-                      )}
-                    </div>
-                  ),
-                },
-              ]}
-            />
-
-            {/* Mobile Enquiry Cards */}
-            <div className="md:hidden divide-y divide-stone-100" data-testid="enquiries-mobile-cards">
-              {enquiries
-                .filter((e) => {
-                  if (!searchQuery.trim()) return true;
-                  const q = searchQuery.trim().toLowerCase();
-                  return `${e.enquiryNumber} ${e.name} ${e.phone} ${e.companyName || ''}`.toLowerCase().includes(q);
-                })
-                .map((enq) => (
-                  <div key={enq.enquiryNumber} className="p-4 space-y-2.5 bg-white">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <span className="font-mono font-bold text-sm text-brand-maroon block">
-                          {enq.enquiryNumber}
-                        </span>
-                        <span className="text-xs font-medium text-stone-900 block">{enq.name}</span>
-                        {enq.companyName && (
-                          <span className="text-xs font-semibold text-stone-700 block">{enq.companyName}</span>
-                        )}
-                        <span className="text-xs text-stone-600 block">{enq.phone}</span>
-                      </div>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase bg-stone-100 text-stone-800 flex-shrink-0">
-                        {enq.status}
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-stone-700">
-                      <span className="font-medium">{enq.eventType}</span> &bull;{' '}
-                      <span>{enq.quantityEstimate ? `${enq.quantityEstimate} sets` : `Size ${enq.bangleSize || 'Standard'}`}</span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => openQuoteBuilder(enq)}
-                        className="min-h-[44px] px-3 py-2 bg-brand-maroon text-white rounded-lg text-xs font-semibold"
-                      >
-                        Send Quote
-                      </button>
-                      {enq.whatsappUrl && (
-                        <a
-                          href={enq.whatsappUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[44px] inline-flex items-center gap-1 px-3 py-2 bg-emerald-700 text-white rounded-lg text-xs font-medium"
-                        >
-                          WhatsApp
-                        </a>
-                      )}
-                      {enq.sareeUploads?.[0] && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const firstUpload = enq.sareeUploads?.[0];
-                            if (firstUpload) setPhotoModalId(firstUpload.id);
-                          }}
-                          className="min-h-[44px] px-3 py-2 rounded-lg bg-brand-cream text-brand-maroon border border-brand-sand text-xs font-semibold"
-                        >
-                          View Saree Photo
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-            </div>
-          </>
-        )}
-        {totalCount > 0 && (
-          <div
-            data-testid="enquiries-pagination"
-            className="p-4 border-t border-stone-200 bg-stone-50/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-stone-700"
-          >
-            <span>
-              Page <strong>{page}</strong> of <strong>{totalPages}</strong> ({totalCount} total)
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                data-testid="enquiries-prev-page"
-                disabled={page <= 1 || loading}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="min-h-[44px] px-4 py-2 bg-white border border-stone-300 rounded-lg font-semibold text-stone-800 hover:bg-stone-100 disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                data-testid="enquiries-next-page"
-                disabled={page >= totalPages || loading}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="min-h-[44px] px-4 py-2 bg-white border border-stone-300 rounded-lg font-semibold text-stone-800 hover:bg-stone-100 disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        )}
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search ENQ#, customer, phone..."
+          data-testid="enquiries-search-input"
+          className="px-3.5 py-2 text-base sm:text-[13px] min-h-[44px] bg-white border border-stone-300 rounded-md w-full md:w-72"
+        />
       </div>
 
-      {/* Private Saree Photo Viewer Modal */}
-      {photoModalId && (
-        <div
-          className="fixed inset-0 z-50 bg-stone-900/75 flex items-center justify-center p-4"
-          onClick={() => setPhotoModalId(null)}
-        >
-          <div
-            className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+      {/* Responsive Enquiries Table & Mobile Cards */}
+      <AdminResponsiveTable<Enquiry>
+        tableId="admin-enquiries"
+        caption="Bespoke bridal and bulk gifting enquiries"
+        columns={columns}
+        rows={enquiries}
+        getRowId={(enq) => enq.enquiryNumber}
+        loading={loading}
+        loadingText="Loading bespoke enquiries..."
+        emptyText="No enquiries match the active filter."
+        mobileCardsTestId="enquiries-mobile-cards"
+        renderMobileCard={(enq) => {
+          const firstUpload = enq.sareeUploads?.[0];
+          const latestQuote = enq.quotes?.[0];
+          const countdown = latestQuote ? getQuoteExpiryCountdown(latestQuote.validUntil) : null;
+          const assignee = staffMembers.find((s) => s.id === enq.assignedToUserId);
+          return (
+            <div
+              key={enq.id}
+              data-testid={`enquiry-mobile-card-${enq.enquiryNumber}`}
+              className="bg-white rounded-xl border border-stone-200 shadow-sm p-4 space-y-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="font-mono text-[13px] font-bold text-stone-900">
+                    {enq.enquiryNumber}
+                  </span>
+                  <p className="text-sm font-semibold text-stone-900">{enq.name}</p>
+                  <p className="text-[13px] text-stone-700">{enq.phone}</p>
+                </div>
+                <span
+                  data-testid={`enquiry-mobile-status-${enq.enquiryNumber}`}
+                  className={`inline-block text-[12px] font-bold px-2.5 py-1 rounded-full border shrink-0 ${getStatusBadgeClass(enq.status)}`}
+                >
+                  {humanizeEnquiryStatus(enq.status)}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <span className="text-[12px] uppercase font-bold tracking-wider px-2 py-0.5 bg-amber-50 text-amber-900 rounded border border-amber-200">
+                  {enq.eventType}
+                </span>
+                {enq.eventDate && (
+                  <span className="text-[12px] px-2 py-0.5 bg-stone-100 text-stone-700 rounded">
+                    Event: {enq.eventDate}
+                  </span>
+                )}
+                {enq.quantityEstimate && (
+                  <span className="text-[12px] font-bold px-2 py-0.5 bg-stone-100 text-stone-900 rounded">
+                    Qty: {enq.quantityEstimate}
+                  </span>
+                )}
+                {enq.budgetRange && (
+                  <span className="text-[12px] font-medium px-2 py-0.5 bg-emerald-50 text-emerald-900 rounded border border-emerald-200">
+                    Budget: {enq.budgetRange}
+                  </span>
+                )}
+              </div>
+
+              <p className="text-[13px] text-stone-700 line-clamp-3">{enq.notes}</p>
+
+              {(assignee || enq.followUpAt || countdown) && (
+                <div className="text-[13px] text-stone-700 space-y-1 bg-stone-50 p-2.5 rounded-lg border border-stone-200">
+                  {assignee && <p>Owner: {assignee.name}</p>}
+                  {enq.followUpAt && <p>Follow-up: {formatIstDate(enq.followUpAt)}</p>}
+                  {countdown && (
+                    <span className={`inline-block text-[12px] font-semibold px-2 py-0.5 rounded border ${countdown.toneClass}`}>
+                      {countdown.label}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {firstUpload && (
+                <button
+                  type="button"
+                  data-testid={`view-saree-photo-${enq.enquiryNumber}`}
+                  onClick={() => setActivePhotoModalUrl(`/api/admin/uploads/saree/${firstUpload.id}`)}
+                  className="text-[13px] font-semibold text-brand-maroon hover:underline inline-flex items-center gap-1 min-h-[44px] cursor-pointer"
+                >
+                  View Saree Photo ({Math.round(firstUpload.sizeBytes / 1024)} KB)
+                </button>
+              )}
+
+              <div className="flex flex-wrap gap-2 pt-2 border-t border-stone-100">
+                {renderPrimaryRowAction(enq, true)}
+                <button
+                  type="button"
+                  data-testid={`manage-enquiry-btn-${enq.enquiryNumber}`}
+                  onClick={() => openCrmDrawer(enq)}
+                  className="min-h-[44px] px-4 text-[13px] font-semibold border border-stone-300 bg-white text-stone-800 hover:bg-stone-50 rounded-md transition-colors cursor-pointer"
+                >
+                  Manage
+                </button>
+              </div>
+            </div>
+          );
+        }}
+      />
+
+      {/* Pagination Footer */}
+      <div
+        data-testid="enquiries-pagination"
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white border border-stone-200 rounded-lg px-4 py-3 text-[13px] text-stone-700"
+      >
+        <span>
+          Page {page} of {totalPages} ({totalCount} enquiries)
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="min-h-[40px] px-3 py-1 rounded border border-stone-300 disabled:opacity-40 cursor-pointer"
           >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={page >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            className="min-h-[40px] px-3 py-1 rounded border border-stone-300 disabled:opacity-40 cursor-pointer"
+          >
+            Next
+          </button>
+        </div>
+      </div>
+
+      {/* Private Saree Photo Modal */}
+      {activePhotoModalUrl && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-4 space-y-3 shadow-2xl">
             <div className="flex items-center justify-between border-b border-stone-200 pb-2">
-              <span className="font-serif text-base font-semibold text-stone-900">
-                Customer Saree Colour Reference (Admin Only)
-              </span>
+              <h3 className="font-serif text-base font-bold text-stone-900">
+                Customer Saree Reference (Metadata Cleaned)
+              </h3>
               <button
                 type="button"
                 data-testid="close-saree-photo-modal"
-                onClick={() => setPhotoModalId(null)}
-                className="text-xs font-semibold text-stone-600 hover:text-stone-900"
+                onClick={() => setActivePhotoModalUrl(null)}
+                className="min-h-[40px] px-3 py-1 text-[13px] font-semibold text-stone-700 hover:text-stone-900 cursor-pointer"
               >
                 Close
               </button>
             </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={`/api/admin/uploads/saree/${photoModalId}`}
-              alt="Uploaded saree swatch reference"
+              src={activePhotoModalUrl}
+              alt="Customer uploaded saree photo"
               data-testid="admin-saree-photo-img"
-              className="w-full max-h-[65vh] object-contain rounded-xl bg-stone-100"
+              className="w-full max-h-[65vh] object-contain rounded-lg bg-stone-100"
             />
+          </div>
+        </div>
+      )}
+
+      {/* CRM Drawer / Modal */}
+      {crmTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto">
+          <div
+            data-testid="enquiry-crm-modal"
+            className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl my-auto"
+          >
+            <div className="flex items-center justify-between border-b border-stone-200 pb-3">
+              <div>
+                <h3 className="font-serif text-lg font-bold text-stone-900">
+                  Manage {crmTarget.enquiryNumber}
+                </h3>
+                <p className="text-[13px] text-stone-600">
+                  {crmTarget.name} · {crmTarget.phone}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCrmTarget(null)}
+                className="min-h-[40px] px-3 text-[13px] font-semibold text-stone-700 hover:text-stone-900 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCrm} className="space-y-4 text-[13px]">
+              <div>
+                <label className="block font-semibold text-stone-800 mb-1">Stage</label>
+                <select
+                  value={crmStatus}
+                  onChange={(e) => setCrmStatus(e.target.value as EnquiryStatusValue)}
+                  data-testid="crm-status-select"
+                  className="w-full border border-stone-300 rounded px-3 py-2 text-base sm:text-[13px] min-h-[44px]"
+                >
+                  {STATUS_TABS.filter((t) => t.value !== 'ALL').map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button
+                    type="button"
+                    data-testid="crm-quick-contacted-btn"
+                    onClick={() => setCrmStatus('CONTACTED')}
+                    className="px-2.5 py-1 rounded border border-sky-200 bg-sky-50 text-sky-900 font-semibold text-[12px] cursor-pointer"
+                  >
+                    Mark Contacted
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="crm-quick-lost-btn"
+                    onClick={() => setCrmStatus('LOST')}
+                    className="px-2.5 py-1 rounded border border-stone-300 bg-stone-100 text-stone-800 font-semibold text-[12px] cursor-pointer"
+                  >
+                    Mark Lost
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-800 mb-1">Assigned Staff Member</label>
+                <select
+                  value={crmAssignedTo}
+                  onChange={(e) => setCrmAssignedTo(e.target.value)}
+                  data-testid="crm-assignee-select"
+                  className="w-full border border-stone-300 rounded px-3 py-2 text-base sm:text-[13px] min-h-[44px]"
+                >
+                  <option value="">Unassigned</option>
+                  {staffMembers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.role.replace(/_/g, ' ')})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-800 mb-1">Next Follow-Up Date</label>
+                <input
+                  type="datetime-local"
+                  value={crmFollowUpAt}
+                  onChange={(e) => setCrmFollowUpAt(e.target.value)}
+                  data-testid="crm-followup-input"
+                  className="w-full border border-stone-300 rounded px-3 py-2 text-base sm:text-[13px] min-h-[44px]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-800 mb-1">Internal Team Notes</label>
+                <textarea
+                  rows={3}
+                  value={crmInternalNotes}
+                  onChange={(e) => setCrmInternalNotes(e.target.value)}
+                  data-testid="crm-internal-notes-input"
+                  placeholder="Private notes about sizing preferences, fabric swatches, or pricing discussion..."
+                  className="w-full border border-stone-300 rounded px-3 py-2 text-base sm:text-[13px]"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-stone-200">
+                <div className="flex flex-wrap gap-2">
+                  {crmTarget.whatsappUrl && (
+                    <a
+                      href={crmTarget.whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[40px] inline-flex items-center px-3 py-2 rounded-lg bg-emerald-700 text-white font-semibold hover:bg-emerald-800"
+                    >
+                      Open WhatsApp
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = crmTarget;
+                      setCrmTarget(null);
+                      openQuoteBuilder(target);
+                    }}
+                    className="min-h-[40px] px-3 py-2 rounded-lg border border-stone-300 text-stone-800 font-semibold hover:bg-stone-50 cursor-pointer"
+                  >
+                    Build Quote
+                  </button>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={crmSaving}
+                  data-testid="save-enquiry-crm-btn"
+                  className="min-h-[44px] px-5 py-2 rounded-lg bg-brand-maroon text-white font-semibold hover:bg-brand-maroon-dark disabled:opacity-50 cursor-pointer"
+                >
+                  {crmSaving ? 'Saving...' : 'Save CRM Details'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
 
       {/* Quote Builder Modal */}
       {quoteTarget && (
-        <div className="fixed inset-0 z-50 bg-stone-900/75 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl my-auto">
             <div className="flex items-center justify-between border-b border-stone-200 pb-3">
               <div>
-                <h3 className="font-serif text-lg font-semibold text-stone-900">
+                <h3 className="font-serif text-lg font-bold text-stone-900">
                   Build Quotation for {quoteTarget.enquiryNumber}
                 </h3>
-                <p className="text-xs text-stone-600">
+                <p className="text-[13px] text-stone-600">
                   {quoteTarget.name} {quoteTarget.companyName ? `· ${quoteTarget.companyName}` : ''}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setQuoteTarget(null)}
-                className="text-xs font-semibold text-stone-600 hover:text-stone-900"
+                className="min-h-[40px] px-3 text-[13px] font-semibold text-stone-700 hover:text-stone-900 cursor-pointer"
               >
                 Close
               </button>
             </div>
 
             {quoteCreatedResult ? (
-              <div data-testid="quote-created-box" className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-3 text-xs">
-                <p className="font-semibold text-emerald-900">
-                  Quotation {quoteCreatedResult.quoteNumber} Created!
+              <div
+                data-testid="quote-created-box"
+                className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-3 text-[13px]"
+              >
+                <p className="font-bold text-emerald-950">
+                  Quotation {quoteCreatedResult.quoteNumber} Created
                 </p>
-                <div className="bg-white border border-emerald-200 rounded p-2 font-mono text-[11px] break-all select-all">
+                <p className="text-emerald-900 font-mono break-all">
                   {quoteCreatedResult.shareUrl}
-                </div>
+                </p>
                 <div className="flex flex-wrap gap-2">
-                  <a
+                  <Link
                     href={quoteCreatedResult.shareUrl}
                     target="_blank"
-                    rel="noopener noreferrer"
                     data-testid="open-created-quote-link"
-                    className="px-3.5 py-2 bg-brand-maroon text-white rounded-lg font-semibold"
+                    className="px-3 py-2 bg-brand-maroon text-white rounded-lg font-semibold"
                   >
                     Preview Customer Quote Page
-                  </a>
+                  </Link>
                   <a
                     href={quoteCreatedResult.whatsappShareUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3.5 py-2 bg-emerald-700 text-white rounded-lg font-semibold"
+                    className="px-3 py-2 bg-emerald-700 text-white rounded-lg font-semibold"
                   >
                     Send on WhatsApp
                   </a>
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleCreateQuote} className="space-y-3 text-xs">
+              <form onSubmit={handleCreateQuote} className="space-y-3 text-[13px]">
                 <div>
-                  <label className="block font-semibold text-stone-700 mb-1">Line Item Title *</label>
+                  <label className="block font-semibold text-stone-800 mb-1">Line Item Title *</label>
                   <input
                     type="text"
                     required
                     value={quoteTitle}
                     onChange={(e) => setQuoteTitle(e.target.value)}
-                    className="w-full px-3 py-2 border border-stone-300 rounded-lg"
+                    className="w-full border border-stone-300 rounded px-3 py-2 text-base sm:text-[13px]"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-semibold text-stone-700 mb-1">Size / Assortment</label>
+                    <label className="block font-semibold text-stone-800 mb-1">Size / Assortment</label>
                     <input
                       type="text"
                       value={quoteSize}
                       onChange={(e) => setQuoteSize(e.target.value)}
-                      className="w-full px-3 py-2 border border-stone-300 rounded-lg"
+                      className="w-full border border-stone-300 rounded px-3 py-2 text-base sm:text-[13px]"
                     />
                   </div>
                   <div>
-                    <label className="block font-semibold text-stone-700 mb-1">Quantity *</label>
+                    <label className="block font-semibold text-stone-800 mb-1">Quantity *</label>
                     <input
                       type="number"
                       min="1"
                       required
                       value={quoteQty}
                       onChange={(e) => setQuoteQty(e.target.value)}
-                      className="w-full px-3 py-2 border border-stone-300 rounded-lg"
+                      className="w-full border border-stone-300 rounded px-3 py-2 text-base sm:text-[13px]"
                     />
                   </div>
                 </div>
                 <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label className="block font-semibold text-stone-700 mb-1">Unit Price (₹) *</label>
+                    <label className="block font-semibold text-stone-800 mb-1">Unit Price (INR) *</label>
                     <input
                       type="number"
                       min="1"
@@ -692,47 +973,56 @@ export default function AdminEnquiriesPage() {
                       data-testid="quote-unit-price-input"
                       value={quoteUnitRupees}
                       onChange={(e) => setQuoteUnitRupees(e.target.value)}
-                      className="w-full px-3 py-2 border border-stone-300 rounded-lg"
+                      className="w-full border border-stone-300 rounded px-3 py-2 text-base sm:text-[13px]"
                     />
                   </div>
                   <div>
-                    <label className="block font-semibold text-stone-700 mb-1">Volume Discount (₹)</label>
+                    <label className="block font-semibold text-stone-800 mb-1">Bulk Discount (INR)</label>
                     <input
                       type="number"
                       min="0"
                       value={quoteDiscountRupees}
                       onChange={(e) => setQuoteDiscountRupees(e.target.value)}
-                      className="w-full px-3 py-2 border border-stone-300 rounded-lg"
+                      className="w-full border border-stone-300 rounded px-3 py-2 text-base sm:text-[13px]"
                     />
                   </div>
                   <div>
-                    <label className="block font-semibold text-stone-700 mb-1">Shipping (₹)</label>
+                    <label className="block font-semibold text-stone-800 mb-1">Shipping (INR)</label>
                     <input
                       type="number"
                       min="0"
                       value={quoteShippingRupees}
                       onChange={(e) => setQuoteShippingRupees(e.target.value)}
-                      className="w-full px-3 py-2 border border-stone-300 rounded-lg"
+                      className="w-full border border-stone-300 rounded px-3 py-2 text-base sm:text-[13px]"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block font-semibold text-stone-700 mb-1">Atelier Quote Notes</label>
+                  <label className="block font-semibold text-stone-800 mb-1">Studio Quote Notes</label>
                   <textarea
                     rows={2}
                     value={quoteNotes}
                     onChange={(e) => setQuoteNotes(e.target.value)}
-                    className="w-full px-3 py-2 border border-stone-300 rounded-lg"
+                    className="w-full border border-stone-300 rounded px-3 py-2 text-base sm:text-[13px]"
                   />
                 </div>
-                <button
-                  type="submit"
-                  disabled={quoteSaving}
-                  data-testid="submit-create-quote-btn"
-                  className="w-full py-2.5 bg-brand-maroon text-white rounded-lg font-semibold hover:bg-brand-deepMaroon"
-                >
-                  {quoteSaving ? 'Creating Quotation...' : 'Generate Quote Link'}
-                </button>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setQuoteTarget(null)}
+                    className="min-h-[44px] px-4 py-2 rounded-lg border border-stone-300 text-stone-700 font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={quoteSaving}
+                    data-testid="submit-create-quote-btn"
+                    className="min-h-[44px] px-5 py-2 rounded-lg bg-brand-maroon text-white font-semibold hover:bg-brand-maroon-dark cursor-pointer"
+                  >
+                    {quoteSaving ? 'Creating Quotation...' : 'Generate Quote Link'}
+                  </button>
+                </div>
               </form>
             )}
           </div>

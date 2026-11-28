@@ -240,7 +240,7 @@ export class QuoteService {
       if (quote.enquiryId) {
         await tx.enquiry.update({
           where: { id: quote.enquiryId },
-          data: { status: 'WON' as any },
+          data: { status: 'ACCEPTED' },
         });
       }
     });

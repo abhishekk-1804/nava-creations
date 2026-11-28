@@ -1,361 +1,739 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { LayersIcon, PlusIcon, RefreshCwIcon, AlertCircleIcon } from '@/components/admin-icons';
-import { CheckIcon } from '@/components/icons';
-import { CategoryDto } from '@nava/domain';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  AdminResponsiveTable,
+  type ResponsiveColumn,
+} from '@/components/admin/admin-responsive-table';
+
+interface CategoryItem {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  imageUrl?: string | null;
+  displayOrder?: number;
+  productCount?: number;
+  parentId: string | null;
+  hsnCode?: string | null;
+  isActive: boolean;
+}
+
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
+
+function normalizeCategoryCompare(str: string): string {
+  return str
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\b(s)\b/g, '')
+    .replace(/ies\b/g, 'y')
+    .replace(/es\b/g, '')
+    .replace(/s\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 export default function AdminCategoriesPage() {
-  const [categories, setCategories] = useState<CategoryDto[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [gstStatus, setGstStatus] = useState<'none' | 'composition' | 'regular'>('none');
   const [loading, setLoading] = useState(true);
-  const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // New Category Modal State
-  const [isCreating, setIsCreating] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newSlug, setNewSlug] = useState('');
-  const [newHsnCode, setNewHsnCode] = useState('7117');
-  const [newParentId, setNewParentId] = useState('');
-  const [newDescription, setNewDescription] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  // Create / Edit modal state
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [slug, setSlug] = useState('');
+  const [description, setDescription] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [displayOrder, setDisplayOrder] = useState('1');
+  const [hsnCode, setHsnCode] = useState('7117');
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const fetchCategories = async () => {
+  // Merge modal state
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeSourceId, setMergeSourceId] = useState('');
+  const [mergeTargetId, setMergeTargetId] = useState('');
+  const [merging, setMerging] = useState(false);
+
+  const showHsnField = gstStatus !== 'none';
+
+  const fetchCategories = useCallback(async () => {
     setLoading(true);
-    setErrorMessage(null);
     try {
       const res = await fetch('/api/admin/catalog/categories');
       if (res.ok) {
         const data = await res.json();
         setCategories(data.categories || []);
-      } else {
-        setErrorMessage('Failed to load categories.');
+        if (data.gstStatus) {
+          setGstStatus(data.gstStatus);
+        }
       }
-    } catch (_e) {
-      setErrorMessage('Network error loading categories.');
+    } catch {
+      // handled in UI
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchCategories();
-  }, []);
+  }, [fetchCategories]);
 
-  const handleToggleStatus = async (cat: CategoryDto) => {
-    setErrorMessage(null);
+  const nearDuplicateCategory = useMemo(() => {
+    const normInput = normalizeCategoryCompare(name);
+    if (!normInput || normInput.length < 3) return null;
+    return (
+      categories.find((cat) => {
+        if (cat.id === editingId) return false;
+        const normExisting = normalizeCategoryCompare(cat.name);
+        if (!normExisting) return false;
+        return (
+          normExisting === normInput ||
+          normExisting.includes(normInput) ||
+          normInput.includes(normExisting)
+        );
+      }) || null
+    );
+  }, [categories, editingId, name]);
+
+  const nextSortOrder = useMemo(() => {
+    const max = categories.reduce((m, c) => Math.max(m, c.displayOrder ?? 0), 0);
+    return max + 1;
+  }, [categories]);
+
+  const openCreateModal = () => {
+    setEditingId(null);
+    setName('');
+    setSlug('');
+    setDescription('');
+    setImageUrl('');
+    setDisplayOrder(String(nextSortOrder));
+    setHsnCode('7117');
+    setEditorOpen(true);
+  };
+
+  const openEditModal = (cat: CategoryItem) => {
+    setEditingId(cat.id);
+    setName(cat.name);
+    setSlug(cat.slug);
+    setDescription(cat.description || '');
+    setImageUrl(cat.imageUrl || '');
+    setDisplayOrder(String(cat.displayOrder ?? 0));
+    setHsnCode(cat.hsnCode || '7117');
+    setEditorOpen(true);
+  };
+
+  const openMergeModal = (initialSourceId?: string) => {
+    const activeList = categories.filter((c) => c.isActive);
+    const defaultSource = initialSourceId || activeList[activeList.length - 1]?.id || '';
+    const defaultTarget = activeList.find((c) => c.id !== defaultSource)?.id || '';
+    setMergeSourceId(defaultSource);
+    setMergeTargetId(defaultTarget);
+    setMergeOpen(true);
+  };
+
+  const handleImageUpload = async (file: File | undefined) => {
+    if (!file) return;
+    if (!ALLOWED_TYPES.has(file.type)) {
+      setMessage({ type: 'err', text: 'Only JPG, PNG, WebP, or AVIF images are allowed.' });
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setMessage({ type: 'err', text: 'Category image must be 8 MB or smaller.' });
+      return;
+    }
+    setUploadingImage(true);
+    setMessage(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/admin/media/upload', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.image?.url) {
+        setMessage({ type: 'err', text: data.error || 'Could not upload category image.' });
+      } else {
+        setImageUrl(data.image.thumbUrl || data.image.url);
+      }
+    } catch {
+      setMessage({ type: 'err', text: 'Upload failed. Please try again.' });
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setMessage(null);
+
+    try {
+      const parsedOrder = Math.max(0, parseInt(displayOrder, 10) || 0);
+      const payload: Record<string, unknown> = {
+        name: name.trim(),
+        description: description.trim() || undefined,
+        imageUrl: imageUrl.trim() || null,
+        displayOrder: parsedOrder,
+      };
+      if (!editingId && slug.trim()) {
+        payload.slug = slug.trim();
+      }
+      if (showHsnField) {
+        payload.hsnCode = hsnCode.trim() || '7117';
+      }
+
+      const res = await fetch(
+        editingId
+          ? `/api/admin/catalog/categories/${editingId}`
+          : '/api/admin/catalog/categories',
+        {
+          method: editingId ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setMessage({ type: 'err', text: data.error || 'Could not save category.' });
+      } else {
+        setMessage({
+          type: 'ok',
+          text: editingId
+            ? `Category "${data.category?.name || name}" updated.`
+            : `Category "${data.category?.name || name}" added.`,
+        });
+        setEditorOpen(false);
+        await fetchCategories();
+      }
+    } catch {
+      setMessage({ type: 'err', text: 'Network error saving category.' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleArchiveToggle = async (cat: CategoryItem) => {
     try {
       const res = await fetch(`/api/admin/catalog/categories/${cat.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isActive: !cat.isActive }),
       });
-      const data = await res.json();
       if (res.ok) {
-        setActionMessage(`Category "${cat.name}" is now ${!cat.isActive ? 'Active' : 'Disabled'}.`);
-        fetchCategories();
-        setTimeout(() => setActionMessage(null), 3500);
-      } else {
-        setErrorMessage(data.error || 'Failed to update category status.');
+        setMessage({
+          type: 'ok',
+          text: cat.isActive ? `Archived "${cat.name}".` : `Restored "${cat.name}".`,
+        });
+        await fetchCategories();
       }
-    } catch (_e) {
-      setErrorMessage('Network error updating category status.');
+    } catch {
+      setMessage({ type: 'err', text: 'Could not update category visibility.' });
     }
   };
 
-  const handleCreateCategory = async (e: React.FormEvent) => {
+  const handleMergeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMessage(null);
-    if (!newName.trim()) {
-      setErrorMessage('Please provide a category name.');
-      return;
-    }
-    const normalizedNew = newName.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-    const nearDup = categories.find(
-      (c) => c.name.toLowerCase().replace(/[^a-z0-9]/g, '') === normalizedNew
-    );
-    if (nearDup && !window.confirm(`A similar category "${nearDup.name}" already exists. Create anyway?`)) {
-      return;
-    }
-
-    setIsSubmitting(true);
+    if (!mergeSourceId || !mergeTargetId || mergeSourceId === mergeTargetId) return;
+    setMerging(true);
+    setMessage(null);
     try {
-      const res = await fetch('/api/admin/catalog/categories', {
+      const res = await fetch('/api/admin/catalog/categories/merge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: newName.trim(),
-          slug: newSlug.trim() || undefined,
-          hsnCode: newHsnCode.trim() || '7117',
-          parentId: newParentId || null,
-          description: newDescription.trim() || undefined,
-          isActive: true,
-        }),
+        body: JSON.stringify({ sourceId: mergeSourceId, targetId: mergeTargetId }),
       });
-
       const data = await res.json();
-      if (res.ok) {
-        setActionMessage(`Category "${newName}" created successfully.`);
-        setIsCreating(false);
-        setNewName('');
-        setNewSlug('');
-        setNewHsnCode('7117');
-        setNewParentId('');
-        setNewDescription('');
-        fetchCategories();
-        setTimeout(() => setActionMessage(null), 4000);
+      if (!res.ok) {
+        setMessage({ type: 'err', text: data.error || 'Could not merge categories.' });
       } else {
-        setErrorMessage(data.error || 'Failed to create category.');
+        setMessage({
+          type: 'ok',
+          text: `Merged "${data.sourceCategory?.name}" into "${data.targetCategory?.name}" (${data.mergedProductsCount || 0} pieces reassigned).`,
+        });
+        setMergeOpen(false);
+        await fetchCategories();
       }
-    } catch (_e) {
-      setErrorMessage('Network error creating category.');
+    } catch {
+      setMessage({ type: 'err', text: 'Network error merging categories.' });
     } finally {
-      setIsSubmitting(false);
+      setMerging(false);
     }
   };
+
+  const columns: ResponsiveColumn<CategoryItem>[] = [
+    {
+      key: 'name',
+      header: 'Category',
+      stickyLeft: true,
+      locked: true,
+      priority: 'primary',
+      renderCell: (cat) => (
+        <div className="flex items-center gap-3 min-w-[190px]">
+          {cat.imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={cat.imageUrl}
+              alt={cat.name}
+              className="w-10 h-10 rounded-md object-cover border border-stone-200 shrink-0"
+            />
+          ) : (
+            <div className="w-10 h-10 rounded-md bg-stone-100 border border-stone-200 flex items-center justify-center text-[12px] font-semibold text-stone-600 shrink-0">
+              {cat.name.slice(0, 2).toUpperCase()}
+            </div>
+          )}
+          <div className="min-w-0">
+            <p className="font-semibold text-[13px] text-stone-900">{cat.name}</p>
+            <p className="text-[12px] font-mono text-stone-600">/{cat.slug}</p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'order',
+      header: 'Sort Order',
+      priority: 'primary',
+      renderCell: (cat) => (
+        <span className="font-mono text-[13px] text-stone-800 bg-stone-100 px-2.5 py-0.5 rounded">
+          #{cat.displayOrder ?? 0}
+        </span>
+      ),
+    },
+    ...(showHsnField
+      ? [
+          {
+            key: 'hsn',
+            header: 'HSN',
+            priority: 'secondary' as const,
+            renderExpanderValue: (cat: CategoryItem) => cat.hsnCode || '7117',
+            renderCell: (cat: CategoryItem) => (
+              <span
+                data-testid={`category-hsn-${cat.slug}`}
+                className="font-mono text-[13px] bg-stone-100 px-2 py-0.5 rounded text-stone-700"
+              >
+                {cat.hsnCode || '7117'}
+              </span>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: 'pieces',
+      header: 'Pieces',
+      priority: 'primary',
+      renderCell: (cat) => (
+        <span className="text-[13px] font-medium text-stone-800">{cat.productCount ?? 0}</span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      priority: 'primary',
+      renderCell: (cat) => (
+        <span
+          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-semibold border ${
+            cat.isActive
+              ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+              : 'bg-stone-100 text-stone-700 border-stone-200'
+          }`}
+        >
+          {cat.isActive ? 'Active' : 'Archived'}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      alignRight: true,
+      locked: true,
+      priority: 'primary',
+      renderCell: (cat) => (
+        <div className="inline-flex items-center justify-end gap-2">
+          <button
+            type="button"
+            data-testid={`edit-category-btn-${cat.slug}`}
+            onClick={() => openEditModal(cat)}
+            className="min-h-[36px] px-3 py-1 rounded border border-stone-300 bg-white text-stone-800 text-[13px] font-semibold hover:bg-stone-50 cursor-pointer"
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            data-testid={`merge-category-btn-${cat.slug}`}
+            onClick={() => openMergeModal(cat.id)}
+            className="min-h-[36px] px-3 py-1 rounded border border-stone-300 bg-white text-stone-800 text-[13px] font-semibold hover:bg-stone-50 cursor-pointer"
+          >
+            Merge
+          </button>
+          <button
+            type="button"
+            data-testid={`toggle-category-btn-${cat.slug}`}
+            onClick={() => handleArchiveToggle(cat)}
+            className="min-h-[36px] px-3 py-1 rounded border border-stone-300 bg-white text-stone-700 text-[13px] font-semibold hover:bg-stone-100 cursor-pointer"
+          >
+            {cat.isActive ? 'Archive' : 'Restore'}
+          </button>
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-200 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-medium text-stone-900">
-            Categories &amp; Taxonomy
-          </h1>
-          <p className="text-xs text-stone-500 mt-1">
-            Manage product classifications, parent-child hierarchies, and statutory HSN tax codes.
+          <h1 className="font-serif text-2xl font-bold text-stone-900">Categories</h1>
+          <p className="text-[13px] text-stone-600 mt-1">
+            Organize storefront navigation order, upload category photos, archive unused groups, or merge duplicate categories cleanly.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={fetchCategories}
-            className="p-2 border border-stone-300 rounded hover:bg-stone-50 text-stone-600 transition-colors"
-            title="Refresh categories"
+            data-testid="open-merge-categories-btn"
+            onClick={() => openMergeModal()}
+            className="min-h-[44px] px-4 py-2 border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 rounded-md text-[13px] font-semibold cursor-pointer"
           >
-            <RefreshCwIcon className="w-4 h-4" />
+            Merge Categories
           </button>
           <button
             type="button"
-            onClick={() => setIsCreating(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-brand-maroon text-white text-xs font-medium rounded-lg hover:bg-brand-burgundy transition-colors shadow-sm"
+            data-testid="open-create-category-btn"
+            onClick={openCreateModal}
+            className="min-h-[44px] px-5 py-2 bg-brand-maroon hover:bg-brand-maroon-dark text-white rounded-md text-[13px] font-semibold shadow-sm transition-colors cursor-pointer"
           >
-            <PlusIcon className="w-4 h-4" />
-            <span>Add Category</span>
+            + Add Category
           </button>
         </div>
       </div>
 
-      {/* Action Notification */}
-      {actionMessage && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs p-3 rounded-lg flex items-center gap-2 shadow-sm">
-          <CheckIcon className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-          <span>{actionMessage}</span>
+      {message && (
+        <div
+          className={`p-3 rounded-lg text-[13px] border ${
+            message.type === 'ok'
+              ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+              : 'bg-rose-50 text-rose-900 border-rose-200'
+          }`}
+        >
+          {message.text}
         </div>
       )}
 
-      {/* Error Notification */}
-      {errorMessage && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 text-xs p-3 rounded-lg flex items-center gap-2 shadow-sm">
-          <AlertCircleIcon className="w-4 h-4 text-rose-600 flex-shrink-0" />
-          <span>{errorMessage}</span>
-        </div>
-      )}
+      <AdminResponsiveTable<CategoryItem>
+        tableId="admin-categories"
+        caption="Catalog categories"
+        columns={columns}
+        rows={categories}
+        getRowId={(cat) => cat.id}
+        loading={loading}
+        loadingText="Loading categories..."
+        emptyText="No categories found. Add your first category above."
+        renderMobileCard={(cat) => (
+          <div
+            key={cat.id}
+            className="bg-white rounded-xl border border-stone-200 p-4 space-y-3 shadow-sm"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                {cat.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={cat.imageUrl}
+                    alt={cat.name}
+                    className="w-11 h-11 rounded-md object-cover border border-stone-200 shrink-0"
+                  />
+                ) : (
+                  <div className="w-11 h-11 rounded-md bg-stone-100 border border-stone-200 flex items-center justify-center text-[13px] font-semibold text-stone-600 shrink-0">
+                    {cat.name.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="font-semibold text-sm text-stone-900 truncate">{cat.name}</p>
+                  <p className="text-[13px] text-stone-600">
+                    Order #{cat.displayOrder ?? 0} · {cat.productCount ?? 0} pieces
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`text-[12px] font-semibold px-2.5 py-0.5 rounded-full border shrink-0 ${
+                  cat.isActive
+                    ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                    : 'bg-stone-100 text-stone-700 border-stone-200'
+                }`}
+              >
+                {cat.isActive ? 'Active' : 'Archived'}
+              </span>
+            </div>
 
-      {/* Categories Table */}
-      <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-stone-100 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <LayersIcon className="w-5 h-5 text-brand-darkGold" />
-            <h2 className="font-serif text-base font-medium text-stone-900">
-              Taxonomy Hierarchy ({categories.length})
-            </h2>
-          </div>
-        </div>
+            {showHsnField && (
+              <p className="text-[13px] font-mono text-stone-700">
+                HSN: {cat.hsnCode || '7117'}
+              </p>
+            )}
 
-        {loading ? (
-          <div className="p-12 text-center text-xs text-stone-500">
-            <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-brand-maroon mx-auto mb-2"></div>
-            Loading taxonomy categories...
-          </div>
-        ) : categories.length === 0 ? (
-          <div className="p-12 text-center text-xs text-stone-500">
-            No categories registered yet. Click &quot;Add Category&quot; to create one.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-stone-50 text-stone-500 font-semibold border-b border-stone-200">
-                  <th className="p-3.5">Category Name</th>
-                  <th className="p-3.5">URL Slug</th>
-                  <th className="p-3.5">HSN Code</th>
-                  <th className="p-3.5">Parent / Hierarchy</th>
-                  <th className="p-3.5">Status</th>
-                  <th className="p-3.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100 text-stone-700">
-                {categories.map((c) => {
-                  const parent = categories.find((p) => p.id === c.parentId);
-                  return (
-                    <tr key={c.id} className="hover:bg-stone-50/70 transition-colors">
-                      <td className="p-3.5 font-semibold text-stone-900">
-                        <div>{c.name}</div>
-                        {c.description && (
-                          <div className="text-[11px] text-stone-400 line-clamp-1">{c.description}</div>
-                        )}
-                      </td>
-                      <td className="p-3.5 font-mono text-stone-500">/{c.slug}</td>
-                      <td className="p-3.5 font-mono text-stone-500">{c.hsnCode || '7117'}</td>
-                      <td className="p-3.5">
-                        {parent ? (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-stone-100 text-stone-700">
-                            Sub of: {parent.name}
-                          </span>
-                        ) : (
-                          <span className="text-stone-400">Root Category</span>
-                        )}
-                      </td>
-                      <td className="p-3.5">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                            c.isActive
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-stone-100 text-stone-600'
-                          }`}
-                        >
-                          {c.isActive ? 'Active' : 'Disabled'}
-                        </span>
-                      </td>
-                      <td className="p-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStatus(c)}
-                          className={`px-2.5 py-1 text-[11px] font-medium rounded border transition-colors ${
-                            c.isActive
-                              ? 'text-stone-600 border-stone-300 hover:bg-stone-100'
-                              : 'text-emerald-700 border-emerald-300 hover:bg-emerald-50'
-                          }`}
-                        >
-                          {c.isActive ? 'Disable' : 'Enable'}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="flex flex-wrap gap-2 pt-2 border-t border-stone-100">
+              <button
+                type="button"
+                data-testid={`edit-category-btn-${cat.slug}`}
+                onClick={() => openEditModal(cat)}
+                className="min-h-[44px] flex-1 px-3 rounded border border-stone-300 text-[13px] font-semibold text-stone-800 cursor-pointer"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                data-testid={`merge-category-btn-${cat.slug}`}
+                onClick={() => openMergeModal(cat.id)}
+                className="min-h-[44px] flex-1 px-3 rounded border border-stone-300 text-[13px] font-semibold text-stone-800 cursor-pointer"
+              >
+                Merge
+              </button>
+              <button
+                type="button"
+                data-testid={`toggle-category-btn-${cat.slug}`}
+                onClick={() => handleArchiveToggle(cat)}
+                className="min-h-[44px] px-3 rounded border border-stone-300 text-[13px] font-semibold text-stone-700 cursor-pointer"
+              >
+                {cat.isActive ? 'Archive' : 'Restore'}
+              </button>
+            </div>
           </div>
         )}
-      </div>
+      />
 
-      {/* Create Category Modal */}
-      {isCreating && (
-        <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full overflow-hidden border border-stone-200">
-            <div className="px-6 py-4 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
-              <h3 className="font-serif text-lg font-semibold text-stone-900">
-                Add New Product Category
+      {/* Create / Edit Modal */}
+      {editorOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div
+            data-testid="category-editor-modal"
+            className="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden border border-stone-200 my-auto"
+          >
+            <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between">
+              <h3 className="font-serif text-lg font-bold text-stone-900">
+                {editingId ? `Edit Category: ${name}` : 'Create Category'}
               </h3>
               <button
                 type="button"
-                onClick={() => setIsCreating(false)}
-                className="text-stone-400 hover:text-stone-600 text-xl font-bold"
+                onClick={() => setEditorOpen(false)}
+                className="min-h-[40px] px-3 text-[13px] font-semibold text-stone-600 hover:text-stone-900 cursor-pointer"
               >
-                &times;
+                Close
               </button>
             </div>
 
-            <form onSubmit={handleCreateCategory} className="p-6 space-y-4">
+            <form onSubmit={handleSaveCategory} className="p-6 space-y-4 text-[13px]">
               <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Category Name *
-                </label>
+                <label className="block font-semibold text-stone-800 mb-1">Category Name *</label>
                 <input
                   type="text"
                   required
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="e.g. Temple Chuda Bangles"
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Silk Thread Bangles"
+                  data-testid="category-name-input"
+                  className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
                 />
+                {nearDuplicateCategory && (
+                  <div
+                    data-testid="category-dup-warning"
+                    className="mt-2 p-2.5 rounded border border-amber-300 bg-amber-50 text-amber-950 text-[13px]"
+                  >
+                    Similar category found: &ldquo;{nearDuplicateCategory.name}&rdquo;. You can merge duplicates cleanly from the Merge tool instead.
+                  </div>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                    URL Slug (Optional)
-                  </label>
+                  <label className="block font-semibold text-stone-800 mb-1">Sort Order</label>
                   <input
-                    type="text"
-                    value={newSlug}
-                    onChange={(e) => setNewSlug(e.target.value)}
-                    placeholder="temple-chuda-bangles"
-                    className="w-full text-xs font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                    type="number"
+                    min="0"
+                    value={displayOrder}
+                    onChange={(e) => setDisplayOrder(e.target.value)}
+                    data-testid="category-order-input"
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
                   />
                 </div>
+                {showHsnField && (
+                  <div>
+                    <label className="block font-semibold text-stone-800 mb-1">HSN Code</label>
+                    <input
+                      type="text"
+                      value={hsnCode}
+                      onChange={(e) => setHsnCode(e.target.value)}
+                      placeholder="7117"
+                      data-testid="category-hsn-input"
+                      className="w-full font-mono text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                    />
+                  </div>
+                )}
+              </div>
 
+              {!editingId && (
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                    HSN Code
+                  <label className="block font-semibold text-stone-800 mb-1">
+                    Web Link Path (Optional)
                   </label>
                   <input
                     type="text"
-                    value={newHsnCode}
-                    onChange={(e) => setNewHsnCode(e.target.value)}
-                    placeholder="7117"
-                    className="w-full text-xs font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                    value={slug}
+                    onChange={(e) => setSlug(e.target.value)}
+                    placeholder="silk-thread-bangles"
+                    className="w-full font-mono text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
                   />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-stone-800 mb-1">Category Image</label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-md border border-stone-300 bg-stone-50 hover:bg-stone-100 text-stone-800 font-semibold cursor-pointer">
+                    {uploadingImage ? 'Uploading...' : 'Upload Image'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      data-testid="category-image-file-input"
+                      onChange={(e) => handleImageUpload(e.target.files?.[0])}
+                      className="sr-only"
+                    />
+                  </label>
+                  {imageUrl && (
+                    <div className="flex items-center gap-2">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={imageUrl}
+                        alt="Category preview"
+                        data-testid="category-image-preview"
+                        className="w-12 h-12 rounded object-cover border border-stone-200"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setImageUrl('')}
+                        className="text-[13px] font-semibold text-rose-700 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Parent Category (Optional)
-                </label>
-                <select
-                  value={newParentId}
-                  onChange={(e) => setNewParentId(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none bg-white"
-                >
-                  <option value="">None (Top-level Root Category)</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Description
-                </label>
+                <label className="block font-semibold text-stone-800 mb-1">Description</label>
                 <textarea
                   rows={2}
-                  value={newDescription}
-                  onChange={(e) => setNewDescription(e.target.value)}
-                  placeholder="Artisanal glass bangles embedded with temple motifs..."
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Handwoven silk thread bangles with stone work..."
+                  className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-stone-200">
+              <div className="pt-4 flex justify-end gap-3 border-t border-stone-100">
                 <button
                   type="button"
-                  onClick={() => setIsCreating(false)}
-                  className="px-4 py-2 text-xs font-medium text-stone-600 hover:text-stone-900 border border-stone-300 rounded-lg hover:bg-stone-50"
+                  onClick={() => setEditorOpen(false)}
+                  className="min-h-[44px] px-4 py-2 rounded-md border border-stone-300 text-stone-700 font-semibold hover:bg-stone-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 text-xs font-medium text-white bg-brand-maroon hover:bg-brand-burgundy rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
+                  disabled={submitting || uploadingImage}
+                  data-testid="save-category-submit-btn"
+                  className="min-h-[44px] px-5 py-2 rounded-md bg-brand-maroon hover:bg-brand-maroon-dark text-white font-semibold disabled:opacity-50 cursor-pointer"
                 >
-                  {isSubmitting && <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white"></div>}
-                  <span>Create Category</span>
+                  {submitting
+                    ? 'Saving...'
+                    : editingId
+                      ? 'Save Changes'
+                      : 'Create Category'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Merge Categories Modal */}
+      {mergeOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div
+            data-testid="merge-categories-modal"
+            className="bg-white rounded-xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200 my-auto"
+          >
+            <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between">
+              <h3 className="font-serif text-lg font-bold text-stone-900">Merge Categories</h3>
+              <button
+                type="button"
+                onClick={() => setMergeOpen(false)}
+                className="min-h-[40px] px-3 text-[13px] font-semibold text-stone-600 hover:text-stone-900 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <form onSubmit={handleMergeSubmit} className="p-6 space-y-4 text-[13px]">
+              <p className="text-stone-700 leading-relaxed">
+                All pieces and sub-categories in the source category will move into the destination category, and the source category will be archived.
+              </p>
+              <div>
+                <label className="block font-semibold text-stone-800 mb-1">
+                  Category to Move &amp; Archive (Source)
+                </label>
+                <select
+                  value={mergeSourceId}
+                  onChange={(e) => setMergeSourceId(e.target.value)}
+                  data-testid="merge-source-select"
+                  className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+                >
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name} ({cat.productCount ?? 0} pieces)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-stone-800 mb-1">
+                  Destination Category (Keeps Pieces)
+                </label>
+                <select
+                  value={mergeTargetId}
+                  onChange={(e) => setMergeTargetId(e.target.value)}
+                  data-testid="merge-target-select"
+                  className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+                >
+                  {categories
+                    .filter((cat) => cat.id !== mergeSourceId)
+                    .map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name} ({cat.productCount ?? 0} pieces)
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="pt-4 flex justify-end gap-3 border-t border-stone-100">
+                <button
+                  type="button"
+                  onClick={() => setMergeOpen(false)}
+                  className="min-h-[44px] px-4 py-2 rounded-md border border-stone-300 text-stone-700 font-semibold hover:bg-stone-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={merging || !mergeSourceId || !mergeTargetId || mergeSourceId === mergeTargetId}
+                  data-testid="confirm-merge-categories-btn"
+                  className="min-h-[44px] px-5 py-2 rounded-md bg-brand-maroon hover:bg-brand-maroon-dark text-white font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {merging ? 'Merging...' : 'Merge & Archive Source'}
                 </button>
               </div>
             </form>

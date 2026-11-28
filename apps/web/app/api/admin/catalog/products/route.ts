@@ -25,6 +25,20 @@ export async function GET(request: NextRequest) {
       conflictProductName: existing?.product?.name || null,
     });
   }
+  if (request.nextUrl.searchParams.get('list') === 'summary') {
+    const products = await prisma.product.findMany({
+      where: { status: { not: 'ARCHIVED' } },
+      orderBy: [{ name: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        pricePaise: true,
+        status: true,
+      },
+    });
+    return NextResponse.json({ success: true, products });
+  }
   return NextResponse.json({ ok: true });
 }
 

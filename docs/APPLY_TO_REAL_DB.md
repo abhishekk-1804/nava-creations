@@ -39,6 +39,7 @@ Migrations included on `feat/nava-v2`:
 6. `packages/db/prisma/migrations/2026112703_v5_part3_cod_and_payment_methods/migration.sql` — V5 Part 3 additive COD courier remittance columns on `payments` (`cod_remittance_status`, `cod_remittance_ref`, `cod_remitted_at`, `cod_remitted_paise`, `cod_remitted_by_user_id`).
 7. `packages/db/prisma/migrations/2026112704_v5_part5_owner_alerts/migration.sql` — V5 Part 5 `admin_notifications` table with `nava_app_all` RLS policy.
 8. `packages/db/prisma/migrations/2026112801_v5_finish_notifications/migration.sql` — V5 Finish Step 2 additive columns on `admin_notifications` (`event_key`, `occurrence_count`, `read_at`, `is_test`, `updated_at`) plus deduplication & test-suppression indexes.
+9. `packages/db/prisma/migrations/2026112802_v5_finish_step4_ops/migration.sql` — V5 Finish Step 4 enquiry enum transition (`WON` → `ACCEPTED` unless already converted via quote order → `CONVERTED`; `CLOSED` → `LOST`), enquiry CRM columns (`assigned_to_user_id`, `follow_up_at`, `internal_notes`), `categories` (`image_url`, `display_order`), and `collections` (`publish_at`).
 
 ```bash
 # Apply to target real database using DIRECT_URL (nava_migrator / table owner)

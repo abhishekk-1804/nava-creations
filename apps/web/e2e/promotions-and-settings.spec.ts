@@ -179,7 +179,12 @@ test.describe('Work Packages E2E: Promotions, Studio Settings, Taxonomy & Fulfil
     expect(getData.success).toBe(true);
     expect(Array.isArray(getData.collections)).toBe(true);
 
-    // POST create collection
+    // POST create collection (pick unique displayOrder above current collections and clean up after verification)
+    const maxDisplayOrder = (getData.collections || []).reduce(
+      (max: number, c: { displayOrder?: number }) =>
+        typeof c.displayOrder === 'number' && c.displayOrder > max ? c.displayOrder : max,
+      0
+    );
     const uniqueSlug = `test-col-${Date.now()}`;
     const createRes = await request.post('/api/admin/catalog/collections', {
       headers: { Cookie: cookieHeader },
@@ -187,7 +192,7 @@ test.describe('Work Packages E2E: Promotions, Studio Settings, Taxonomy & Fulfil
         name: 'Festive Diwali Edit 2026',
         slug: uniqueSlug,
         description: 'Curated auspicious deepavali gold thread bangles',
-        displayOrder: 10,
+        displayOrder: maxDisplayOrder + 1,
         status: 'PUBLISHED',
       },
     });
@@ -207,6 +212,12 @@ test.describe('Work Packages E2E: Promotions, Studio Settings, Taxonomy & Fulfil
     expect(patchRes.status()).toBe(200);
     const patchData = await patchRes.json();
     expect(patchData.collection.status).toBe('DRAFT');
+
+    // Archive temporary test collection so repeated --no-seed runs stay tidy
+    await request.patch(`/api/admin/catalog/collections/${colId}`, {
+      headers: { Cookie: cookieHeader },
+      data: { status: 'ARCHIVED' },
+    });
   });
 
   // ---------------------------------------------------------------------------

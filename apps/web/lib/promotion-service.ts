@@ -349,14 +349,28 @@ export class PromotionService {
         });
 
         if (existing) {
+          if (updates.type === 'PERCENTAGE' && updates.value !== undefined && (updates.value <= 0 || updates.value > 100)) {
+            throw new ValidationError('Percentage discount value must be between 1% and 100%.');
+          }
+          if (updates.type === 'FLAT_AMOUNT' && updates.value !== undefined && updates.value <= 0) {
+            throw new ValidationError('Flat discount amount must be greater than zero.');
+          }
           const updated = await prisma.coupon.update({
             where: { id: existing.id },
             data: {
               ...(updates.isActive !== undefined ? { isActive: updates.isActive } : {}),
-              ...(updates.description ? { description: updates.description.trim() } : {}),
+              ...(updates.description !== undefined ? { description: updates.description.trim() } : {}),
+              ...(updates.type !== undefined ? { type: updates.type } : {}),
+              ...(updates.value !== undefined ? { value: updates.value } : {}),
               ...(updates.minOrderPaise !== undefined ? { minOrderPaise: updates.minOrderPaise } : {}),
               ...(updates.maxDiscountPaise !== undefined ? { maxDiscountPaise: updates.maxDiscountPaise } : {}),
               ...(updates.usageLimit !== undefined ? { usageLimit: updates.usageLimit } : {}),
+              ...(updates.validFrom !== undefined
+                ? { validFrom: updates.validFrom ? new Date(updates.validFrom) : null }
+                : {}),
+              ...(updates.validUntil !== undefined
+                ? { validUntil: updates.validUntil ? new Date(updates.validUntil) : null }
+                : {}),
             },
           });
 

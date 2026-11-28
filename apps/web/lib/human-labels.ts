@@ -85,10 +85,8 @@ export const ENQUIRY_STATUS_LABELS: Record<string, string> = {
   CONTACTED: 'Contacted',
   QUOTED: 'Quoted',
   ACCEPTED: 'Accepted',
-  WON: 'Accepted',
   CONVERTED: 'Converted',
   LOST: 'Lost',
-  CLOSED: 'Lost',
 };
 
 export function humanizeEnquiryStatus(status?: string | null): string {

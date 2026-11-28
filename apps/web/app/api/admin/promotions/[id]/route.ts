@@ -19,8 +19,13 @@ export async function PATCH(
     const updated = await PromotionService.updateCoupon(id, {
       isActive: body.isActive,
       description: body.description,
+      type: body.type,
+      value: body.value,
       minOrderPaise: body.minOrderPaise,
       maxDiscountPaise: body.maxDiscountPaise,
+      usageLimit: body.usageLimit,
+      validFrom: body.validFrom,
+      validUntil: body.validUntil,
     });
 
     return NextResponse.json({

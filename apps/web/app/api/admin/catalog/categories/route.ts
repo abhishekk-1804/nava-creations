@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
 import { CatalogService, DatabaseUnavailableError } from '@/lib/catalog-service';
+import { SettingsService } from '@/lib/settings-service';
+import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
 import { ValidationError, ConflictError, NotFoundError } from '@nava/shared';
 
 export async function GET(request: NextRequest) {
@@ -13,8 +16,15 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const categories = await CatalogService.getAllCategoriesFlat(true);
-    return NextResponse.json({ success: true, categories });
+    const [categories, settings] = await Promise.all([
+      CatalogService.getAllCategoriesFlat(true),
+      SettingsService.getSettings(),
+    ]);
+    return NextResponse.json({
+      success: true,
+      categories,
+      gstStatus: settings.gstStatus,
+    });
   } catch (error) {
     if (error instanceof DatabaseUnavailableError) {
       return NextResponse.json(
@@ -39,6 +49,18 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const category = await CatalogService.createCategory(body);
+    await prisma.auditLog
+      .create({
+        data: {
+          userId: session.userId,
+          action: 'CATEGORY_CREATED',
+          entity: 'CATEGORY',
+          entityId: category.id,
+          newValues: { name: category.name, slug: category.slug, displayOrder: category.displayOrder ?? 0 },
+        },
+      })
+      .catch(() => {});
+    revalidateCatalogPaths();
     return NextResponse.json({ success: true, category }, { status: 201 });
   } catch (error) {
     if (error instanceof DatabaseUnavailableError) {

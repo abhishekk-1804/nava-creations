@@ -13,7 +13,10 @@ export interface AdminEnquiryDto {
   eventDate?: string | null;
   bangleSize?: string | null;
   notes: string;
-  status: 'NEW' | 'CONTACTED' | 'CONVERTED' | 'CLOSED';
+  status: 'NEW' | 'CONTACTED' | 'QUOTED' | 'ACCEPTED' | 'CONVERTED' | 'LOST';
+  assignedToUserId?: string | null;
+  followUpAt?: Date | string | null;
+  internalNotes?: string | null;
   whatsappUrl?: string | null;
   emailSent: boolean;
   createdAt: Date;
@@ -108,7 +111,7 @@ export async function GET(request: NextRequest) {
           ];
         }
 
-        const [enquiries, totalCount] = await Promise.all([
+        const [enquiries, totalCount, staffMembers] = await Promise.all([
           prisma.enquiry.findMany({
             where: whereClause,
             include: {
@@ -140,6 +143,14 @@ export async function GET(request: NextRequest) {
             take: pageSize,
           }),
           prisma.enquiry.count({ where: whereClause }),
+          prisma.user.findMany({
+            where: {
+              isActive: true,
+              role: { in: ['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR'] },
+            },
+            orderBy: { name: 'asc' },
+            select: { id: true, name: true, role: true },
+          }),
         ]);
 
         const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
@@ -147,6 +158,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({
           success: true,
           enquiries,
+          staffMembers,
           total: enquiries.length,
           totalCount,
           page,

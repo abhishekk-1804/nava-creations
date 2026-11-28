@@ -620,7 +620,7 @@ export default function AdminSettingsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  UPI VPA / Virtual ID *
+                  UPI ID *
                 </label>
                 <input
                   type="text"
@@ -629,16 +629,16 @@ export default function AdminSettingsPage() {
                   onChange={(e) => setUpiVpa(e.target.value)}
                   placeholder="studio@bankupi"
                   data-testid="admin-upi-vpa-input"
-                  className="w-full text-xs font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                  className="w-full text-[13px] font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
                 />
-                <span className="text-xs text-stone-600 mt-1 block">
-                  Active source of truth: Studio Settings (database). Dynamic order-locked QR codes are generated from this VPA.
+                <span className="text-[13px] text-stone-600 mt-1 block">
+                  Customers pay directly into your studio UPI account. Order-locked QR codes generate automatically at checkout.
                 </span>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Merchant Account Name *
+                  Account Holder Name *
                 </label>
                 <input
                   type="text"
@@ -646,31 +646,31 @@ export default function AdminSettingsPage() {
                   value={merchantName}
                   onChange={(e) => setMerchantName(e.target.value)}
                   placeholder="NAVA CREATIONS"
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                  className="w-full text-[13px] border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
                 />
-                <span className="text-[10px] text-stone-400 mt-1 block">
-                  Legal recipient name that customers see in GPay/PhonePe/Paytm.
+                <span className="text-[13px] text-stone-600 mt-1 block">
+                  Business name customers see in GPay, PhonePe, or Paytm when paying.
                 </span>
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Optional Fallback QR Reference URL (Dynamic QR Always Primary)
+                Static QR Backup Image Link (Optional)
               </label>
               <input
                 type="text"
                 value={merchantQrUrl}
                 onChange={(e) => setMerchantQrUrl(e.target.value)}
-                placeholder="Auto-generated dynamic QR per order"
-                className="w-full text-xs font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                placeholder="Leave blank to use automatic order-locked QR codes"
+                className="w-full text-[13px] font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
               />
-              <span className="text-xs text-stone-600 mt-1 block">
-                Storefront payment pages generate dynamic amount- and order-locked QR codes directly from your Merchant UPI VPA.
+              <span className="text-[13px] text-stone-600 mt-1 block">
+                Checkout creates a fresh QR code with the exact order total and reference automatically. Only add a static image URL if needed as a backup.
               </span>
               {merchantQrUrl.trim() && (
-                <div className="mt-2 p-2.5 rounded border border-amber-300 bg-amber-50 text-amber-900 text-xs">
-                  Warning: Static QR images carry no order amount or order reference. Keep blank in production unless strictly needed.
+                <div className="mt-2 p-2.5 rounded border border-amber-300 bg-amber-50 text-amber-900 text-[13px]">
+                  Note: Static QR images do not pre-fill the order amount or reference. Keep this blank for everyday studio orders.
                 </div>
               )}
             </div>
@@ -684,12 +684,12 @@ export default function AdminSettingsPage() {
                 onChange={(e) => setIsMerchantConfirmed(e.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-stone-300 text-brand-maroon focus:ring-brand-maroon cursor-pointer"
               />
-              <div className="text-xs">
+              <div className="text-[13px]">
                 <label htmlFor="isMerchantConfirmed" className="font-semibold text-stone-900 cursor-pointer block">
-                  Live Production Merchant Account Confirmation
+                  Studio UPI Account Verified
                 </label>
-                <p className="text-stone-500 mt-0.5 leading-relaxed">
-                  Checking this confirms the business owner has completed ₹1 test transfers, verified transaction reflections in the studio bank statement, and authorized live customers to pay directly to this VPA.
+                <p className="text-stone-600 mt-0.5 leading-relaxed">
+                  Tick this after completing a ₹1 test transfer and confirming the credit appears in the studio bank statement.
                 </p>
               </div>
             </div>

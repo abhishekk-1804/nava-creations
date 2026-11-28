@@ -68,10 +68,22 @@ export interface CategoryDto {
   name: string;
   slug: string;
   description: string | null;
+  imageUrl?: string | null;
+  displayOrder?: number;
+  productCount?: number;
   parentId: string | null;
   hsnCode?: string | null;
   isActive: boolean;
   children?: CategoryDto[];
+}
+
+export interface CollectionProductItemDto {
+  id: string;
+  name: string;
+  slug: string;
+  pricePaise: number;
+  status: ProductStatus;
+  displayOrder: number;
 }
 
 export interface CollectionDto {
@@ -82,7 +94,9 @@ export interface CollectionDto {
   coverImageUrl: string | null;
   status: CollectionStatus;
   displayOrder: number;
+  publishAt?: string | null;
   productCount?: number;
+  products?: CollectionProductItemDto[];
 }
 
 export interface ProductQueryOptions {

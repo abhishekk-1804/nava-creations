@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
 import { CatalogService, DatabaseUnavailableError } from '@/lib/catalog-service';
+import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
 import { ValidationError, ConflictError, NotFoundError } from '@nava/shared';
 
 export async function PATCH(
@@ -20,6 +22,22 @@ export async function PATCH(
   try {
     const body = await request.json();
     const category = await CatalogService.updateCategory(id, body);
+    await prisma.auditLog
+      .create({
+        data: {
+          userId: session.userId,
+          action: 'CATEGORY_UPDATED',
+          entity: 'CATEGORY',
+          entityId: category.id,
+          newValues: {
+            name: category.name,
+            isActive: category.isActive,
+            displayOrder: category.displayOrder ?? 0,
+          },
+        },
+      })
+      .catch(() => {});
+    revalidateCatalogPaths();
     return NextResponse.json({ success: true, category });
   } catch (error) {
     if (error instanceof DatabaseUnavailableError) {

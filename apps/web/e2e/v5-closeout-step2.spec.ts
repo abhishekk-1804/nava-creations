@@ -269,7 +269,7 @@ test.describe('NAVA V5 Close-Out Step 2 — Catalog, Media, COD Allowlist, Bulk 
     }
   });
 
-  test('4. Enquiries Convert button gated to WON & Settings exposes Secondary WhatsApp + Bulk-Tier Margin Warning', async ({
+  test('4. Enquiries Convert button gated to ACCEPTED & Settings exposes Secondary WhatsApp + Bulk-Tier Margin Warning', async ({
     page,
     request,
   }) => {
@@ -290,7 +290,7 @@ test.describe('NAVA V5 Close-Out Step 2 — Catalog, Media, COD Allowlist, Bulk 
     await page.click('button:has-text("Authenticate Studio Session")');
     await expect(page).toHaveURL(/\/admin$/, { timeout: 15000 });
 
-    // Enquiries: new enquiry starts as NEW -> Convert button should NOT be rendered until WON
+    // Enquiries: new enquiry starts as NEW -> Convert button should NOT be rendered until ACCEPTED
     await page.goto(`${BASE}/admin/enquiries`, { waitUntil: 'domcontentloaded' });
     const row = page.locator('tr', { hasText: enquiryNumber }).first();
     await expect(row).toBeVisible({ timeout: 10000 });

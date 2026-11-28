@@ -1,371 +1,802 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
-import { TagIcon, ExternalLinkIcon, PlusIcon, RefreshCwIcon, AlertCircleIcon } from '@/components/admin-icons';
-import { humanizeProductStatus } from '@/lib/human-labels';
-import { CheckIcon } from '@/components/icons';
-import { CollectionDto, CollectionStatus } from '@nava/domain';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+
+interface CollectionProductItem {
+  id: string;
+  name: string;
+  slug: string;
+  pricePaise: number;
+  status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+  displayOrder: number;
+}
+
+interface CollectionItem {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  coverImageUrl: string | null;
+  status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+  displayOrder: number;
+  publishAt?: string | null;
+  productCount?: number;
+  products?: CollectionProductItem[];
+}
+
+interface ProductSummary {
+  id: string;
+  name: string;
+  slug: string;
+  pricePaise: number;
+  status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+}
+
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
+
+function toDateTimeLocal(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatIstDateTime(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Kolkata',
+  });
+}
 
 export default function AdminCollectionsPage() {
-  const [collections, setCollections] = useState<CollectionDto[]>([]);
+  const [collections, setCollections] = useState<CollectionItem[]>([]);
+  const [catalogProducts, setCatalogProducts] = useState<ProductSummary[]>([]);
   const [loading, setLoading] = useState(true);
-  const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PUBLISHED' | 'SCHEDULED' | 'DRAFT' | 'ARCHIVED'>('ALL');
+  const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // New Collection Modal State
-  const [isCreating, setIsCreating] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newSlug, setNewSlug] = useState('');
-  const [newDescription, setNewDescription] = useState('');
-  const [newCoverImageUrl, setNewCoverImageUrl] = useState('');
-  const [newDisplayOrder, setNewDisplayOrder] = useState('1');
-  const [newStatus, setNewStatus] = useState<CollectionStatus>('PUBLISHED');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  // Modal state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [slug, setSlug] = useState('');
+  const [description, setDescription] = useState('');
+  const [coverImageUrl, setCoverImageUrl] = useState('');
+  const [status, setStatus] = useState<'DRAFT' | 'PUBLISHED' | 'ARCHIVED'>('DRAFT');
+  const [displayOrder, setDisplayOrder] = useState('1');
+  const [publishAt, setPublishAt] = useState('');
+  const [orderedProductIds, setOrderedProductIds] = useState<string[]>([]);
+  const [productSearch, setProductSearch] = useState('');
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const fetchCollections = async () => {
+  const fetchAll = useCallback(async () => {
     setLoading(true);
-    setErrorMessage(null);
     try {
-      const res = await fetch('/api/admin/catalog/collections');
-      if (res.ok) {
-        const data = await res.json();
+      const [colRes, prodRes] = await Promise.all([
+        fetch('/api/admin/catalog/collections'),
+        fetch('/api/admin/catalog/products?list=summary'),
+      ]);
+      if (colRes.ok) {
+        const data = await colRes.json();
         setCollections(data.collections || []);
-      } else {
-        setErrorMessage('Failed to load collections.');
       }
-    } catch (_e) {
-      setErrorMessage('Network error loading collections.');
+      if (prodRes.ok) {
+        const pData = await prodRes.json();
+        setCatalogProducts(pData.products || []);
+      }
+    } catch {
+      // handled in UI
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchCollections();
   }, []);
 
-  const handleToggleStatus = async (col: CollectionDto) => {
-    setErrorMessage(null);
-    const nextStatus: CollectionStatus = col.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED';
+  useEffect(() => {
+    fetchAll();
+  }, [fetchAll]);
+
+  const nonArchivedCollections = useMemo(
+    () => collections.filter((c) => c.status !== 'ARCHIVED'),
+    [collections]
+  );
+
+  const nextAvailableOrder = useMemo(() => {
+    const max = nonArchivedCollections.reduce(
+      (m, c) => (c.displayOrder > m ? c.displayOrder : m),
+      0
+    );
+    return max + 1;
+  }, [nonArchivedCollections]);
+
+  const duplicateNameMatch = useMemo(() => {
+    const trimmed = name.trim().toLowerCase();
+    if (!trimmed) return null;
+    return (
+      collections.find(
+        (c) => c.id !== editingId && c.name.trim().toLowerCase() === trimmed
+      ) || null
+    );
+  }, [collections, editingId, name]);
+
+  const displayOrderConflict = useMemo(() => {
+    if (status === 'ARCHIVED') return null;
+    const parsed = parseInt(displayOrder, 10);
+    if (!Number.isFinite(parsed) || parsed < 0) return null;
+    return (
+      nonArchivedCollections.find(
+        (c) => c.id !== editingId && c.displayOrder === parsed
+      ) || null
+    );
+  }, [nonArchivedCollections, editingId, displayOrder, status]);
+
+  const openCreateModal = () => {
+    setEditingId(null);
+    setName('');
+    setSlug('');
+    setDescription('');
+    setCoverImageUrl('');
+    setStatus('DRAFT');
+    setDisplayOrder(String(nextAvailableOrder));
+    setPublishAt('');
+    setOrderedProductIds([]);
+    setProductSearch('');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (col: CollectionItem) => {
+    setEditingId(col.id);
+    setName(col.name);
+    setSlug(col.slug);
+    setDescription(col.description || '');
+    setCoverImageUrl(col.coverImageUrl || '');
+    setStatus(col.status);
+    setDisplayOrder(String(col.displayOrder));
+    setPublishAt(toDateTimeLocal(col.publishAt));
+    setOrderedProductIds((col.products || []).map((p) => p.id));
+    setProductSearch('');
+    setModalOpen(true);
+  };
+
+  const handleCoverUpload = async (file: File | undefined) => {
+    if (!file) return;
+    if (!ALLOWED_TYPES.has(file.type)) {
+      setMessage({ type: 'err', text: 'Only JPG, PNG, WebP, or AVIF images are allowed.' });
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setMessage({ type: 'err', text: 'Cover photo must be 8 MB or smaller.' });
+      return;
+    }
+    setUploadingCover(true);
+    setMessage(null);
     try {
-      const res = await fetch(`/api/admin/catalog/collections/${col.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus }),
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/admin/media/upload', {
+        method: 'POST',
+        body: formData,
       });
       const data = await res.json();
-      if (res.ok) {
-        setActionMessage(`Collection "${col.name}" is now ${nextStatus}.`);
-        fetchCollections();
-        setTimeout(() => setActionMessage(null), 3500);
+      if (!res.ok || !data.image?.url) {
+        setMessage({ type: 'err', text: data.error || 'Could not upload cover photo.' });
       } else {
-        setErrorMessage(data.error || 'Failed to update collection status.');
+        setCoverImageUrl(data.image.cardUrl || data.image.url);
       }
-    } catch (_e) {
-      setErrorMessage('Network error updating collection status.');
+    } catch {
+      setMessage({ type: 'err', text: 'Upload failed. Please try again.' });
+    } finally {
+      setUploadingCover(false);
     }
   };
 
-  const handleCreateCollection = async (e: React.FormEvent) => {
+  const handleSaveCollection = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMessage(null);
-    if (!newName.trim()) {
-      setErrorMessage('Please provide a collection title.');
-      return;
-    }
+    if (displayOrderConflict) return;
+    setSubmitting(true);
+    setMessage(null);
 
-    setIsSubmitting(true);
     try {
-      const res = await fetch('/api/admin/catalog/collections', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: newName.trim(),
-          slug: newSlug.trim() || undefined,
-          description: newDescription.trim() || undefined,
-          coverImageUrl: newCoverImageUrl.trim() || undefined,
-          displayOrder: parseInt(newDisplayOrder, 10) || 1,
-          status: newStatus,
-        }),
-      });
+      const parsedOrder = Math.max(0, parseInt(displayOrder, 10) || 1);
+      const payload = {
+        name: name.trim(),
+        ...(editingId ? {} : { slug: slug.trim() || undefined }),
+        description: description.trim() || undefined,
+        coverImageUrl: coverImageUrl.trim() || undefined,
+        status,
+        displayOrder: parsedOrder,
+        publishAt: publishAt ? new Date(publishAt).toISOString() : null,
+        productIds: orderedProductIds,
+      };
 
+      const res = await fetch(
+        editingId
+          ? `/api/admin/catalog/collections/${editingId}`
+          : '/api/admin/catalog/collections',
+        {
+          method: editingId ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }
+      );
       const data = await res.json();
-      if (res.ok) {
-        setActionMessage(`Collection "${newName}" created successfully.`);
-        setIsCreating(false);
-        setNewName('');
-        setNewSlug('');
-        setNewDescription('');
-        setNewCoverImageUrl('');
-        setNewDisplayOrder('1');
-        setNewStatus('PUBLISHED');
-        fetchCollections();
-        setTimeout(() => setActionMessage(null), 4000);
+      if (!res.ok) {
+        setMessage({ type: 'err', text: data.error || 'Could not save collection.' });
       } else {
-        setErrorMessage(data.error || 'Failed to create collection.');
+        setMessage({
+          type: 'ok',
+          text: editingId
+            ? `Updated "${data.collection?.name || name}" cleanly.`
+            : `Created "${data.collection?.name || name}" cleanly.`,
+        });
+        setModalOpen(false);
+        await fetchAll();
       }
-    } catch (_e) {
-      setErrorMessage('Network error creating collection.');
+    } catch {
+      setMessage({ type: 'err', text: 'Network error saving collection.' });
     } finally {
-      setIsSubmitting(false);
+      setSubmitting(false);
     }
+  };
+
+  const handleSwapOrder = async (colId: string, peerId: string) => {
+    try {
+      const res = await fetch(`/api/admin/catalog/collections/${colId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ swapWithCollectionId: peerId }),
+      });
+      if (res.ok) {
+        await fetchAll();
+      }
+    } catch {
+      setMessage({ type: 'err', text: 'Could not reorder collections.' });
+    }
+  };
+
+  const handleStatusChange = async (col: CollectionItem, nextStatus: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED') => {
+    const res = await fetch(`/api/admin/catalog/collections/${col.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setMessage({ type: 'err', text: data.error || 'Could not update collection status.' });
+    } else {
+      await fetchAll();
+    }
+  };
+
+  const productMap = useMemo(() => {
+    const map = new Map<string, ProductSummary>();
+    for (const p of catalogProducts) map.set(p.id, p);
+    return map;
+  }, [catalogProducts]);
+
+  const availableProductsToPick = useMemo(() => {
+    const picked = new Set(orderedProductIds);
+    const q = productSearch.trim().toLowerCase();
+    return catalogProducts
+      .filter((p) => !picked.has(p.id) && (!q || p.name.toLowerCase().includes(q)))
+      .slice(0, 20);
+  }, [catalogProducts, orderedProductIds, productSearch]);
+
+  const filteredCollections = useMemo(() => {
+    const now = Date.now();
+    return collections.filter((c) => {
+      const isFuture = Boolean(c.publishAt && new Date(c.publishAt).getTime() > now);
+      if (statusFilter === 'SCHEDULED') return c.status === 'PUBLISHED' && isFuture;
+      if (statusFilter === 'PUBLISHED') return c.status === 'PUBLISHED' && !isFuture;
+      if (statusFilter === 'DRAFT') return c.status === 'DRAFT';
+      if (statusFilter === 'ARCHIVED') return c.status === 'ARCHIVED';
+      return true;
+    });
+  }, [collections, statusFilter]);
+
+  const moveProductInPicker = (index: number, dir: -1 | 1) => {
+    const target = index + dir;
+    if (target < 0 || target >= orderedProductIds.length) return;
+    const copy = [...orderedProductIds];
+    const tmp = copy[index]!;
+    copy[index] = copy[target]!;
+    copy[target] = tmp;
+    setOrderedProductIds(copy);
   };
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-200 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-medium text-stone-900">
-            Merchandising Collections
-          </h1>
-          <p className="text-xs text-stone-500 mt-1">
-            Curate wedding edits, festive return gift showcases, and editorial homepage banners.
+          <h1 className="font-serif text-2xl font-bold text-stone-900">Curated Collections</h1>
+          <p className="text-[13px] text-stone-600 mt-1">
+            Organize seasonal lookbooks with cover photography, scheduled launch times, and custom piece ordering.
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={fetchCollections}
-            className="p-2 border border-stone-300 rounded hover:bg-stone-50 text-stone-600 transition-colors"
-            title="Refresh collections"
-          >
-            <RefreshCwIcon className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsCreating(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-brand-maroon text-white text-xs font-medium rounded-lg hover:bg-brand-burgundy transition-colors shadow-sm"
-          >
-            <PlusIcon className="w-4 h-4" />
-            <span>New Collection</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          data-testid="open-create-collection-btn"
+          onClick={openCreateModal}
+          className="min-h-[44px] px-5 py-2.5 bg-brand-maroon hover:bg-brand-maroon-dark text-white rounded-md text-[13px] font-semibold shadow-sm transition-colors cursor-pointer"
+        >
+          + Create Collection
+        </button>
       </div>
 
-      {/* Action Notification */}
-      {actionMessage && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs p-3 rounded-lg flex items-center gap-2 shadow-sm">
-          <CheckIcon className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-          <span>{actionMessage}</span>
+      {message && (
+        <div
+          className={`p-3 rounded-lg text-[13px] border ${
+            message.type === 'ok'
+              ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+              : 'bg-rose-50 text-rose-900 border-rose-200'
+          }`}
+        >
+          {message.text}
         </div>
       )}
 
-      {/* Error Notification */}
-      {errorMessage && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 text-xs p-3 rounded-lg flex items-center gap-2 shadow-sm">
-          <AlertCircleIcon className="w-4 h-4 text-rose-600 flex-shrink-0" />
-          <span>{errorMessage}</span>
-        </div>
-      )}
+      {/* Filter pills */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {(
+          [
+            { key: 'ALL', label: 'All' },
+            { key: 'PUBLISHED', label: 'Live' },
+            { key: 'SCHEDULED', label: 'Scheduled' },
+            { key: 'DRAFT', label: 'Draft' },
+            { key: 'ARCHIVED', label: 'Archived' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setStatusFilter(tab.key)}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap cursor-pointer ${
+              statusFilter === tab.key
+                ? 'bg-brand-maroon text-white'
+                : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
       {loading ? (
-        <div className="p-12 text-center text-xs text-stone-500">
-          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-brand-maroon mx-auto mb-2"></div>
-          Loading merchandising collections...
+        <div className="bg-white rounded-xl border border-stone-200 p-10 text-center text-[13px] text-stone-600">
+          Loading curated collections...
         </div>
-      ) : collections.length === 0 ? (
-        <div className="p-12 text-center text-xs text-stone-500 bg-white rounded-xl border border-stone-200">
-          No collections created yet. Click &quot;New Collection&quot; to curate an editorial edit.
+      ) : filteredCollections.length === 0 ? (
+        <div className="bg-white rounded-xl border border-stone-200 p-10 text-center text-[13px] text-stone-600">
+          No collections found for this filter.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {collections.map((col) => (
-            <div
-              key={col.id}
-              className="bg-white rounded-xl border border-stone-200 overflow-hidden shadow-sm flex flex-col justify-between"
-            >
-              <div>
-                <div className="h-40 bg-stone-100 overflow-hidden relative">
-                  {col.coverImageUrl ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={col.coverImageUrl}
-                      alt={col.name}
-                      className="w-full h-full object-cover"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = '/branding/nava-product-placeholder.jpg';
-                      }}
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-stone-300">
-                      <TagIcon className="w-8 h-8" />
-                    </div>
-                  )}
-                  <div className="absolute top-2 right-2">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                        col.status === 'PUBLISHED'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {humanizeProductStatus(col.status)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-5">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] uppercase font-semibold text-brand-darkGold block">
-                      Display Order #{col.displayOrder}
-                    </span>
-                    {col.productCount !== undefined && (
-                      <span className="text-[11px] text-stone-400">
-                        {col.productCount} products
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredCollections.map((col, idx) => {
+            const isScheduledFuture =
+              col.status === 'PUBLISHED' &&
+              col.publishAt &&
+              new Date(col.publishAt).getTime() > Date.now();
+            const prevCol = idx > 0 ? filteredCollections[idx - 1] : null;
+            const nextCol = idx < filteredCollections.length - 1 ? filteredCollections[idx + 1] : null;
+            return (
+              <div
+                key={col.id}
+                data-testid={`collection-card-${col.slug}`}
+                className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden flex flex-col justify-between hover:border-brand-gold transition-colors"
+              >
+                <div>
+                  <div className="h-44 bg-stone-100 relative overflow-hidden">
+                    {col.coverImageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={col.coverImageUrl}
+                        alt={col.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-[13px] text-stone-600 font-medium">
+                        No Cover Photo
+                      </div>
+                    )}
+                    <div className="absolute top-3 left-3">
+                      <span className="text-[12px] font-mono font-bold px-2.5 py-1 rounded bg-white/95 text-stone-900 shadow-sm">
+                        Order #{col.displayOrder}
                       </span>
+                    </div>
+                    <div className="absolute top-3 right-3">
+                      <span
+                        className={`text-[12px] font-semibold px-2.5 py-1 rounded shadow-sm ${
+                          isScheduledFuture
+                            ? 'bg-sky-700 text-white'
+                            : col.status === 'PUBLISHED'
+                              ? 'bg-emerald-700 text-white'
+                              : col.status === 'ARCHIVED'
+                                ? 'bg-stone-700 text-white'
+                                : 'bg-amber-100 text-amber-950'
+                        }`}
+                      >
+                        {isScheduledFuture
+                          ? 'Scheduled'
+                          : col.status === 'PUBLISHED'
+                            ? 'Published'
+                            : col.status === 'ARCHIVED'
+                              ? 'Archived'
+                              : 'Draft'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="p-5 space-y-2">
+                    <h3 className="font-serif text-lg font-bold text-stone-900">{col.name}</h3>
+                    <p className="text-[13px] text-stone-600 font-mono">/collections/{col.slug}</p>
+                    <p className="text-[13px] text-stone-700 line-clamp-2 min-h-[38px]">
+                      {col.description || 'Curated collection of handmade pieces.'}
+                    </p>
+                    {col.publishAt && (
+                      <p className="text-[12px] text-sky-800 font-medium">
+                        Launch schedule: {formatIstDateTime(col.publishAt)}
+                      </p>
+                    )}
+                    {col.products && col.products.length > 0 && (
+                      <p className="text-[12px] text-stone-600">
+                        Top piece: {col.products[0]!.name}
+                      </p>
                     )}
                   </div>
-                  <h3 className="font-serif text-lg font-medium text-stone-900">{col.name}</h3>
-                  <p className="text-xs text-stone-500 mt-1 line-clamp-2">
-                    {col.description || 'No description provided.'}
-                  </p>
+                </div>
+
+                <div className="px-5 py-3.5 bg-stone-50 border-t border-stone-200 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[13px] font-semibold text-stone-800">
+                    {col.productCount || 0} pieces
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {prevCol && col.status !== 'ARCHIVED' && prevCol.status !== 'ARCHIVED' && (
+                      <button
+                        type="button"
+                        onClick={() => handleSwapOrder(col.id, prevCol.id)}
+                        className="min-h-[36px] px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-800 text-[12px] font-semibold cursor-pointer"
+                        title="Move earlier"
+                      >
+                        Up
+                      </button>
+                    )}
+                    {nextCol && col.status !== 'ARCHIVED' && nextCol.status !== 'ARCHIVED' && (
+                      <button
+                        type="button"
+                        onClick={() => handleSwapOrder(col.id, nextCol.id)}
+                        className="min-h-[36px] px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-800 text-[12px] font-semibold cursor-pointer"
+                        title="Move later"
+                      >
+                        Down
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid={`edit-collection-btn-${col.slug}`}
+                      onClick={() => openEditModal(col)}
+                      className="min-h-[36px] px-3 py-1 rounded bg-white border border-stone-300 text-[13px] font-semibold text-stone-800 hover:bg-stone-100 cursor-pointer"
+                    >
+                      Edit
+                    </button>
+                    {col.status !== 'ARCHIVED' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleStatusChange(
+                            col,
+                            col.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED'
+                          )
+                        }
+                        className="min-h-[36px] px-3 py-1 rounded bg-white border border-stone-300 text-[13px] font-semibold text-brand-maroon hover:bg-stone-100 cursor-pointer"
+                      >
+                        {col.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-
-              <div className="p-5 pt-0 border-t border-stone-100 flex items-center justify-between mt-4">
-                <button
-                  type="button"
-                  onClick={() => handleToggleStatus(col)}
-                  className={`text-xs font-semibold px-2 py-1 rounded border transition-colors ${
-                    col.status === 'PUBLISHED'
-                      ? 'text-stone-600 border-stone-300 hover:bg-stone-50'
-                      : 'text-emerald-700 border-emerald-300 hover:bg-emerald-50'
-                  }`}
-                >
-                  {col.status === 'PUBLISHED' ? 'Set to Draft' : 'Publish'}
-                </button>
-                <Link
-                  href={`/collections/${col.slug}`}
-                  target="_blank"
-                  className="text-xs font-semibold text-brand-maroon hover:underline flex items-center gap-1"
-                >
-                  <span>Live View</span>
-                  <ExternalLinkIcon className="w-3 h-3" />
-                </Link>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {/* Create Collection Modal */}
-      {isCreating && (
-        <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full overflow-hidden border border-stone-200">
-            <div className="px-6 py-4 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
-              <h3 className="font-serif text-lg font-semibold text-stone-900">
-                Curate Merchandising Collection
+      {/* Create / Edit Collection Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div
+            data-testid="collection-editor-modal"
+            className="bg-white rounded-xl shadow-2xl max-w-2xl w-full overflow-hidden border border-stone-200 my-auto max-h-[92vh] flex flex-col"
+          >
+            <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between shrink-0">
+              <h3 className="font-serif text-lg font-bold text-stone-900">
+                {editingId ? `Edit Collection: ${name}` : 'Create Curated Collection'}
               </h3>
               <button
                 type="button"
-                onClick={() => setIsCreating(false)}
-                className="text-stone-400 hover:text-stone-600 text-xl font-bold"
+                onClick={() => setModalOpen(false)}
+                className="min-h-[40px] px-3 text-[13px] font-semibold text-stone-600 hover:text-stone-900 cursor-pointer"
               >
-                &times;
+                Close
               </button>
             </div>
 
-            <form onSubmit={handleCreateCollection} className="p-6 space-y-4">
+            <form onSubmit={handleSaveCollection} className="p-6 space-y-5 text-[13px] overflow-y-auto">
               <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Collection Title *
-                </label>
+                <label className="block font-semibold text-stone-800 mb-1">Collection Name *</label>
                 <input
                   type="text"
                   required
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="e.g. Royal Bridal Chuda Edit"
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Bridal Heirloom Edit 2026"
+                  data-testid="collection-name-input"
+                  className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
                 />
+                {duplicateNameMatch && (
+                  <div
+                    data-testid="collection-dup-name-warning"
+                    className="mt-2 p-2.5 rounded border border-amber-300 bg-amber-50 text-amber-950 text-[13px]"
+                  >
+                    A collection named &ldquo;{duplicateNameMatch.name}&rdquo; already exists (Order #
+                    {duplicateNameMatch.displayOrder}). Consider editing that collection instead of adding another with the same name.
+                  </div>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              {!editingId && (
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                    URL Slug (Optional)
+                  <label className="block font-semibold text-stone-800 mb-1">
+                    Web Link Slug (Optional)
                   </label>
                   <input
                     type="text"
-                    value={newSlug}
-                    onChange={(e) => setNewSlug(e.target.value)}
-                    placeholder="royal-bridal-chuda"
-                    className="w-full text-xs font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                    value={slug}
+                    onChange={(e) => setSlug(e.target.value)}
+                    placeholder="bridal-heirloom-edit"
+                    className="w-full font-mono text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
                   />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-stone-800 mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Exquisite wedding bridal bangles and kadas..."
+                  className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                />
+              </div>
+
+              {/* Cover Uploader */}
+              <div className="space-y-2">
+                <label className="block font-semibold text-stone-800">Cover Photo</label>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  <label className="min-h-[44px] inline-flex items-center justify-center px-4 py-2 rounded-md border border-stone-300 bg-stone-50 hover:bg-stone-100 text-stone-800 font-semibold cursor-pointer">
+                    {uploadingCover ? 'Uploading...' : 'Upload Cover Image'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      data-testid="collection-cover-file-input"
+                      onChange={(e) => handleCoverUpload(e.target.files?.[0])}
+                      className="sr-only"
+                    />
+                  </label>
+                  {coverImageUrl && (
+                    <div className="flex items-center gap-3">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={coverImageUrl}
+                        alt="Cover preview"
+                        data-testid="collection-cover-preview"
+                        className="w-16 h-12 object-cover rounded border border-stone-200"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setCoverImageUrl('')}
+                        className="text-[13px] font-semibold text-rose-700 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-semibold text-stone-800 mb-1">Visibility</label>
+                  <select
+                    value={status}
+                    onChange={(e) =>
+                      setStatus(e.target.value as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED')
+                    }
+                    data-testid="collection-status-select"
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+                  >
+                    <option value="DRAFT">Draft (Hidden)</option>
+                    <option value="PUBLISHED">Published</option>
+                    <option value="ARCHIVED">Archived</option>
+                  </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                    Display Order
-                  </label>
+                  <label className="block font-semibold text-stone-800 mb-1">Display Order *</label>
                   <input
                     type="number"
-                    min="1"
-                    value={newDisplayOrder}
-                    onChange={(e) => setNewDisplayOrder(e.target.value)}
-                    placeholder="1"
-                    className="w-full text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                    min="0"
+                    required
+                    value={displayOrder}
+                    onChange={(e) => setDisplayOrder(e.target.value)}
+                    data-testid="collection-order-input"
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                  {displayOrderConflict && (
+                    <p
+                      data-testid="collection-order-conflict-error"
+                      className="text-[12px] text-rose-700 font-semibold mt-1"
+                    >
+                      Order #{displayOrder} is used by &ldquo;{displayOrderConflict.name}&rdquo;. Try #{nextAvailableOrder}.
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-stone-800 mb-1">
+                    Publish Schedule (Optional)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={publishAt}
+                    onChange={(e) => setPublishAt(e.target.value)}
+                    data-testid="collection-publish-at-input"
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Cover Image URL
-                </label>
-                <input
-                  type="url"
-                  value={newCoverImageUrl}
-                  onChange={(e) => setNewCoverImageUrl(e.target.value)}
-                  placeholder="https://images.unsplash.com/..."
-                  className="w-full text-xs font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
-                />
+              {/* Product Ordering Picker */}
+              <div className="border-t border-stone-200 pt-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-stone-900">
+                    Pieces &amp; Display Order ({orderedProductIds.length})
+                  </label>
+                  <span className="text-[12px] text-stone-600">
+                    Order shown here controls storefront placement
+                  </span>
+                </div>
+
+                {orderedProductIds.length === 0 ? (
+                  <p className="text-[13px] text-stone-600 bg-stone-50 border border-stone-200 rounded p-3">
+                    No pieces added yet. Pick pieces below to feature them in this collection.
+                  </p>
+                ) : (
+                  <div
+                    data-testid="collection-ordered-products"
+                    className="space-y-2 max-h-48 overflow-y-auto pr-1"
+                  >
+                    {orderedProductIds.map((pid, idx) => {
+                      const prod = productMap.get(pid) ||
+                        collections
+                          .find((c) => c.id === editingId)
+                          ?.products?.find((p) => p.id === pid);
+                      return (
+                        <div
+                          key={pid}
+                          data-testid={`collection-picked-item-${idx}`}
+                          className="flex items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-lg px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-mono font-bold text-stone-600 mr-2">
+                              #{idx + 1}
+                            </span>
+                            <span className="font-medium text-stone-900 truncate">
+                              {prod?.name || pid}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveProductInPicker(idx, -1)}
+                              data-testid={`collection-item-up-${idx}`}
+                              className="px-2 py-1 text-[12px] font-semibold border border-stone-300 bg-white rounded disabled:opacity-40 cursor-pointer"
+                            >
+                              Up
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === orderedProductIds.length - 1}
+                              onClick={() => moveProductInPicker(idx, 1)}
+                              data-testid={`collection-item-down-${idx}`}
+                              className="px-2 py-1 text-[12px] font-semibold border border-stone-300 bg-white rounded disabled:opacity-40 cursor-pointer"
+                            >
+                              Down
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOrderedProductIds((prev) => prev.filter((id) => id !== pid))
+                              }
+                              className="px-2 py-1 text-[12px] font-semibold text-rose-700 hover:underline cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <input
+                    type="search"
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    placeholder="Search pieces to add..."
+                    data-testid="collection-product-search-input"
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                  <div className="max-h-36 overflow-y-auto border border-stone-200 rounded-lg divide-y divide-stone-100">
+                    {availableProductsToPick.length === 0 ? (
+                      <p className="p-3 text-[13px] text-stone-600">No more pieces match.</p>
+                    ) : (
+                      availableProductsToPick.map((p) => (
+                        <div
+                          key={p.id}
+                          className="flex items-center justify-between px-3 py-2 hover:bg-stone-50"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-medium text-stone-900 truncate">{p.name}</p>
+                            <p className="text-[12px] text-stone-600">
+                              ₹{Math.round(p.pricePaise / 100).toLocaleString('en-IN')} · {p.status}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            data-testid={`add-piece-to-collection-${p.slug}`}
+                            onClick={() => setOrderedProductIds((prev) => [...prev, p.id])}
+                            className="px-3 py-1.5 rounded bg-brand-maroon text-white text-[12px] font-semibold shrink-0 cursor-pointer"
+                          >
+                            + Add
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Editorial Description
-                </label>
-                <textarea
-                  rows={2}
-                  value={newDescription}
-                  onChange={(e) => setNewDescription(e.target.value)}
-                  placeholder="Traditional handmade bangles selected for grand South Indian ceremonies..."
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Initial Status
-                </label>
-                <select
-                  value={newStatus}
-                  onChange={(e) => setNewStatus(e.target.value as CollectionStatus)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none bg-white"
-                >
-                  <option value="PUBLISHED">Published (Visible on storefront)</option>
-                  <option value="DRAFT">Draft (Hidden from storefront)</option>
-                </select>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-stone-200">
+              <div className="pt-4 flex justify-end gap-3 border-t border-stone-100 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setIsCreating(false)}
-                  className="px-4 py-2 text-xs font-medium text-stone-600 hover:text-stone-900 border border-stone-300 rounded-lg hover:bg-stone-50"
+                  onClick={() => setModalOpen(false)}
+                  className="min-h-[44px] px-4 py-2 rounded-md border border-stone-300 text-stone-700 font-semibold hover:bg-stone-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 text-xs font-medium text-white bg-brand-maroon hover:bg-brand-burgundy rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
+                  disabled={submitting || uploadingCover || Boolean(displayOrderConflict)}
+                  data-testid="save-collection-submit-btn"
+                  className="min-h-[44px] px-5 py-2 rounded-md bg-brand-maroon hover:bg-brand-maroon-dark text-white font-semibold disabled:opacity-50 cursor-pointer"
                 >
-                  {isSubmitting && <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white"></div>}
-                  <span>Create Collection</span>
+                  {submitting
+                    ? 'Saving...'
+                    : editingId
+                      ? 'Save Collection'
+                      : 'Create Collection'}
                 </button>
               </div>
             </form>
