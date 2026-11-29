@@ -1,4 +1,5 @@
 import React from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import type { ProductDto } from '@nava/domain';
@@ -6,7 +7,10 @@ import { CatalogService } from '@/lib/catalog-service';
 import { ReviewService } from '@/lib/review-service';
 import { SettingsService } from '@/lib/settings-service';
 import { buildBulkTiersFromSettings } from '@/lib/bulk-pricing';
+import { shouldBypassNextImageOptimization } from '@/lib/image-optimization';
 import { ProductDetailView } from '@/components/product-detail-view';
+import { ProductReviewsSection } from '@/components/product-reviews-section';
+import { ProductCard } from '@/components/product-card';
 import { ChevronRightIcon } from '@/components/icons';
 import { safeJsonLd } from '@/lib/json-ld';
 
@@ -196,11 +200,11 @@ export async function ProductPageContent({
       )}
 
       <nav aria-label="Breadcrumb" className="flex items-center text-xs text-stone-500 gap-1.5">
-        <Link href="/" prefetch={true} className="hover:text-brand-maroon">
+        <Link href="/" prefetch={false} className="hover:text-brand-maroon">
           Home
         </Link>
         <ChevronRightIcon className="w-3.5 h-3.5" />
-        <Link href="/shop" prefetch={true} className="hover:text-brand-maroon">
+        <Link href="/shop" prefetch={false} className="hover:text-brand-maroon">
           Shop
         </Link>
         {product.category && (
@@ -208,7 +212,7 @@ export async function ProductPageContent({
             <ChevronRightIcon className="w-3.5 h-3.5" />
             <Link
               href={`/categories/${product.category.slug}`}
-              prefetch={true}
+              prefetch={false}
               className="hover:text-brand-maroon"
             >
               {product.category.name}
@@ -221,11 +225,57 @@ export async function ProductPageContent({
 
       <ProductDetailView
         product={product}
-        relatedProducts={relatedProducts}
+        heroImageSlot={(() => {
+          const firstImage = product.images?.[0];
+          const heroSrc = firstImage?.url || '/branding/nava-product-placeholder.jpg';
+          return (
+            <Image
+              src={heroSrc}
+              alt={firstImage?.altText || product.name}
+              width={640}
+              height={640}
+              quality={70}
+              priority
+              fetchPriority="high"
+              loading="eager"
+              decoding="sync"
+              sizes="(max-width: 768px) 360px, (max-width: 1200px) 46vw, 600px"
+              unoptimized={shouldBypassNextImageOptimization(heroSrc)}
+              className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+            />
+          );
+        })()}
         initialReviewSummary={initialReviewSummary}
         standardLeadTimeDays={studioSettings.standardLeadTimeDays}
         bulkTiers={buildBulkTiersFromSettings(studioSettings)}
       />
+
+      {/* Verified Customer Reviews Section */}
+      <ProductReviewsSection product={product} initialSummary={initialReviewSummary} />
+
+      {/* Complete the Set / Related Pieces */}
+      {relatedProducts.length > 0 && (
+        <section className="pt-12 border-t border-brand-sand space-y-6">
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif text-2xl font-medium text-stone-900">
+              Complete the Look &amp; Related Pieces
+            </h2>
+            <Link
+              href="/shop"
+              className="text-xs font-semibold uppercase tracking-wider text-brand-maroon hover:underline inline-flex items-center gap-1"
+            >
+              <span>Explore All</span>
+              <ChevronRightIcon className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
+            {relatedProducts.slice(0, 4).map((rel) => (
+              <ProductCard key={rel.id} product={rel} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

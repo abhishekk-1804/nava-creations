@@ -55,17 +55,23 @@ async function main() {
     }
   }
 
+  const noTestEnv = process.argv.includes('--no-test-env');
+  const secretPrefix = noTestEnv ? 'prod-lh-' : 'test-only-e2e-lh-';
   const serverEnv = {
     ...process.env,
     DATABASE_URL: env.DATABASE_URL,
     DIRECT_URL: env.DIRECT_URL,
     NODE_ENV: 'production',
-    APP_ENV: 'test',
-    ALLOW_TEST_MOCK_STORAGE: 'true',
-    ADMIN_AUTH_SECRET: `lh-admin-${crypto.randomBytes(16).toString('hex')}`,
-    SESSION_SIGNING_SECRET: `lh-sign-${crypto.randomBytes(16).toString('hex')}`,
-    CRON_SECRET: `lh-cron-${crypto.randomBytes(16).toString('hex')}`,
-    UPI_WEBHOOK_SECRET: `lh-hook-${crypto.randomBytes(16).toString('hex')}`,
+    ...(noTestEnv
+      ? {}
+      : {
+          APP_ENV: 'test',
+          ALLOW_TEST_MOCK_STORAGE: 'true',
+        }),
+    ADMIN_AUTH_SECRET: `${secretPrefix}admin-${crypto.randomBytes(16).toString('hex')}`,
+    SESSION_SIGNING_SECRET: `${secretPrefix}sign-${crypto.randomBytes(16).toString('hex')}`,
+    CRON_SECRET: `${secretPrefix}cron-${crypto.randomBytes(16).toString('hex')}`,
+    UPI_WEBHOOK_SECRET: `${secretPrefix}hook-${crypto.randomBytes(16).toString('hex')}`,
     MERCHANT_UPI_VPA: 'nava.creations@bharatpe',
     MERCHANT_ONBOARDING_APPROVED: 'true',
     MERCHANT_DISPLAY_NAME: 'NAVA CREATIONS',
@@ -73,6 +79,10 @@ async function main() {
     NEXT_PUBLIC_SITE_URL: 'https://navacreations.com',
     PORT: '3000',
   };
+  if (noTestEnv) {
+    delete serverEnv.APP_ENV;
+    delete serverEnv.ALLOW_TEST_MOCK_STORAGE;
+  }
 
   const serverProc = spawn(process.execPath, [nextBin, 'start', '-p', '3000'], {
     cwd: webDir,
@@ -152,8 +162,11 @@ async function main() {
       };
     }
 
-    const reportPath = path.join(outDir, 'lighthouse-mobile.json');
-    fs.writeFileSync(reportPath, JSON.stringify(summary, null, 2));
+    const reportPath = path.join(
+      outDir,
+      noTestEnv ? 'lighthouse-mobile-no-test-env.json' : 'lighthouse-mobile.json'
+    );
+    fs.writeFileSync(reportPath, JSON.stringify({ envMode: noTestEnv ? 'no-test-env' : 'APP_ENV=test', ...summary }, null, 2));
     console.log('\n=== MOBILE LIGHTHOUSE MEDIAN SUMMARY ===');
     console.log(JSON.stringify(summary, null, 2));
   } finally {

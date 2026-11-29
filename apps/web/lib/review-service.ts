@@ -19,57 +19,17 @@ import { computeBayesianRating } from './catalog-ranking';
 import { SettingsService } from './settings-service';
 import { ValidationError } from '@nava/shared';
 import { hasZzTestPrefix } from './test-markers';
+import {
+  type ModerationStatus,
+  type ReviewDto,
+  type RatingBreakdownItem,
+  type ReviewSummaryDto,
+  getDeterministicProductRating,
+  getDeterministicBaselineReviews,
+} from './review-types';
 
-export type ModerationStatus = 'PUBLISHED' | 'HIDDEN' | 'REJECTED';
-
-export interface ReviewDto {
-  id: string;
-  productId: string;
-  productSlug: string;
-  rating: number; // 1 to 5
-  title: string;
-  comment: string;
-  reviewerName: string;
-  reviewerLocation?: string;
-  bangleSize?: string | null;
-  wristFit?: 'True to Size' | 'Slightly Snug' | 'Slightly Loose' | null;
-  verifiedPurchase: boolean;
-  orderNumber?: string | null;
-  photos?: string[];
-  moderationStatus?: ModerationStatus;
-  helpfulVotes: number;
-  isTest?: boolean;
-  createdAt: string; // ISO 8601 string
-}
-
-export interface RatingBreakdownItem {
-  count: number;
-  percentage: number;
-}
-
-export interface ReviewSummaryDto {
-  productId: string;
-  productSlug: string;
-  averageRating: number;
-  totalReviews: number;
-  verifiedReviewCount?: number;
-  bayesianRating?: number;
-  meetsBadgeThreshold?: boolean;
-  ratingBreakdown: {
-    5: RatingBreakdownItem;
-    4: RatingBreakdownItem;
-    3: RatingBreakdownItem;
-    2: RatingBreakdownItem;
-    1: RatingBreakdownItem;
-  };
-  fitBreakdown: {
-    trueToSizePercent: number;
-    slightlySnugPercent: number;
-    slightlyLoosePercent: number;
-    dominantSentiment: string;
-  };
-  reviews: ReviewDto[];
-}
+export type { ModerationStatus, ReviewDto, RatingBreakdownItem, ReviewSummaryDto };
+export { getDeterministicProductRating, getDeterministicBaselineReviews };
 
 export interface SubmitReviewInput {
   productId?: string;
@@ -119,44 +79,6 @@ if (!globalForReviews.__nava_memory_reviews__) {
   globalForReviews.__nava_memory_reviews__ = new Map<string, ReviewDto[]>();
 }
 const memoryReviews = globalForReviews.__nava_memory_reviews__;
-
-/**
- * Deterministically computes baseline reviews, rating counts, star distribution,
- * and wrist-fit sentiment for a product based on its canonical identifier.
- */
-export function getDeterministicProductRating(_idOrSlug: string): { averageRating: number; ratingCount: number } {
-  return { averageRating: 0, ratingCount: 0 };
-}
-
-/**
- * Empty review summary when a product has no live verified buyer reviews yet.
- * Never fabricates testimonials, reviewer names, or scores.
- */
-export function getDeterministicBaselineReviews(productId: string, productSlug: string, _productName?: string): ReviewSummaryDto {
-  return {
-    productId,
-    productSlug,
-    averageRating: 0,
-    totalReviews: 0,
-    verifiedReviewCount: 0,
-    bayesianRating: 0,
-    meetsBadgeThreshold: false,
-    ratingBreakdown: {
-      5: { count: 0, percentage: 0 },
-      4: { count: 0, percentage: 0 },
-      3: { count: 0, percentage: 0 },
-      2: { count: 0, percentage: 0 },
-      1: { count: 0, percentage: 0 },
-    },
-    fitBreakdown: {
-      trueToSizePercent: 0,
-      slightlySnugPercent: 0,
-      slightlyLoosePercent: 0,
-      dominantSentiment: 'True to Size',
-    },
-    reviews: [],
-  };
-}
 
 export class ReviewService {
   /**

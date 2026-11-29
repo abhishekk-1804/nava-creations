@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { ProductDto } from '@nava/domain';
-import { ReviewDto, ReviewSummaryDto } from '@/lib/review-service';
+import { ReviewDto, ReviewSummaryDto } from '@/lib/review-types';
+import { scheduleIdleTask } from '@/lib/idle-task';
 import { formatIndianDate } from '@/lib/format-utils';
 import { CheckIcon, AlertCircleIcon } from '@/components/icons';
 
@@ -15,8 +16,6 @@ export function ProductReviewsSection({
   product,
   initialSummary,
 }: ProductReviewsSectionProps) {
-  const [hydrated, setHydrated] = useState(false);
-
   const [summary, setSummary] = useState<ReviewSummaryDto>(initialSummary);
   const [reviews, setReviews] = useState<ReviewDto[]>(initialSummary.reviews);
   const localMutationRef = useRef(false);
@@ -36,7 +35,6 @@ export function ProductReviewsSection({
   const [orderNumber, setOrderNumber] = useState('');
 
   useEffect(() => {
-    setHydrated(true);
     let cancelled = false;
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
@@ -49,17 +47,21 @@ export function ProductReviewsSection({
       }
     }
 
-    fetch(`/api/products/${encodeURIComponent(product.slug)}/reviews`, { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (cancelled || localMutationRef.current || !data?.summary) return;
-        setSummary(data.summary);
-        setReviews(Array.isArray(data.summary.reviews) ? data.summary.reviews : []);
-      })
-      .catch(() => {});
+    const cancelIdle = scheduleIdleTask(() => {
+      if (cancelled) return;
+      fetch(`/api/products/${encodeURIComponent(product.slug)}/reviews`, { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (cancelled || localMutationRef.current || !data?.summary) return;
+          setSummary(data.summary);
+          setReviews(Array.isArray(data.summary.reviews) ? data.summary.reviews : []);
+        })
+        .catch(() => {});
+    }, 800);
 
     return () => {
       cancelled = true;
+      cancelIdle();
     };
   }, [product.slug]);
   const [bangleSize, setBangleSize] = useState('2.4');
@@ -186,14 +188,6 @@ export function ProductReviewsSection({
       if (sortBy === 'lowest') return a.rating - b.rating;
       return 0;
     });
-
-  if (!hydrated) {
-    return (
-      <div className="pt-16 pb-12 border-t border-stone-200 text-center text-xs text-stone-500">
-        Loading customer reviews...
-      </div>
-    );
-  }
 
   return (
     <section

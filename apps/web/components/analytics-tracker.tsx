@@ -7,6 +7,7 @@ import {
   setAnalyticsConsentStatus,
   setConsentRequirementFlag,
 } from '@/lib/analytics';
+import { scheduleIdleTask } from '@/lib/idle-task';
 
 const GA4_ID = process.env.NEXT_PUBLIC_GA4_ID?.trim() || '';
 const META_PIXEL_ID = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() || '';
@@ -17,22 +18,28 @@ export function AnalyticsTracker() {
   const [loadedSettings, setLoadedSettings] = useState(false);
 
   useEffect(() => {
+    let active = true;
     setConsentStatus(getAnalyticsConsentStatus());
 
-    fetch('/api/settings', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        const required = Boolean(data?.settings?.analyticsConsentRequired);
-        setConsentRequired(required);
-        setConsentRequirementFlag(required);
-      })
-      .catch(() => {
-        setConsentRequired(false);
-        setConsentRequirementFlag(false);
-      })
-      .finally(() => {
-        setLoadedSettings(true);
-      });
+    const cancelIdle = scheduleIdleTask(() => {
+      if (!active) return;
+      fetch('/api/settings', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active) return;
+          const required = Boolean(data?.settings?.analyticsConsentRequired);
+          setConsentRequired(required);
+          setConsentRequirementFlag(required);
+        })
+        .catch(() => {
+          if (!active) return;
+          setConsentRequired(false);
+          setConsentRequirementFlag(false);
+        })
+        .finally(() => {
+          if (active) setLoadedSettings(true);
+        });
+    }, 600);
 
     const handleConsentChange = (evt: Event) => {
       const status = (evt as CustomEvent<{ status?: 'granted' | 'denied' }>).detail?.status;
@@ -41,7 +48,11 @@ export function AnalyticsTracker() {
       }
     };
     window.addEventListener('nava:consent-updated', handleConsentChange);
-    return () => window.removeEventListener('nava:consent-updated', handleConsentChange);
+    return () => {
+      active = false;
+      cancelIdle();
+      window.removeEventListener('nava:consent-updated', handleConsentChange);
+    };
   }, []);
 
   const canTrack =

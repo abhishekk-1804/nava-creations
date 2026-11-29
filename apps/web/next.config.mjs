@@ -16,6 +16,7 @@ const nextConfig = {
   htmlLimitedBots: /.*/,
   transpilePackages: ['@nava/domain', '@nava/shared', '@nava/db'],
   serverExternalPackages: ['sharp'],
+  ...(mediaHostname ? { env: { NEXT_PUBLIC_MEDIA_HOSTNAME: mediaHostname } } : {}),
   typescript: {
     ignoreBuildErrors: false,
   },

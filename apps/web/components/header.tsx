@@ -64,7 +64,7 @@ export function Header() {
       <header
         className={`${
           isContactPage ? 'relative' : 'sticky top-0'
-        } z-40 bg-brand-ivory/95 backdrop-blur-md border-b border-brand-sand/80 shadow-sm transition-all print:hidden`}
+        } z-40 bg-brand-ivory border-b border-brand-sand/80 shadow-sm transition-colors print:hidden`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-20 gap-2 xl:gap-4">
@@ -84,7 +84,6 @@ export function Header() {
             <div className="min-w-0 flex-1 lg:flex-none text-center lg:text-left lg:flex-shrink-0">
               <Link
                 href="/"
-                prefetch={true}
                 className="inline-block group focus:outline-none cursor-pointer"
               >
                 <span className="font-serif text-base sm:text-xl xl:text-2xl tracking-[0.08em] sm:tracking-[0.15em] font-medium text-brand-maroon block whitespace-nowrap group-hover:text-stone-800 transition-colors">
@@ -104,8 +103,7 @@ export function Header() {
                   <Link
                     key={link.href}
                     href={link.href}
-                    prefetch={true}
-                    className={`text-xs xl:text-[13px] tracking-wide transition-all py-1 whitespace-nowrap flex-shrink-0 ${
+                    className={`text-xs xl:text-[13px] tracking-wide transition-colors py-1 whitespace-nowrap flex-shrink-0 ${
                       isActive
                         ? 'text-brand-maroon font-semibold border-b-2 border-brand-gold'
                         : 'text-stone-700 hover:text-brand-maroon font-normal'
@@ -135,7 +133,7 @@ export function Header() {
               {/* Customer Account */}
               <Link
                 href="/account"
-                prefetch={true}
+                prefetch={false}
                 data-testid="header-account-link"
                 data-authenticated={isCustomerSignedIn ? 'true' : 'false'}
                 className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-stone-700 hover:text-brand-maroon hover:bg-brand-cream/80 transition-colors focus:outline-none"
@@ -222,7 +220,6 @@ export function Header() {
               <div className="flex items-center justify-between pb-6 border-b border-brand-sand">
                 <Link
                   href="/"
-                  prefetch={true}
                   onClick={() => setMobileMenuOpen(false)}
                   className="block focus:outline-none cursor-pointer"
                 >
@@ -245,7 +242,7 @@ export function Header() {
               <nav className="mt-6 space-y-2">
                 <Link
                   href="/account"
-                  prefetch={true}
+                  prefetch={false}
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center justify-between py-3 px-3 rounded bg-brand-cream/50 hover:bg-brand-cream text-brand-maroon font-medium text-base transition-colors"
                 >
@@ -263,7 +260,6 @@ export function Header() {
                   <Link
                     key={link.href}
                     href={link.href}
-                    prefetch={true}
                     onClick={() => setMobileMenuOpen(false)}
                     className="flex items-center justify-between py-3 px-3 rounded hover:bg-brand-cream text-stone-800 hover:text-brand-maroon text-base font-medium transition-colors"
                   >
@@ -279,7 +275,6 @@ export function Header() {
                 </span>
                 <Link
                   href="/collections/bridal-edit-2026"
-                  prefetch={true}
                   onClick={() => setMobileMenuOpen(false)}
                   className="block text-sm text-stone-700 hover:text-brand-maroon py-1.5"
                 >
@@ -287,7 +282,6 @@ export function Header() {
                 </Link>
                 <Link
                   href="/collections/kundan-artistry"
-                  prefetch={true}
                   onClick={() => setMobileMenuOpen(false)}
                   className="block text-sm text-stone-700 hover:text-brand-maroon py-1.5"
                 >
@@ -295,7 +289,6 @@ export function Header() {
                 </Link>
                 <Link
                   href="/collections/bestsellers"
-                  prefetch={true}
                   onClick={() => setMobileMenuOpen(false)}
                   className="block text-sm text-stone-700 hover:text-brand-maroon py-1.5"
                 >
@@ -303,7 +296,6 @@ export function Header() {
                 </Link>
                 <Link
                   href="/collections/festive-return-gifts"
-                  prefetch={true}
                   onClick={() => setMobileMenuOpen(false)}
                   className="block text-sm text-stone-700 hover:text-brand-maroon py-2 min-h-[44px]"
                 >
@@ -311,7 +303,6 @@ export function Header() {
                 </Link>
                 <Link
                   href="/corporate-gifting"
-                  prefetch={true}
                   onClick={() => setMobileMenuOpen(false)}
                   className="block text-sm font-semibold text-brand-maroon hover:underline py-2 min-h-[44px]"
                 >

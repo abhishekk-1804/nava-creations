@@ -1,19 +1,22 @@
 'use client';
 
 import React, { useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { ProductDto } from '@nava/domain';
 import { WhatsAppIcon } from './icons';
 import { buildWhatsAppLink } from '@/lib/config';
 import { useCart } from '@/lib/cart-context';
+import { shouldBypassNextImageOptimization } from '@/lib/image-optimization';
 
 interface ProductCardProps {
   product: ProductDto & { isDevelopmentPlaceholder?: boolean };
+  priority?: boolean;
 }
 
 const DEFAULT_PLACEHOLDER = '/branding/nava-product-placeholder.jpg';
 
-export function ProductCard({ product }: ProductCardProps) {
+export function ProductCard({ product, priority = false }: ProductCardProps) {
   const { addItem } = useCart();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAdded, setIsAdded] = useState(false);
@@ -108,18 +111,19 @@ export function ProductCard({ product }: ProductCardProps) {
       {/* Image Container */}
       <Link
         href={`/products/${product.slug}`}
-        prefetch={true}
         className="relative block aspect-square overflow-hidden bg-brand-cream/50"
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <Image
           src={imgSrc}
           alt={primaryImage?.altText || product.name}
           width={480}
           height={480}
-          decoding="async"
+          sizes="(max-width: 640px) 46vw, (max-width: 1024px) 30vw, 280px"
+          priority={priority}
+          loading={priority ? 'eager' : 'lazy'}
+          decoding={priority ? 'sync' : 'async'}
+          unoptimized={shouldBypassNextImageOptimization(imgSrc)}
           className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
-          loading="eager"
           onError={() => {
             if (imgSrc !== DEFAULT_PLACEHOLDER) {
               setImgSrc(DEFAULT_PLACEHOLDER);
@@ -130,19 +134,19 @@ export function ProductCard({ product }: ProductCardProps) {
         {/* Status Badges */}
         <div className="absolute top-2.5 left-2.5 flex flex-col gap-1.5 z-10 pointer-events-none">
           {product.isFeatured && (
-            <span className="backdrop-blur-md bg-white/90 text-brand-maroon border border-brand-maroon/20 text-[10px] font-bold tracking-wide uppercase px-2 py-1 rounded shadow-sm">
+            <span className="bg-white/95 text-brand-maroon border border-brand-maroon/20 text-[10px] font-bold tracking-wide uppercase px-2 py-1 rounded shadow-sm">
               Featured
             </span>
           )}
           {discountPercent > 0 && (
-            <span className="backdrop-blur-md bg-white/90 text-amber-800 border border-amber-300/40 text-[10px] font-bold tracking-wide uppercase px-2 py-1 rounded shadow-sm">
+            <span className="bg-white/95 text-amber-800 border border-amber-300/40 text-[10px] font-bold tracking-wide uppercase px-2 py-1 rounded shadow-sm">
               {discountPercent}% Off &bull; Save {formatPrice(savingsPaise)}
             </span>
           )}
         </div>
 
         {!product.isAvailable && (
-          <div className="absolute inset-0 bg-white/75 backdrop-blur-[1px] flex items-center justify-center z-10">
+          <div className="absolute inset-0 bg-white/80 flex items-center justify-center z-10">
             <span className="px-3.5 py-1.5 bg-stone-900 text-white text-xs uppercase tracking-wider font-semibold rounded shadow-md">
               Sold Out
             </span>
@@ -251,7 +255,6 @@ export function ProductCard({ product }: ProductCardProps) {
 
             <Link
               href={`/products/${product.slug}`}
-              prefetch={true}
               className="min-h-[40px] sm:min-h-[44px] px-3 sm:px-4 py-2 bg-brand-maroon hover:bg-brand-deepMaroon text-white text-xs font-semibold rounded-xl transition-colors shadow-sm flex items-center justify-center whitespace-nowrap"
             >
               View Piece

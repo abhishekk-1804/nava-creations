@@ -1,15 +1,16 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ProductDto } from '@nava/domain';
 import { useCart } from '@/lib/cart-context';
 import { BangleSizeGuide } from './bangle-size-guide';
-import { ProductReviewsSection } from './product-reviews-section';
-import { ProductCard } from './product-card';
-import { ReviewSummaryDto, getDeterministicBaselineReviews } from '@/lib/review-service';
+import { ReviewSummaryDto, getDeterministicBaselineReviews } from '@/lib/review-types';
+import { shouldBypassNextImageOptimization } from '@/lib/image-optimization';
 import { trackFunnelEvent } from '@/lib/analytics';
+import { scheduleIdleTask } from '@/lib/idle-task';
 import { lookupLocalIndianPincode } from '@/lib/pincode-lookup';
 import { DEFAULT_BULK_PRICE_TIERS, calculateBulkTierForLine, type BulkPriceTier } from '@/lib/bulk-pricing';
 import dynamic from 'next/dynamic';
@@ -28,7 +29,6 @@ import {
   ShieldCheckIcon,
   TruckIcon,
   CloseIcon,
-  ChevronRightIcon,
 } from './icons';
 import { buildWhatsAppLink } from '@/lib/config';
 
@@ -42,7 +42,7 @@ const SIZE_MM_LABELS: Record<string, string> = {
 
 interface ProductDetailViewProps {
   product: ProductDto & { isDevelopmentPlaceholder?: boolean };
-  relatedProducts: ProductDto[];
+  heroImageSlot?: React.ReactNode;
   initialReviewSummary?: ReviewSummaryDto;
   standardLeadTimeDays?: number;
   bulkTiers?: BulkPriceTier[];
@@ -50,7 +50,7 @@ interface ProductDetailViewProps {
 
 export function ProductDetailView({
   product,
-  relatedProducts,
+  heroImageSlot,
   initialReviewSummary,
   standardLeadTimeDays = 4,
   bulkTiers = DEFAULT_BULK_PRICE_TIERS,
@@ -66,6 +66,7 @@ export function ProductDetailView({
   const activeImage = images[activeImageIndex] || null;
   const DEFAULT_PLACEHOLDER = '/branding/nava-product-placeholder.jpg';
   const [mainImgSrc, setMainImgSrc] = useState<string>(activeImage?.url || DEFAULT_PLACEHOLDER);
+  const [failedThumbKeys, setFailedThumbKeys] = useState<Record<string, boolean>>({});
   const [zoomOpen, setZoomOpen] = useState(false);
   const [zoomScale, setZoomScale] = useState<1 | 2>(1);
   const [mobileSizeSheetOpen, setMobileSizeSheetOpen] = useState(false);
@@ -97,12 +98,14 @@ export function ProductDetailView({
   const [mixedSizeNotice, setMixedSizeNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    trackFunnelEvent('view_product', {
-      productId: product.id,
-      name: product.name,
-      slug: product.slug,
-      pricePaise: product.pricePaise,
-    });
+    return scheduleIdleTask(() => {
+      trackFunnelEvent('view_product', {
+        productId: product.id,
+        name: product.name,
+        slug: product.slug,
+        pricePaise: product.pricePaise,
+      });
+    }, 300);
   }, [product.id, product.name, product.slug, product.pricePaise]);
 
   const currentPricePaise = selectedVariant?.pricePaise || product.pricePaise;
@@ -246,20 +249,29 @@ export function ProductDetailView({
               aria-label={`Zoom photo of ${product.name}`}
               className="w-full h-full block cursor-zoom-in focus:outline-none"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={mainImgSrc}
-                alt={activeImage?.altText || product.name}
-                width={640}
-                height={640}
-                decoding="async"
-                className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
-                onError={() => {
-                  if (mainImgSrc !== DEFAULT_PLACEHOLDER) {
-                    setMainImgSrc(DEFAULT_PLACEHOLDER);
-                  }
-                }}
-              />
+              {activeImageIndex === 0 && heroImageSlot ? (
+                heroImageSlot
+              ) : (
+                <Image
+                  src={mainImgSrc}
+                  alt={activeImage?.altText || product.name}
+                  width={640}
+                  height={640}
+                  quality={70}
+                  priority
+                  fetchPriority="high"
+                  loading="eager"
+                  decoding="sync"
+                  sizes="(max-width: 768px) 360px, (max-width: 1200px) 46vw, 600px"
+                  unoptimized={shouldBypassNextImageOptimization(mainImgSrc)}
+                  className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                  onError={() => {
+                    if (mainImgSrc !== DEFAULT_PLACEHOLDER) {
+                      setMainImgSrc(DEFAULT_PLACEHOLDER);
+                    }
+                  }}
+                />
+              )}
             </button>
 
             <div className="absolute top-3 left-3 flex flex-col gap-1.5 pointer-events-none">
@@ -303,33 +315,44 @@ export function ProductDetailView({
 
           {images.length > 1 && (
             <div className="flex items-center gap-3 overflow-x-auto pb-2">
-              {images.map((img, idx) => (
-                <button
-                  key={img.id || idx}
-                  type="button"
-                  onClick={() => {
-                    React.startTransition(() => {
-                      setActiveImageIndex(idx);
-                      setMainImgSrc(img.url);
-                    });
-                  }}
-                  className={`w-20 h-20 rounded-lg border-2 overflow-hidden flex-shrink-0 transition-all ${
-                    activeImageIndex === idx
-                      ? 'border-brand-maroon shadow-sm'
-                      : 'border-stone-200 opacity-70 hover:opacity-100'
-                  }`}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={img.url}
-                    alt={img.altText || 'Thumbnail'}
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = DEFAULT_PLACEHOLDER;
+              {images.map((img, idx) => {
+                const thumbKey = String(img.id || idx);
+                const thumbSrc = failedThumbKeys[thumbKey] ? DEFAULT_PLACEHOLDER : img.url;
+                return (
+                  <button
+                    key={thumbKey}
+                    type="button"
+                    onClick={() => {
+                      React.startTransition(() => {
+                        setActiveImageIndex(idx);
+                        setMainImgSrc(img.url);
+                      });
                     }}
-                  />
-                </button>
-              ))}
+                    className={`w-20 h-20 rounded-lg border-2 overflow-hidden flex-shrink-0 transition-all ${
+                      activeImageIndex === idx
+                        ? 'border-brand-maroon shadow-sm'
+                        : 'border-stone-200 opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    <Image
+                      src={thumbSrc}
+                      alt={img.altText || 'Thumbnail'}
+                      width={80}
+                      height={80}
+                      sizes="80px"
+                      loading="lazy"
+                      decoding="async"
+                      unoptimized={shouldBypassNextImageOptimization(thumbSrc)}
+                      className="w-full h-full object-cover"
+                      onError={() => {
+                        setFailedThumbKeys((prev) =>
+                          prev[thumbKey] ? prev : { ...prev, [thumbKey]: true }
+                        );
+                      }}
+                    />
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -742,9 +765,9 @@ export function ProductDetailView({
             {/* Description, Box Contents, Care & Returns */}
             <div className="pt-4 border-t border-stone-200 space-y-4">
               <div>
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-stone-900 mb-1.5">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-900 mb-1.5">
                   Craftsmanship &amp; Details
-                </h4>
+                </h2>
                 <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
                   {product.description ||
                     'Hand-finished in our Bengaluru studio with careful attention to stone alignment and wrist comfort.'}
@@ -769,33 +792,6 @@ export function ProductDetailView({
           </div>
         </div>
       </div>
-
-      {/* Verified Customer Reviews Section */}
-      <ProductReviewsSection product={product} initialSummary={reviewSummary} />
-
-      {/* Complete the Set / Related Pieces */}
-      {relatedProducts.length > 0 && (
-        <div className="pt-12 border-t border-brand-sand space-y-6">
-          <div className="flex items-center justify-between">
-            <h3 className="font-serif text-2xl font-medium text-stone-900">
-              Complete the Look &amp; Related Pieces
-            </h3>
-            <Link
-              href="/shop"
-              className="text-xs font-semibold uppercase tracking-wider text-brand-maroon hover:underline inline-flex items-center gap-1"
-            >
-              <span>Explore All</span>
-              <ChevronRightIcon className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
-            {relatedProducts.slice(0, 4).map((rel) => (
-              <ProductCard key={rel.id} product={rel} />
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Image Zoom Lightbox Modal with Pinch/Double-Tap Zoom & Touch Swipe */}
       {zoomOpen && (

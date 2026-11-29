@@ -54,12 +54,11 @@ export function MobileBottomNav() {
     <nav
       aria-label="Mobile Quick Navigation"
       data-testid="mobile-bottom-nav"
-      className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-brand-sand shadow-[0_-4px_16px_rgba(28,25,23,0.06)] safe-area-pb"
+      className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-brand-sand shadow-[0_-4px_16px_rgba(28,25,23,0.06)] safe-area-pb"
     >
       <div className="grid grid-cols-5 items-center max-w-md mx-auto">
         <Link
           href="/"
-          prefetch={true}
           className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
             pathname === '/' ? 'text-brand-maroon font-semibold' : 'text-stone-700'
           }`}
@@ -70,7 +69,6 @@ export function MobileBottomNav() {
 
         <Link
           href="/shop"
-          prefetch={true}
           className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
             pathname.startsWith('/shop') ? 'text-brand-maroon font-semibold' : 'text-stone-700'
           }`}
@@ -81,7 +79,6 @@ export function MobileBottomNav() {
 
         <Link
           href="/corporate-gifting"
-          prefetch={true}
           className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
             pathname.startsWith('/corporate-gifting') ? 'text-brand-maroon font-semibold' : 'text-stone-700'
           }`}
@@ -108,7 +105,7 @@ export function MobileBottomNav() {
 
         <Link
           href="/account"
-          prefetch={true}
+          prefetch={false}
           className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
             pathname.startsWith('/account') || pathname.startsWith('/login')
               ? 'text-brand-maroon font-semibold'
