@@ -67,9 +67,46 @@ if (fs.existsSync(mediaUploadRouteFile)) {
   if (
     !mediaBundle.includes('ALLOW_TEST_MOCK_STORAGE') ||
     !mediaBundle.includes('nava_gateb_test') ||
+    !mediaBundle.includes('test-only-e2e-') ||
     !mediaBundle.includes('APP_ENV')
   ) {
-    console.error('[FAIL] Media upload route is missing the isolated test-gate guard for mock image storage.');
+    console.error('[FAIL] Media upload route is missing the 3-part isolated test-gate guard for mock image storage.');
+    failures++;
+  }
+}
+
+const sessionStatusRouteFile = path.join(nextServerDir, 'app/api/admin/session-status/route.js');
+if (!fs.existsSync(sessionStatusRouteFile)) {
+  console.error('[FAIL] Expected compiled session-status route missing: app/api/admin/session-status/route.js');
+  failures++;
+} else {
+  const sessionStatusBundle = fs.readFileSync(sessionStatusRouteFile, 'utf8');
+  if (/untrusted-direct-client["']\s*===|===\s*["']untrusted-direct-client/.test(sessionStatusBundle)) {
+    console.error('[FAIL] session-status route still compares against untrusted-direct-client.');
+    failures++;
+  }
+  if (
+    !sessionStatusBundle.includes('nava_gateb_test') ||
+    !sessionStatusBundle.includes('test-only-e2e-') ||
+    !sessionStatusBundle.includes('APP_ENV')
+  ) {
+    console.error('[FAIL] session-status route is missing the 3-part isolated test-gate guard.');
+    failures++;
+  }
+}
+
+const compiledMiddlewareFile = path.join(nextServerDir, 'middleware.js');
+if (!fs.existsSync(compiledMiddlewareFile)) {
+  console.error('[FAIL] Expected compiled middleware.js missing.');
+  failures++;
+} else {
+  const mwBundle = fs.readFileSync(compiledMiddlewareFile, 'utf8');
+  if (
+    !mwBundle.includes('nava_gateb_test') ||
+    !mwBundle.includes('test-only-e2e-') ||
+    !mwBundle.includes('APP_ENV=test is forbidden in production')
+  ) {
+    console.error('[FAIL] middleware.js is missing the 3-part isolated test-gate / APP_ENV startup guard.');
     failures++;
   }
 }

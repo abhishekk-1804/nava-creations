@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { ValidationError } from '@nava/shared';
-import { isLoopbackTestDatabaseUrl } from './env-validator';
+import { isIsolatedTestGate } from './env-validator';
 
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB
 export const MAX_IMAGE_MEGAPIXELS = 40_000_000; // 40 MP
@@ -215,11 +215,7 @@ const globalForMockMedia = globalThis as unknown as {
 };
 
 function isExplicitIsolatedTestGate(): boolean {
-  return (
-    process.env.APP_ENV === 'test' &&
-    isLoopbackTestDatabaseUrl(process.env.DATABASE_URL) &&
-    process.env.NODE_ENV !== 'development'
-  );
+  return process.env.NODE_ENV !== 'development' && isIsolatedTestGate();
 }
 
 class TestMockImageStorageAdapter implements ImageStorageAdapter {

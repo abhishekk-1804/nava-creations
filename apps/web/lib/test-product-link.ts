@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { isIsolatedTestGate } from './env-validator';
 
 const DEFAULT_TEST_LINK_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_TEST_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -15,7 +16,7 @@ function resolveTestLinkSecret(): string {
   }
   const isStrictProd =
     process.env.NODE_ENV === 'production' &&
-    process.env.APP_ENV !== 'test' &&
+    !isIsolatedTestGate() &&
     process.env.NEXT_PHASE !== 'phase-production-build';
   if (isStrictProd) {
     throw new Error('SESSION_SIGNING_SECRET or ADMIN_AUTH_SECRET is required to sign product test links.');

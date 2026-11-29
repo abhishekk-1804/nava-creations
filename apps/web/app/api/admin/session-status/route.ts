@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { verifyAdminSession } from '@/lib/auth';
 import { MemoryRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
+import { isIsolatedTestGate } from '@/lib/env-validator';
 
 const sessionStatusRateLimiter = new MemoryRateLimiter();
 
@@ -19,9 +20,11 @@ export async function GET(request: NextRequest) {
   const isProd = process.env.NODE_ENV === 'production';
   const ipResolution = resolveClientIp(request);
   const clientIp = ipResolution.clientIp;
+  const hostname = request.nextUrl.hostname;
+  const isLoopbackHost = hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1';
   const isLoopbackDev =
-    (!isProd || process.env.APP_ENV === 'test') &&
-    (clientIp === '127.0.0.1' || clientIp === '::1' || clientIp === 'untrusted-direct-client') &&
+    ((!isProd && (clientIp === '127.0.0.1' || clientIp === '::1')) ||
+      (isIsolatedTestGate() && isLoopbackHost)) &&
     !request.headers.get('x-forwarded-for');
 
   if (!isLoopbackDev) {

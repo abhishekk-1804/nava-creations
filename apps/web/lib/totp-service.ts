@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import * as OTPAuth from 'otpauth';
 import QRCode from 'qrcode';
 import { prisma } from '@nava/db';
+import { isIsolatedTestGate } from './env-validator';
 
 const TOTP_ISSUER = 'NAVA Creations Studio';
 
@@ -16,7 +17,7 @@ export function resolveTotpEncryptionKey(): Buffer {
   }
 
   const isRealProd =
-    process.env.NODE_ENV === 'production' && process.env.APP_ENV !== 'test';
+    process.env.NODE_ENV === 'production' && !isIsolatedTestGate();
   if (isRealProd) {
     throw new Error(
       'ADMIN_TOTP_ENCRYPTION_KEY is required in production when admin 2FA is configured.'

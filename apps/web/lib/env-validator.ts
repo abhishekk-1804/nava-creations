@@ -164,9 +164,17 @@ export function validateEnvironment(env: Record<string, string | undefined> = pr
     }
   }
 
-  // 5. Anti-Bypass Guard: APP_ENV cannot downgrade production
+  // 5. Anti-Bypass Guard: APP_ENV=test is forbidden in production outside the strict 3-part isolated test gate
   if (isProduction && env.APP_ENV === 'test') {
-    warnings.push('APP_ENV=test detected while NODE_ENV=production. Production security guards remain strictly authoritative.');
+    if (!isIsolatedTestGate(env)) {
+      errors.push(
+        'APP_ENV=test is forbidden in production outside the isolated test gate (requires loopback nava_gateb_test DB and test-only-e2e- ADMIN_AUTH_SECRET prefix).'
+      );
+    } else {
+      warnings.push(
+        'APP_ENV=test active inside isolated test gate (nava_gateb_test + test-only-e2e- secret). Production security guards remain strictly authoritative.'
+      );
+    }
   }
 
   // 6. Merchant UPI VPA configuration validation in production

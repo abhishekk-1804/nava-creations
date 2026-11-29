@@ -1,6 +1,7 @@
 import { CONFIG } from './config';
 import { ValidationError } from '@nava/shared';
 import { prisma } from '@nava/db';
+import { isIsolatedTestGate } from './env-validator';
 import {
   DEFAULT_STOREFRONT_CONTENT,
   CONTENT_FIELD_LIMITS,
@@ -322,7 +323,7 @@ export class SettingsService {
       if (cleanVpa && !/^[\w.\-]+@[\w.\-]+$/.test(cleanVpa)) {
         throw new ValidationError('Please enter a valid UPI VPA format (e.g. business@bank).');
       }
-      const isRealProd = process.env.NODE_ENV === 'production' && process.env.APP_ENV !== 'test';
+      const isRealProd = process.env.NODE_ENV === 'production' && !isIsolatedTestGate();
       if (
         isRealProd &&
         cleanVpa &&
