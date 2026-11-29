@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { assertProductionSecrets, isIsolatedTestGate } from './lib/env-validator';
 import { verifyProductTestToken } from './lib/test-product-link';
-import { buildCatalogStatusResponse } from './lib/catalog-status-html';
+import { buildCatalogStatusResponse, buildCatalogUnavailableResponse } from './lib/catalog-status-html';
 import {
   resolveCollectionGuardStatus,
   resolveProductGuardStatus,
@@ -56,9 +56,14 @@ export async function middleware(request: NextRequest) {
     if (rest.startsWith('preview/')) {
       const previewSlug = decodeURIComponent(rest.slice('preview/'.length).split('/')[0] || '');
       const testToken = request.nextUrl.searchParams.get('testToken');
-      const guard = previewSlug
-        ? await resolveProductGuardStatus(previewSlug, { headers: request.headers }).catch(() => null)
-        : null;
+      let guard = null;
+      if (previewSlug) {
+        try {
+          guard = await resolveProductGuardStatus(previewSlug, { headers: request.headers });
+        } catch {
+          return attachGuardDebugHeaders(buildCatalogUnavailableResponse(30));
+        }
+      }
       if (guard) {
         catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
       }
@@ -79,13 +84,16 @@ export async function middleware(request: NextRequest) {
       const slug = decodeURIComponent(rest.split('/')[0] || '');
       if (slug) {
         const testToken = request.nextUrl.searchParams.get('testToken');
-        const guard = await resolveProductGuardStatus(slug, { headers: request.headers }).catch(() => null);
-        if (guard) {
-          catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
+        let guard;
+        try {
+          guard = await resolveProductGuardStatus(slug, { headers: request.headers });
+        } catch {
+          return attachGuardDebugHeaders(buildCatalogUnavailableResponse(30));
         }
-        const entry = guard?.entry;
+        catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
+        const entry = guard.entry;
 
-        if (!entry || entry.kind === 'MISSING') {
+        if (entry.kind === 'MISSING') {
           return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
         }
 
@@ -128,11 +136,14 @@ export async function middleware(request: NextRequest) {
   } else if (process.env.DATABASE_URL && pathname.startsWith('/collections/')) {
     const slug = decodeURIComponent(pathname.slice('/collections/'.length).split('/')[0] || '');
     if (slug) {
-      const guard = await resolveCollectionGuardStatus(slug, { headers: request.headers }).catch(() => null);
-      if (guard) {
-        catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
+      let guard;
+      try {
+        guard = await resolveCollectionGuardStatus(slug, { headers: request.headers });
+      } catch {
+        return attachGuardDebugHeaders(buildCatalogUnavailableResponse(30));
       }
-      const entry = guard?.entry;
+      catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
+      const entry = guard.entry;
       const nowMs = Date.now();
       const isLive = Boolean(
         entry && entry.kind === 'PUBLISHED' && (entry.publishAtMs === null || entry.publishAtMs <= nowMs)

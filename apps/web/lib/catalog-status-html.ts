@@ -159,3 +159,38 @@ export function buildCatalogStatusResponse(statusCode: 404 | 410): NextResponse 
     },
   });
 }
+
+export function buildCatalogUnavailableResponse(retryAfterSeconds = 30): NextResponse {
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Temporarily Unavailable | NAVA CREATIONS Bengaluru</title>
+  <style>
+    body { margin: 0; min-height: 100vh; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #FDFBF7; color: #1C1917; display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .card { max-width: 520px; text-align: center; background: #FFFFFF; border: 1px solid #EAE4D7; border-radius: 16px; padding: 40px 28px; }
+    h1 { font-family: Georgia, serif; font-size: 28px; font-weight: 400; color: #5C1D38; margin: 0 0 12px; }
+    p { font-size: 15px; line-height: 1.6; color: #44403C; margin: 0 0 24px; }
+    a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 24px; border-radius: 8px; background: #5C1D38; color: #FFFFFF; font-size: 14px; font-weight: 600; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Briefly refreshing our catalogue</h1>
+    <p>We are having trouble checking this item right now. Please refresh in a few moments or explore our full atelier catalogue.</p>
+    <a href="/shop">Explore Shop</a>
+  </main>
+</body>
+</html>`;
+  return new NextResponse(html, {
+    status: 503,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store, must-revalidate',
+      'Retry-After': String(Math.max(1, Math.round(retryAfterSeconds))),
+      'X-Robots-Tag': 'noindex, nofollow',
+    },
+  });
+}

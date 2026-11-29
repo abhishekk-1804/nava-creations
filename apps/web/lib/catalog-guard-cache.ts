@@ -72,10 +72,17 @@ function isTestCacheBypass(headers?: Headers): boolean {
   return isIsolatedTestGate() && headers?.get('x-nava-test-cache-bypass') === '1';
 }
 
+function maybeThrowTestSimulatedDbError(headers?: Headers): void {
+  if (isIsolatedTestGate() && headers?.get('x-nava-test-simulate-db-error') === '1') {
+    throw new Error('SIMULATED_CATALOG_DB_FAILURE');
+  }
+}
+
 export async function resolveProductGuardStatus(
   slug: string,
   options?: { headers?: Headers; skipCacheWrite?: boolean }
 ): Promise<{ entry: ProductGuardEntry; cacheStatus: 'HIT' | 'MISS'; dbQueries: number }> {
+  maybeThrowTestSimulatedDbError(options?.headers);
   const store = getStore();
   const key = slug.trim();
   const now = Date.now();
@@ -169,6 +176,7 @@ export async function resolveCollectionGuardStatus(
   slug: string,
   options?: { headers?: Headers; skipCacheWrite?: boolean }
 ): Promise<{ entry: CollectionGuardEntry; cacheStatus: 'HIT' | 'MISS'; dbQueries: number }> {
+  maybeThrowTestSimulatedDbError(options?.headers);
   const store = getStore();
   const key = slug.trim();
   const now = Date.now();
