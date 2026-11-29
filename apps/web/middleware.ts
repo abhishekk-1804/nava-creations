@@ -24,6 +24,26 @@ function hasValidSignedTokenShape(token: string | undefined): boolean {
   return Number.isFinite(expiryMs) && expiryMs > Date.now();
 }
 
+function safeDecodeSlugSegment(raw: string): string | null {
+  try {
+    const decoded = decodeURIComponent(raw);
+    if (decoded.includes('\0')) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+/** Build redirect URL preserving request.nextUrl public host/origin behind proxies. */
+function buildMiddlewareRedirectUrl(request: NextRequest, destination: string) {
+  const target = request.nextUrl.clone();
+  const parsed = new URL(destination, 'http://localhost');
+  target.pathname = parsed.pathname;
+  target.search = parsed.search;
+  target.hash = parsed.hash;
+  return target;
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -53,22 +73,22 @@ export async function middleware(request: NextRequest) {
   // 0.5 Catalog Pre-Render HTTP Status Guard (true 404 / 410 / 308 + isolated ?testToken preview)
   if (process.env.DATABASE_URL && pathname.startsWith('/products/')) {
     const rest = pathname.slice('/products/'.length);
-    if (rest.startsWith('preview/')) {
-      const previewSlug = decodeURIComponent(rest.slice('preview/'.length).split('/')[0] || '');
+    if (rest === 'preview' || rest.startsWith('preview/')) {
+      const rawPreviewSeg = rest.startsWith('preview/') ? rest.slice('preview/'.length).split('/')[0] || '' : '';
+      const previewSlug = safeDecodeSlugSegment(rawPreviewSeg);
+      if (previewSlug === null || !previewSlug) {
+        return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
+      }
       const testToken = request.nextUrl.searchParams.get('testToken');
-      let guard = null;
-      if (previewSlug) {
-        try {
-          guard = await resolveProductGuardStatus(previewSlug, { headers: request.headers });
-        } catch {
-          return attachGuardDebugHeaders(buildCatalogUnavailableResponse(30));
-        }
+      let guard;
+      try {
+        guard = await resolveProductGuardStatus(previewSlug, { headers: request.headers });
+      } catch {
+        return attachGuardDebugHeaders(buildCatalogUnavailableResponse(30));
       }
-      if (guard) {
-        catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
-      }
-      const entry = guard?.entry;
-      if (!entry || entry.kind === 'MISSING' || entry.kind === 'REDIRECT') {
+      catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
+      const entry = guard.entry;
+      if (entry.kind === 'MISSING' || entry.kind === 'REDIRECT') {
         return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
       }
       if (entry.kind === 'ARCHIVED') {
@@ -76,12 +96,24 @@ export async function middleware(request: NextRequest) {
       }
       const nowMs = Date.now();
       const isLive = entry.kind === 'PUBLISHED' && (entry.publishAtMs === null || entry.publishAtMs <= nowMs);
+      if (isLive) {
+        const canonicalUrl = request.nextUrl.clone();
+        canonicalUrl.pathname = `/products/${encodeURIComponent(entry.slug)}`;
+        canonicalUrl.search = '';
+        const liveRedirect = NextResponse.redirect(canonicalUrl, 308);
+        liveRedirect.headers.set('X-Robots-Tag', 'noindex, nofollow');
+        liveRedirect.headers.set('Cache-Control', 'no-store');
+        return attachGuardDebugHeaders(liveRedirect);
+      }
       const hasValidToken = entry.kind === 'DRAFT' && verifyProductTestToken(entry.slug, testToken);
-      if (!isLive && !hasValidToken) {
+      if (!hasValidToken) {
         return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
       }
     } else {
-      const slug = decodeURIComponent(rest.split('/')[0] || '');
+      const slug = safeDecodeSlugSegment(rest.split('/')[0] || '');
+      if (slug === null) {
+        return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
+      }
       if (slug) {
         const testToken = request.nextUrl.searchParams.get('testToken');
         let guard;
@@ -100,12 +132,10 @@ export async function middleware(request: NextRequest) {
         if (entry.kind === 'REDIRECT') {
           const targetPubMs = entry.targetPublishAtMs;
           if (targetPubMs === null || targetPubMs <= Date.now()) {
-            return attachGuardDebugHeaders(
-              NextResponse.redirect(
-                new URL(`/products/${encodeURIComponent(entry.redirectSlug)}`, request.url),
-                308
-              )
-            );
+            const redirectUrl = request.nextUrl.clone();
+            redirectUrl.pathname = `/products/${encodeURIComponent(entry.redirectSlug)}`;
+            redirectUrl.search = '';
+            return attachGuardDebugHeaders(NextResponse.redirect(redirectUrl, 308));
           }
           return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
         }
@@ -118,10 +148,10 @@ export async function middleware(request: NextRequest) {
         const isLive = entry.kind === 'PUBLISHED' && (entry.publishAtMs === null || entry.publishAtMs <= nowMs);
         if (!isLive) {
           if (entry.kind === 'DRAFT' && testToken && verifyProductTestToken(entry.slug, testToken)) {
-            const previewUrl = new URL(
-              `/products/preview/${encodeURIComponent(entry.slug)}?testToken=${encodeURIComponent(testToken)}`,
-              request.url
-            );
+            const previewUrl = request.nextUrl.clone();
+            previewUrl.pathname = `/products/preview/${encodeURIComponent(entry.slug)}`;
+            previewUrl.search = '';
+            previewUrl.searchParams.set('testToken', testToken);
             const previewRes = NextResponse.rewrite(previewUrl, {
               request: { headers: request.headers },
             });
@@ -134,7 +164,10 @@ export async function middleware(request: NextRequest) {
       }
     }
   } else if (process.env.DATABASE_URL && pathname.startsWith('/collections/')) {
-    const slug = decodeURIComponent(pathname.slice('/collections/'.length).split('/')[0] || '');
+    const slug = safeDecodeSlugSegment(pathname.slice('/collections/'.length).split('/')[0] || '');
+    if (slug === null) {
+      return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
+    }
     if (slug) {
       let guard;
       try {
@@ -227,7 +260,7 @@ export async function middleware(request: NextRequest) {
   ) {
     const { sanitizeRedirectPath } = await import('@/lib/redirect-utils');
     const destination = sanitizeRedirectPath(request.nextUrl.searchParams.get('redirect'), '/account');
-    return NextResponse.redirect(new URL(destination, request.url));
+    return NextResponse.redirect(buildMiddlewareRedirectUrl(request, destination));
   }
 
   // Admin Login Route Handling:
@@ -241,14 +274,14 @@ export async function middleware(request: NextRequest) {
     const rawTarget =
       request.nextUrl.searchParams.get('next') ?? request.nextUrl.searchParams.get('redirect');
     const destination = sanitizeRedirectPath(rawTarget, '/admin');
-    return NextResponse.redirect(new URL(destination, request.url));
+    return NextResponse.redirect(buildMiddlewareRedirectUrl(request, destination));
   }
 
   // 3. Customer Account Protection:
   // Restrict unauthenticated access to /account hierarchy
   if (pathname.startsWith('/account')) {
     if (!hasCustomerSession) {
-      const loginUrl = new URL('/login', request.url);
+      const loginUrl = buildMiddlewareRedirectUrl(request, '/login');
       loginUrl.searchParams.set('redirect', `${pathname}${request.nextUrl.search || ''}`);
       return NextResponse.redirect(loginUrl);
     }
@@ -258,7 +291,7 @@ export async function middleware(request: NextRequest) {
   // Restrict unauthenticated access to /admin hierarchy (except /admin/login)
   if (pathname.startsWith('/admin') && pathname !== '/admin/login') {
     if (!hasAdminSession) {
-      const loginUrl = new URL('/admin/login', request.url);
+      const loginUrl = buildMiddlewareRedirectUrl(request, '/admin/login');
       loginUrl.searchParams.set('redirect', `${pathname}${request.nextUrl.search || ''}`);
       return NextResponse.redirect(loginUrl);
     }
@@ -267,6 +300,7 @@ export async function middleware(request: NextRequest) {
   // 5. Route-specific indexing policy (global security headers live in next.config.mjs)
   // Enforce noindex on private administrative, order-tracking, checkout, and API routes
   if (
+    pathname.startsWith('/products/preview') ||
     pathname.startsWith('/admin') ||
     pathname.startsWith('/orders') ||
     pathname.startsWith('/checkout') ||
