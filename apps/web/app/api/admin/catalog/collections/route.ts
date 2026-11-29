@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
         },
       })
       .catch(() => {});
-    revalidateCatalogPaths();
+    revalidateCatalogPaths([], { collectionSlugs: [collection.slug] });
     try {
       revalidatePath(`/collections/${collection.slug}`);
     } catch {

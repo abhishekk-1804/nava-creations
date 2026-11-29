@@ -38,7 +38,7 @@ export async function PATCH(
         },
       })
       .catch(() => {});
-    revalidateCatalogPaths();
+    revalidateCatalogPaths([], { collectionSlugs: [collection.slug] });
     try {
       revalidatePath(`/collections/${collection.slug}`);
     } catch {

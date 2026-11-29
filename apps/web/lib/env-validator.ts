@@ -64,6 +64,19 @@ export function isLoopbackTestDatabaseUrl(dbUrl: string | undefined): boolean {
 }
 
 /**
+ * Three-part isolated test gate: test-only behaviours require APP_ENV=test,
+ * a test-only-e2e- ADMIN_AUTH_SECRET prefix, and the loopback nava_gateb_test DB together.
+ */
+export function isIsolatedTestGate(env: Record<string, string | undefined> = process.env): boolean {
+  const adminSecret = (env.ADMIN_AUTH_SECRET || '').trim();
+  return (
+    env.APP_ENV === 'test' &&
+    adminSecret.startsWith('test-only-e2e-') &&
+    isLoopbackTestDatabaseUrl(env.DATABASE_URL)
+  );
+}
+
+/**
  * Validates critical environment variables and secrets.
  * Enforces strict fail-closed requirements in production.
  */

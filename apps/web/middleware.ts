@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
-import { prisma } from '@nava/db';
-import { assertProductionSecrets } from './lib/env-validator';
+import { assertProductionSecrets, isIsolatedTestGate } from './lib/env-validator';
 import { verifyProductTestToken } from './lib/test-product-link';
 import { buildCatalogStatusResponse } from './lib/catalog-status-html';
+import {
+  resolveCollectionGuardStatus,
+  resolveProductGuardStatus,
+} from './lib/catalog-guard-cache';
 
 /**
  * Next.js Node Middleware for NAVA CREATIONS
@@ -38,72 +41,77 @@ export async function middleware(request: NextRequest) {
     }
   }
 
+  let catalogGuardDebug: { cacheStatus: 'HIT' | 'MISS'; dbQueries: number } | null = null;
+  const attachGuardDebugHeaders = (res: NextResponse): NextResponse => {
+    if (catalogGuardDebug && isIsolatedTestGate()) {
+      res.headers.set('X-Catalog-Guard-Cache', catalogGuardDebug.cacheStatus);
+      res.headers.set('X-Catalog-Guard-DB-Queries', String(catalogGuardDebug.dbQueries));
+    }
+    return res;
+  };
+
   // 0.5 Catalog Pre-Render HTTP Status Guard (true 404 / 410 / 308 + isolated ?testToken preview)
   if (process.env.DATABASE_URL && pathname.startsWith('/products/')) {
     const rest = pathname.slice('/products/'.length);
     if (rest.startsWith('preview/')) {
       const previewSlug = decodeURIComponent(rest.slice('preview/'.length).split('/')[0] || '');
       const testToken = request.nextUrl.searchParams.get('testToken');
-      const prod = previewSlug
-        ? await prisma.product
-            .findUnique({
-              where: { slug: previewSlug },
-              select: { slug: true, status: true, publishAt: true },
-            })
-            .catch(() => null)
+      const guard = previewSlug
+        ? await resolveProductGuardStatus(previewSlug, { headers: request.headers }).catch(() => null)
         : null;
-      if (!prod) {
-        return buildCatalogStatusResponse(404);
+      if (guard) {
+        catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
       }
-      if (prod.status === 'ARCHIVED') {
-        return buildCatalogStatusResponse(410);
+      const entry = guard?.entry;
+      if (!entry || entry.kind === 'MISSING' || entry.kind === 'REDIRECT') {
+        return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
       }
-      const isLive = prod.status === 'PUBLISHED' && (!prod.publishAt || prod.publishAt <= new Date());
-      const hasValidToken = prod.status === 'DRAFT' && verifyProductTestToken(prod.slug, testToken);
+      if (entry.kind === 'ARCHIVED') {
+        return attachGuardDebugHeaders(buildCatalogStatusResponse(410));
+      }
+      const nowMs = Date.now();
+      const isLive = entry.kind === 'PUBLISHED' && (entry.publishAtMs === null || entry.publishAtMs <= nowMs);
+      const hasValidToken = entry.kind === 'DRAFT' && verifyProductTestToken(entry.slug, testToken);
       if (!isLive && !hasValidToken) {
-        return buildCatalogStatusResponse(404);
+        return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
       }
     } else {
       const slug = decodeURIComponent(rest.split('/')[0] || '');
       if (slug) {
         const testToken = request.nextUrl.searchParams.get('testToken');
-        const prod = await prisma.product
-          .findUnique({
-            where: { slug },
-            select: { slug: true, status: true, publishAt: true },
-          })
-          .catch(() => null);
+        const guard = await resolveProductGuardStatus(slug, { headers: request.headers }).catch(() => null);
+        if (guard) {
+          catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
+        }
+        const entry = guard?.entry;
 
-        if (!prod) {
-          const redirectRow = await prisma.slugRedirect
-            .findUnique({
-              where: { oldSlug: slug },
-              include: { product: { select: { slug: true, status: true, publishAt: true } } },
-            })
-            .catch(() => null);
-          const target = redirectRow?.product;
-          if (
-            target &&
-            target.status === 'PUBLISHED' &&
-            (!target.publishAt || target.publishAt <= new Date())
-          ) {
-            return NextResponse.redirect(
-              new URL(`/products/${encodeURIComponent(target.slug)}`, request.url),
-              308
+        if (!entry || entry.kind === 'MISSING') {
+          return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
+        }
+
+        if (entry.kind === 'REDIRECT') {
+          const targetPubMs = entry.targetPublishAtMs;
+          if (targetPubMs === null || targetPubMs <= Date.now()) {
+            return attachGuardDebugHeaders(
+              NextResponse.redirect(
+                new URL(`/products/${encodeURIComponent(entry.redirectSlug)}`, request.url),
+                308
+              )
             );
           }
-          return buildCatalogStatusResponse(404);
+          return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
         }
 
-        if (prod.status === 'ARCHIVED') {
-          return buildCatalogStatusResponse(410);
+        if (entry.kind === 'ARCHIVED') {
+          return attachGuardDebugHeaders(buildCatalogStatusResponse(410));
         }
 
-        const isLive = prod.status === 'PUBLISHED' && (!prod.publishAt || prod.publishAt <= new Date());
+        const nowMs = Date.now();
+        const isLive = entry.kind === 'PUBLISHED' && (entry.publishAtMs === null || entry.publishAtMs <= nowMs);
         if (!isLive) {
-          if (prod.status === 'DRAFT' && testToken && verifyProductTestToken(prod.slug, testToken)) {
+          if (entry.kind === 'DRAFT' && testToken && verifyProductTestToken(entry.slug, testToken)) {
             const previewUrl = new URL(
-              `/products/preview/${encodeURIComponent(prod.slug)}?testToken=${encodeURIComponent(testToken)}`,
+              `/products/preview/${encodeURIComponent(entry.slug)}?testToken=${encodeURIComponent(testToken)}`,
               request.url
             );
             const previewRes = NextResponse.rewrite(previewUrl, {
@@ -111,23 +119,26 @@ export async function middleware(request: NextRequest) {
             });
             previewRes.headers.set('X-Robots-Tag', 'noindex, nofollow');
             previewRes.headers.set('Cache-Control', 'no-store');
-            return previewRes;
+            return attachGuardDebugHeaders(previewRes);
           }
-          return buildCatalogStatusResponse(404);
+          return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
         }
       }
     }
   } else if (process.env.DATABASE_URL && pathname.startsWith('/collections/')) {
     const slug = decodeURIComponent(pathname.slice('/collections/'.length).split('/')[0] || '');
     if (slug) {
-      const col = await prisma.collection
-        .findUnique({
-          where: { slug },
-          select: { status: true, publishAt: true },
-        })
-        .catch(() => null);
-      if (!col || col.status !== 'PUBLISHED' || (col.publishAt && col.publishAt > new Date())) {
-        return buildCatalogStatusResponse(404);
+      const guard = await resolveCollectionGuardStatus(slug, { headers: request.headers }).catch(() => null);
+      if (guard) {
+        catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
+      }
+      const entry = guard?.entry;
+      const nowMs = Date.now();
+      const isLive = Boolean(
+        entry && entry.kind === 'PUBLISHED' && (entry.publishAtMs === null || entry.publishAtMs <= nowMs)
+      );
+      if (!isLive) {
+        return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
       }
     }
   }
@@ -253,7 +264,7 @@ export async function middleware(request: NextRequest) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }
 
-  return response;
+  return attachGuardDebugHeaders(response);
 }
 
 export const config = {

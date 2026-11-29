@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { revalidatePath } from 'next/cache';
 import { ReviewService } from '@/lib/review-service';
 import { verifyCustomerSession } from '@/lib/customer-auth';
+import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,11 +56,7 @@ export async function POST(
     });
 
     const updatedSummary = await ReviewService.getProductReviews(slug);
-    try {
-      revalidatePath('/shop');
-      revalidatePath(`/products/${slug}`);
-      revalidatePath('/');
-    } catch {}
+    revalidateCatalogPaths([slug]);
 
     return NextResponse.json(
       {
