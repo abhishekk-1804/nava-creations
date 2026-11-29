@@ -1,6 +1,10 @@
 import { test, expect } from '@playwright/test';
 import crypto from 'node:crypto';
 import { cleanupOrdersCreatedSince } from './helpers/cleanup';
+import {
+  registerAndVerifyCustomerApi,
+  verifyRegistrationUiStep,
+} from './helpers/auth-test-helper';
 const { prisma } = require('@nava/db');
 
 test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-to-End Verification', () => {
@@ -33,6 +37,9 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
     await page.fill('input[type="tel"]', testCustomerPhone);
 
     await page.click('button:has-text("Create Account")');
+
+    // Ownership verification step required before /account session is issued
+    await verifyRegistrationUiStep(page, prisma, testCustomerEmail);
 
     // Should successfully redirect to /account
     await expect(page).toHaveURL(/\/account/, { timeout: 10000 });
@@ -351,15 +358,13 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
     const found = ordersData.orders.some((o: any) => o.orderNumber === guestOrderNumber);
     expect(found).toBe(true);
 
-    // 5. Cross-claim rejection test: Another user cannot claim Priya's order
-    const anotherLoginRes = await request.post('/api/auth/register', {
-      data: {
-        name: 'Another Customer',
-        email: `another_${Date.now()}@nava-creations.in`,
-        phone: '+919845999999',
-      },
+    // 5. Cross-claim rejection test: Another verified user cannot claim Priya's order
+    const { sessionCookie: anotherToken } = await registerAndVerifyCustomerApi(request, prisma, {
+      name: 'Another Customer',
+      email: `another_${Date.now()}@nava-creations.in`,
+      phone: `+9198459${Date.now().toString().slice(-5)}`,
     });
-    const anotherCookie = anotherLoginRes.headers()['set-cookie'] || '';
+    const anotherCookie = `nava_customer_session=${anotherToken}`;
 
     const crossClaimRes = await request.post('/api/customer/orders/claim', {
       headers: { Cookie: anotherCookie },

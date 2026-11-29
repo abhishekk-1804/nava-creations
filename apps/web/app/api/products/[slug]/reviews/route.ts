@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { ReviewService } from '@/lib/review-service';
-import { verifyCustomerSession } from '@/lib/customer-auth';
+import { getVerifiedUserContactChannels, verifyCustomerSession } from '@/lib/customer-auth';
 import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
 
 export const dynamic = 'force-dynamic';
@@ -38,6 +38,12 @@ export async function POST(
 
     const body = await request.json().catch(() => ({}));
     const customer = await verifyCustomerSession(request);
+    const verified = customer
+      ? await getVerifiedUserContactChannels(customer.userId)
+      : { emailVerified: false, phoneVerified: false };
+
+    const verifiedEmail = verified.emailVerified ? customer?.email ?? undefined : undefined;
+    const verifiedPhone = verified.phoneVerified ? customer?.phone ?? undefined : undefined;
 
     const review = await ReviewService.submitReview({
       productSlug: slug,
@@ -45,8 +51,9 @@ export async function POST(
       title: body.title,
       comment: body.comment,
       reviewerName: body.reviewerName || customer?.name || 'Verified Patron',
-      reviewerEmail: body.reviewerEmail || customer?.email || undefined,
-      reviewerPhone: body.reviewerPhone || customer?.phone || undefined,
+      reviewerEmail: verifiedEmail,
+      reviewerPhone: verifiedPhone,
+      verifiedContacts: Boolean(verifiedEmail || verifiedPhone),
       bangleSize: body.bangleSize,
       wristFit: body.wristFit,
       orderNumber: body.orderNumber,

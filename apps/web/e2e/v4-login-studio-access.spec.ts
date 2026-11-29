@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { PrismaClient } from '@nava/db';
 import { hashPassword } from '../lib/customer-auth';
+import { verifyRegistrationUiStep } from './helpers/auth-test-helper';
 
 const TEST_ADMIN_SECRET =
   process.env.ADMIN_AUTH_SECRET || 'test-only-admin-secret-at-least-32-chars!';
@@ -405,24 +406,31 @@ test.describe('NAVA V4 UX Fix — Studio Sign-In Link & Safe Post-Login Redirect
     await page1.locator('form button[type="submit"]').click();
     await expect(page1.locator('[data-testid="login-error-banner"]')).toBeVisible();
 
-    // Valid email registration succeeds
-    const email = `unified-${Date.now()}@nava-test.in`;
-    await page1.fill('#reg-identifier', email);
-    await page1.locator('form button[type="submit"]').click();
-    await expect(page1).toHaveURL(/\/account/, { timeout: 15000 });
-    await ctx1.close();
+    const prisma = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
+    try {
+      // Valid email registration submits pending verification challenge, then completes OTP verification
+      const email = `unified-${Date.now()}@nava-test.in`;
+      await page1.fill('#reg-identifier', email);
+      await page1.locator('form button[type="submit"]').click();
+      await verifyRegistrationUiStep(page1, prisma, email);
+      await expect(page1).toHaveURL(/\/account/, { timeout: 15000 });
+      await ctx1.close();
 
-    // Valid mobile number registration succeeds
-    const ctx2 = await browser.newContext();
-    const page2 = await ctx2.newPage();
-    await page2.goto('http://localhost:3000/login');
-    await page2.locator('[data-testid="login-mode-register-tab"]').click();
-    const phone = `+9198${Math.floor(10000000 + Math.random() * 89999999)}`;
-    await page2.fill('#reg-name', 'Unified Phone User');
-    await page2.fill('#reg-identifier', phone);
-    await page2.fill('#reg-password', 'Secret123!');
-    await page2.locator('form button[type="submit"]').click();
-    await expect(page2).toHaveURL(/\/account/, { timeout: 15000 });
-    await ctx2.close();
+      // Valid mobile number registration verifies via OTP before /account session
+      const ctx2 = await browser.newContext();
+      const page2 = await ctx2.newPage();
+      await page2.goto('http://localhost:3000/login');
+      await page2.locator('[data-testid="login-mode-register-tab"]').click();
+      const phone = `+9198${Math.floor(10000000 + Math.random() * 89999999)}`;
+      await page2.fill('#reg-name', 'Unified Phone User');
+      await page2.fill('#reg-identifier', phone);
+      await page2.fill('#reg-password', 'Secret123!');
+      await page2.locator('form button[type="submit"]').click();
+      await verifyRegistrationUiStep(page2, prisma, phone);
+      await expect(page2).toHaveURL(/\/account/, { timeout: 15000 });
+      await ctx2.close();
+    } finally {
+      await prisma.$disconnect();
+    }
   });
 });

@@ -17,7 +17,8 @@ import crypto from 'node:crypto';
 import { createServerClient } from '@supabase/ssr';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { ConflictError, ValidationError, NotFoundError } from '@nava/shared';
-import { compareIndianPhones } from './format-utils';
+import { compareIndianPhones, normalizeIndianPhone } from './format-utils';
+import { getRuntimeSigningSecret } from './env-validator';
 
 /**
  * Verifies a plaintext password against a stored scrypt hash using timingSafeEqual.
@@ -140,6 +141,146 @@ function getCustomerAuthSecret(): string {
   return secret.trim();
 }
 
+export async function recordUserContactVerification(
+  userId: string,
+  opts: { emailVerified?: boolean; phoneVerified?: boolean; method: string },
+  db: Pick<typeof prisma, 'auditLog'> = prisma
+): Promise<void> {
+  if (!userId || (!opts.emailVerified && !opts.phoneVerified)) return;
+  await db.auditLog.create({
+    data: {
+      entity: 'USER_VERIFICATION',
+      entityId: userId,
+      action: 'CONTACT_VERIFIED',
+      userId,
+      newValues: {
+        emailVerified: Boolean(opts.emailVerified),
+        phoneVerified: Boolean(opts.phoneVerified),
+        method: opts.method,
+        verifiedAt: new Date().toISOString(),
+      },
+    },
+  });
+}
+
+export async function getVerifiedUserContactChannels(
+  userId: string
+): Promise<{ emailVerified: boolean; phoneVerified: boolean }> {
+  if (!userId) {
+    return { emailVerified: false, phoneVerified: false };
+  }
+  try {
+    const logs = await prisma.auditLog.findMany({
+      where: {
+        entity: 'USER_VERIFICATION',
+        entityId: userId,
+        action: 'CONTACT_VERIFIED',
+      },
+      select: { newValues: true },
+    });
+    let emailVerified = false;
+    let phoneVerified = false;
+    for (const log of logs) {
+      const nv = (log.newValues as Record<string, unknown> | null) || {};
+      if (nv.emailVerified === true) emailVerified = true;
+      if (nv.phoneVerified === true) phoneVerified = true;
+    }
+    return { emailVerified, phoneVerified };
+  } catch {
+    return { emailVerified: false, phoneVerified: false };
+  }
+}
+
+export async function findExistingUserByIdentifier(
+  params: {
+    email?: string | null;
+    phone?: string | null;
+  },
+  db: Pick<typeof prisma, 'user'> = prisma
+) {
+  const cleanEmail = params.email?.trim().toLowerCase() || null;
+  const rawPhone = params.phone?.trim() || null;
+  if (cleanEmail) {
+    const byEmail = await db.user.findFirst({
+      where: { email: { equals: cleanEmail, mode: 'insensitive' } },
+    });
+    if (byEmail) return byEmail;
+  }
+  if (rawPhone) {
+    const canonicalPhone = normalizeIndianPhone(rawPhone) || rawPhone;
+    const digitsTail = canonicalPhone.replace(/\D/g, '').slice(-10);
+    const candidates = await db.user.findMany({
+      where: digitsTail
+        ? { phone: { contains: digitsTail } }
+        : { phone: canonicalPhone },
+      take: 25,
+    });
+    for (const candidate of candidates) {
+      if (candidate.phone && compareIndianPhones(candidate.phone, rawPhone)) {
+        return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+export function signRegistrationVerificationToken(params: {
+  canonicalEmail: string;
+  nonce: string;
+  expiresAtMs: number;
+}): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      email: params.canonicalEmail.trim().toLowerCase(),
+      nonce: params.nonce,
+      exp: params.expiresAtMs,
+    })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getRuntimeSigningSecret('Registration verification link'))
+    .update(`nava-reg-link:${payload}`)
+    .digest('hex');
+  return `${payload}.${sig}`;
+}
+
+export function verifyRegistrationVerificationToken(
+  token: string
+): { email: string; nonce: string; exp: number } | null {
+  const parts = (token || '').trim().split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const [payload, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getRuntimeSigningSecret('Registration verification link'))
+    .update(`nava-reg-link:${payload}`)
+    .digest('hex');
+  const sigBuf = Buffer.from(sig, 'hex');
+  const expectedBuf = Buffer.from(expectedSig, 'hex');
+  if (sigBuf.length === 0 || sigBuf.length !== expectedBuf.length) return null;
+  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      email?: unknown;
+      nonce?: unknown;
+      exp?: unknown;
+    };
+    if (
+      typeof parsed.email !== 'string' ||
+      typeof parsed.nonce !== 'string' ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return {
+      email: parsed.email.trim().toLowerCase(),
+      nonce: parsed.nonce,
+      exp: parsed.exp,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Synchronizes an authenticated Supabase user into the local PostgreSQL users table.
  */
@@ -147,6 +288,8 @@ export async function syncSupabaseUserToDatabase(supabaseUser: {
   id: string;
   email?: string | null;
   phone?: string | null;
+  email_confirmed_at?: string | null;
+  phone_confirmed_at?: string | null;
   user_metadata?: { name?: string; full_name?: string } | null;
 }): Promise<CustomerAuthContext> {
   const name =
@@ -171,6 +314,14 @@ export async function syncSupabaseUserToDatabase(supabaseUser: {
         name: name || undefined,
       },
     });
+
+    if (supabaseUser.email_confirmed_at || supabaseUser.phone_confirmed_at) {
+      await recordUserContactVerification(user.id, {
+        emailVerified: Boolean(supabaseUser.email_confirmed_at),
+        phoneVerified: Boolean(supabaseUser.phone_confirmed_at),
+        method: 'SUPABASE_AUTH',
+      }).catch(() => {});
+    }
 
     return {
       userId: user.id,
@@ -486,24 +637,28 @@ export async function claimGuestOrder(params: {
     }
   }
 
-  // 2. Check verified phone match
-  if (!isAuthorized && claimantPhone) {
-    const shippingAddr = (order.shippingAddress as Record<string, any>) || {};
-    const orderPhone = shippingAddr.phone || '';
+  // 2. Check verified phone match (requires verified phone ownership)
+  if (!isAuthorized && (claimantPhone || claimantEmail)) {
+    const verifiedChannels = await getVerifiedUserContactChannels(claimantUserId);
 
-    if (compareIndianPhones(claimantPhone, orderPhone)) {
-      isAuthorized = true;
+    if (verifiedChannels.phoneVerified && claimantPhone) {
+      const shippingAddr = (order.shippingAddress as Record<string, any>) || {};
+      const orderPhone = shippingAddr.phone || '';
+
+      if (compareIndianPhones(claimantPhone, orderPhone)) {
+        isAuthorized = true;
+      }
     }
-  }
 
-  // 3. Check verified email match
-  if (!isAuthorized && claimantEmail) {
-    const cleanClaimantEmail = claimantEmail.trim().toLowerCase();
-    const shippingAddr = (order.shippingAddress as Record<string, any>) || {};
-    const orderEmail = (shippingAddr.email || '').trim().toLowerCase();
+    // 3. Check verified email match (requires verified email ownership)
+    if (!isAuthorized && verifiedChannels.emailVerified && claimantEmail) {
+      const cleanClaimantEmail = claimantEmail.trim().toLowerCase();
+      const shippingAddr = (order.shippingAddress as Record<string, any>) || {};
+      const orderEmail = (shippingAddr.email || '').trim().toLowerCase();
 
-    if (cleanClaimantEmail && orderEmail && cleanClaimantEmail === orderEmail) {
-      isAuthorized = true;
+      if (cleanClaimantEmail && orderEmail && cleanClaimantEmail === orderEmail) {
+        isAuthorized = true;
+      }
     }
   }
 
@@ -645,6 +800,10 @@ export async function verifyEmailOtp(
 
       if (!error && data.user) {
         const userContext = await syncSupabaseUserToDatabase(data.user);
+        await recordUserContactVerification(userContext.userId, {
+          emailVerified: true,
+          method: 'EMAIL_OTP',
+        }).catch(() => {});
         const localSession = await issueCustomerSession(data.user.id, metadata);
         return {
           success: true,
@@ -693,6 +852,10 @@ export async function verifyEmailOtp(
   }
 
   const session = await issueCustomerSession(user.id, metadata);
+  await recordUserContactVerification(user.id, {
+    emailVerified: true,
+    method: 'EMAIL_OTP',
+  }).catch(() => {});
 
   return {
     success: true,

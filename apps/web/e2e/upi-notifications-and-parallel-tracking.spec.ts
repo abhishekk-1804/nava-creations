@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createProductTestToken } from '../lib/test-product-link';
 import { cleanupTestOrders } from './helpers/cleanup';
+import { registerAndVerifyCustomerApi } from './helpers/auth-test-helper';
 import path from 'path';
 
 // Load isolated test DB environment safely
@@ -58,16 +59,13 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
   });
 
   test('1. Customer selects Google Pay on Checkout, launches Live Zero-MDR UPI Sheet & inspects NPCI intent', async ({ page, request }) => {
-    // Register customer
-    const regRes = await request.post('http://localhost:3000/api/auth/register', {
-      data: {
-        email: customerEmail,
-        phone: customerPhone,
-        password: customerPassword,
-        name: customerName,
-      },
+    // Register & verify customer
+    await registerAndVerifyCustomerApi(request, prisma, {
+      email: customerEmail,
+      phone: customerPhone,
+      password: customerPassword,
+      name: customerName,
     });
-    expect(regRes.status()).toBe(201);
 
     // Login via UI
     await page.goto('http://localhost:3000/login');

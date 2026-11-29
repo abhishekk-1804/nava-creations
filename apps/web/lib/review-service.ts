@@ -45,6 +45,7 @@ export interface SubmitReviewInput {
   orderNumber?: string;
   photos?: string[];
   userId?: string;
+  verifiedContacts?: boolean;
   isTest?: boolean;
 }
 
@@ -235,8 +236,9 @@ export class ReviewService {
     userId?: string;
     email?: string;
     phone?: string;
+    verifiedContacts?: boolean;
   }): Promise<boolean> {
-    const { productId, orderNumber, userId, email, phone } = params;
+    const { productId, orderNumber, userId, email, phone, verifiedContacts } = params;
 
     // Check 1: If orderNumber is provided
     if (orderNumber && orderNumber.trim()) {
@@ -295,8 +297,8 @@ export class ReviewService {
       }
     }
 
-    // Check 3: If phone or email matches an order with this item
-    if ((phone || email) && isDatabaseAvailable()) {
+    // Check 3: Only trust phone or email matching when ownership has been verified via session authentication
+    if (verifiedContacts && (phone || email) && isDatabaseAvailable()) {
       try {
         const orders = await prisma.order.findMany({
           where: {
@@ -373,6 +375,7 @@ export class ReviewService {
       userId,
       email: reviewerEmail,
       phone: reviewerPhone,
+      verifiedContacts: Boolean(input.verifiedContacts),
     });
 
     const isTestMarked = Boolean(input.isTest) || hasZzTestPrefix(reviewerName, title);

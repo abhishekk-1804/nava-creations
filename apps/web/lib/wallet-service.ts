@@ -634,19 +634,34 @@ export class WalletService {
     let customerTargetId = order.userId;
     if (!customerTargetId) {
       const addr = (order.shippingAddress || {}) as any;
-      const phone = addr.phone ? String(addr.phone).replace(/\D/g, '').slice(-10) : '';
-      const email = addr.email ? String(addr.email).trim() : '';
-      if (phone || email) {
-        const matched = await prisma.user.findFirst({
+      const phone = addr.phone ? String(addr.phone).trim() : '';
+      const phoneTail = phone.replace(/\D/g, '').slice(-10);
+      const email = addr.email ? String(addr.email).trim().toLowerCase() : '';
+      if (phoneTail || email) {
+        const candidates = await prisma.user.findMany({
           where: {
             OR: [
-              phone ? { phone: { contains: phone } } : undefined,
+              phoneTail ? { phone: { contains: phoneTail } } : undefined,
               email ? { email: { equals: email, mode: 'insensitive' } } : undefined,
             ].filter(Boolean) as any,
           },
-          select: { id: true },
+          select: { id: true, email: true, phone: true },
+          take: 10,
         });
-        customerTargetId = matched?.id || null;
+        const { getVerifiedUserContactChannels } = await import('./customer-auth');
+        for (const cand of candidates) {
+          const verified = await getVerifiedUserContactChannels(cand.id);
+          const emailOk = Boolean(
+            verified.emailVerified && email && cand.email && cand.email.trim().toLowerCase() === email
+          );
+          const phoneOk = Boolean(
+            verified.phoneVerified && phone && cand.phone && compareIndianPhones(phone, cand.phone)
+          );
+          if (emailOk || phoneOk) {
+            customerTargetId = cand.id;
+            break;
+          }
+        }
       }
     }
 

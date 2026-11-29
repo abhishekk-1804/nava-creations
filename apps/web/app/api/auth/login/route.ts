@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@nava/db';
 import {
+  autoLinkGuestOrders,
+  findExistingUserByIdentifier,
+  getVerifiedUserContactChannels,
   issueCustomerSession,
   sendEmailOtp,
   verifyEmailOtp,
@@ -69,13 +71,15 @@ export async function POST(request: NextRequest) {
         user: verifyRes.user,
       });
 
-      // Auto-link any previous guest orders placed with this email
-      const { autoLinkGuestOrders } = await import('@/lib/customer-auth');
-      await autoLinkGuestOrders({
-        userId: verifyRes.user.userId,
-        email: verifyRes.user.email,
-        phone: verifyRes.user.phone,
-      }).catch(() => {});
+      // Auto-link guest orders only for verified contact channels
+      const verified = await getVerifiedUserContactChannels(verifyRes.user.userId);
+      if (verified.emailVerified || verified.phoneVerified) {
+        await autoLinkGuestOrders({
+          userId: verifyRes.user.userId,
+          email: verified.emailVerified ? verifyRes.user.email : null,
+          phone: verified.phoneVerified ? verifyRes.user.phone : null,
+        }).catch(() => {});
+      }
 
       response.cookies.set({
         name: CUSTOMER_SESSION_COOKIE,
@@ -93,9 +97,10 @@ export async function POST(request: NextRequest) {
 
     // 3. Email / Phone + Password Authentication (strict verification, zero bypass)
     if (password) {
-      const user = email
-        ? await prisma.user.findFirst({ where: { email } })
-        : await prisma.user.findFirst({ where: { phone } });
+      const user = await findExistingUserByIdentifier({
+        email: email || null,
+        phone: phone || null,
+      });
       if (!user || !user.passwordHash) {
         await authRateLimiter.recordFailure(`login:${clientIp}`, 900);
         return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
@@ -114,13 +119,15 @@ export async function POST(request: NextRequest) {
         ipAddress: clientIp,
       });
 
-      // Auto-link any previous guest orders placed with this email or phone
-      const { autoLinkGuestOrders } = await import('@/lib/customer-auth');
-      await autoLinkGuestOrders({
-        userId: user.id,
-        email: user.email,
-        phone: user.phone,
-      }).catch(() => {});
+      // Auto-link guest orders strictly for channels verified via OTP/signed link
+      const verified = await getVerifiedUserContactChannels(user.id);
+      if (verified.emailVerified || verified.phoneVerified) {
+        await autoLinkGuestOrders({
+          userId: user.id,
+          email: verified.emailVerified ? user.email : null,
+          phone: verified.phoneVerified ? user.phone : null,
+        }).catch(() => {});
+      }
 
       const response = NextResponse.json({
         success: true,

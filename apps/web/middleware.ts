@@ -13,6 +13,7 @@ import {
   resolveProductGuardStatus,
 } from './lib/catalog-guard-cache';
 import { resolveClientIp } from './lib/proxy-trust';
+import { buildRequestRedirectUrl } from './lib/redirect-utils';
 
 /**
  * Next.js Node Middleware for NAVA CREATIONS
@@ -42,12 +43,7 @@ function safeDecodeSlugSegment(raw: string): string | null {
 
 /** Build redirect URL preserving request.nextUrl public host/origin behind proxies. */
 function buildMiddlewareRedirectUrl(request: NextRequest, destination: string) {
-  const target = request.nextUrl.clone();
-  const parsed = new URL(destination, 'http://localhost');
-  target.pathname = parsed.pathname;
-  target.search = parsed.search;
-  target.hash = parsed.hash;
-  return target;
+  return buildRequestRedirectUrl(request, destination);
 }
 
 export async function middleware(request: NextRequest) {
@@ -112,9 +108,10 @@ export async function middleware(request: NextRequest) {
       const nowMs = Date.now();
       const isLive = entry.kind === 'PUBLISHED' && (entry.publishAtMs === null || entry.publishAtMs <= nowMs);
       if (isLive) {
-        const canonicalUrl = request.nextUrl.clone();
-        canonicalUrl.pathname = `/products/${encodeURIComponent(entry.slug)}`;
-        canonicalUrl.search = '';
+        const canonicalUrl = buildMiddlewareRedirectUrl(
+          request,
+          `/products/${encodeURIComponent(entry.slug)}`
+        );
         const liveRedirect = NextResponse.redirect(canonicalUrl, 308);
         liveRedirect.headers.set('X-Robots-Tag', 'noindex, nofollow');
         liveRedirect.headers.set('Cache-Control', 'no-store');
@@ -150,9 +147,10 @@ export async function middleware(request: NextRequest) {
         if (entry.kind === 'REDIRECT') {
           const targetPubMs = entry.targetPublishAtMs;
           if (targetPubMs === null || targetPubMs <= Date.now()) {
-            const redirectUrl = request.nextUrl.clone();
-            redirectUrl.pathname = `/products/${encodeURIComponent(entry.redirectSlug)}`;
-            redirectUrl.search = '';
+            const redirectUrl = buildMiddlewareRedirectUrl(
+              request,
+              `/products/${encodeURIComponent(entry.redirectSlug)}`
+            );
             return attachGuardDebugHeaders(NextResponse.redirect(redirectUrl, 308));
           }
           return attachGuardDebugHeaders(buildCatalogStatusResponse(404));

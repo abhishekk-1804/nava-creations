@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createProductTestToken } from '../lib/test-product-link';
 import { cleanupOrdersCreatedSince } from './helpers/cleanup';
+import { registerAndVerifyCustomerApi } from './helpers/auth-test-helper';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -554,11 +555,12 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     const suffix = Date.now().toString();
     const custEmail = `refund_cust_${suffix}@example.in`;
     const custPhone = `+9198864${suffix.slice(-5)}`;
-    const regRes = await request.post('/api/auth/register', {
-      data: { name: 'Refund Patron', email: custEmail, phone: custPhone, password: 'Password123!' },
+    const { sessionCookie: custCookie } = await registerAndVerifyCustomerApi(request, prisma, {
+      name: 'Refund Patron',
+      email: custEmail,
+      phone: custPhone,
+      password: 'Password123!',
     });
-    expect([200, 201]).toContain(regRes.status());
-    const custCookie = (regRes.headers()['set-cookie'] || '').match(/nava_customer_session=([^;]+)/)?.[1] || '';
 
     const createRes = await request.post('/api/orders', {
       headers: { Cookie: `nava_customer_session=${custCookie}` },
@@ -1462,11 +1464,12 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     const suffix = Date.now().toString();
     const custEmail = `sec3_refund_${suffix}@example.in`;
     const custPhone = `+9198867${suffix.slice(-5)}`;
-    const regRes = await request.post('/api/auth/register', {
-      data: { name: 'Refund Honest Patron', email: custEmail, phone: custPhone, password: 'Password123!' },
+    const { sessionCookie: custCookie } = await registerAndVerifyCustomerApi(request, prisma, {
+      name: 'Refund Honest Patron',
+      email: custEmail,
+      phone: custPhone,
+      password: 'Password123!',
     });
-    expect(regRes.status()).toBe(201);
-    const custCookie = (regRes.headers()['set-cookie'] || '').match(/nava_customer_session=([^;]+)/)?.[1] || '';
 
     const createRes = await request.post('/api/orders', {
       headers: { Cookie: `nava_customer_session=${custCookie}` },
@@ -1621,13 +1624,17 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     const custEmail = `sec5_wallet_${suffix}@example.in`;
     const custPhone = `+9198869${suffix.slice(-5)}`;
 
-    const regRes = await request.post('/api/auth/register', {
-      data: { name: 'Wallet Concurrency Patron', email: custEmail, phone: custPhone, password: 'Password123!' },
-    });
-    expect(regRes.status()).toBe(201);
-    const custCookie = (regRes.headers()['set-cookie'] || '').match(/nava_customer_session=([^;]+)/)?.[1] || '';
-    const dbUser = await prisma.user.findUnique({ where: { email: custEmail } });
-    const cid = dbUser!.id;
+    const { sessionCookie: custCookie, user: verifiedWalletUser } = await registerAndVerifyCustomerApi(
+      request,
+      prisma,
+      {
+        name: 'Wallet Concurrency Patron',
+        email: custEmail,
+        phone: custPhone,
+        password: 'Password123!',
+      }
+    );
+    const cid = verifiedWalletUser.id;
 
     // Seed initial wallet welcome bonus via summary call
     const initSummary = await WalletService.getWalletSummary(cid);
@@ -1909,11 +1916,12 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     const exp = Math.floor(Date.now() / 1000) + 600;
     const refCustEmail = `ref_owner_${suffix}@example.in`;
     const refCustPhone = `+9198452${suffix.slice(-5)}`;
-    const regOwner = await request.post('/api/auth/register', {
-      data: { name: 'Referrer Owner', email: refCustEmail, phone: refCustPhone, password: 'Password123!' },
+    const { sessionCookie: ownerCookie } = await registerAndVerifyCustomerApi(request, prisma, {
+      name: 'Referrer Owner',
+      email: refCustEmail,
+      phone: refCustPhone,
+      password: 'Password123!',
     });
-    expect([200, 201]).toContain(regOwner.status());
-    const ownerCookie = (regOwner.headers()['set-cookie'] || '').match(/nava_customer_session=([^;]+)/)?.[1] || '';
 
     const ownerWalletRes = await request.get('/api/customer/wallet', {
       headers: { Cookie: `nava_customer_session=${ownerCookie}` },
@@ -1924,20 +1932,35 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     expect(ownerWallet.referralUrl).not.toContain('localhost');
     expect(ownerWallet.referralUrl).not.toContain('127.0.0.1');
 
-    // Also verify self-referral blocked across matching phone on another account
+    // Public registration with an existing account's normalized phone must NOT create/takeover an account
+    const altEmail = `ref_alt_${suffix}@example.in`;
     const regDupPhone = await request.post('/api/auth/register', {
       data: {
         name: 'Same Phone Alt',
-        email: `ref_alt_${suffix}@example.in`,
+        email: altEmail,
         phone: `0${refCustPhone.replace('+91', '')}`,
         password: 'Password123!',
       },
     });
-    expect([200, 201]).toContain(regDupPhone.status());
-    const dupPhoneCookie = (regDupPhone.headers()['set-cookie'] || '').match(/nava_customer_session=([^;]+)/)?.[1] || '';
+    expect(regDupPhone.status()).toBe(201);
+    expect(regDupPhone.headers()['set-cookie']).toBeUndefined();
+    expect(await prisma.user.findUnique({ where: { email: altEmail } })).toBeNull();
+
+    // Also verify WalletService blocks self-referral across matching normalized phone on separate DB users
+    const { issueCustomerSession } = await import('../lib/customer-auth');
+    const altUser = await prisma.user.create({
+      data: {
+        name: 'Same Phone Alt',
+        email: altEmail,
+        phone: `0${refCustPhone.replace('+91', '')}`,
+        role: 'CUSTOMER',
+        isActive: true,
+      },
+    });
+    const dupPhoneSess = await issueCustomerSession(altUser.id);
 
     const selfRefRes = await request.post('/api/customer/wallet/redeem-referral', {
-      headers: { Cookie: `nava_customer_session=${dupPhoneCookie}` },
+      headers: { Cookie: `nava_customer_session=${dupPhoneSess.sessionToken}` },
       data: { code: ownerWallet.referralCode },
     });
     expect(selfRefRes.status()).toBeGreaterThanOrEqual(400);
@@ -1946,11 +1969,12 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     // 25b. Post-delivery + return window cashback timing & return reversal
     const buyerEmail = `cashback_buyer_${suffix}@example.in`;
     const buyerPhone = `+9198453${suffix.slice(-5)}`;
-    const regBuyer = await request.post('/api/auth/register', {
-      data: { name: 'Cashback Buyer', email: buyerEmail, phone: buyerPhone, password: 'Password123!' },
+    const { sessionCookie: buyerCookie } = await registerAndVerifyCustomerApi(request, prisma, {
+      name: 'Cashback Buyer',
+      email: buyerEmail,
+      phone: buyerPhone,
+      password: 'Password123!',
     });
-    expect([200, 201]).toContain(regBuyer.status());
-    const buyerCookie = (regBuyer.headers()['set-cookie'] || '').match(/nava_customer_session=([^;]+)/)?.[1] || '';
     const buyerSummary = await (
       await request.get('/api/customer/wallet', { headers: { Cookie: `nava_customer_session=${buyerCookie}` } })
     ).json();

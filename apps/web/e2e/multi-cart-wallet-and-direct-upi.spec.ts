@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { createProductTestToken } from '../lib/test-product-link';
 import { cleanupOrdersCreatedSince } from './helpers/cleanup';
+import { verifyRegistrationUiStep } from './helpers/auth-test-helper';
+const { prisma } = require('@nava/db');
 
 test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direct 1-Tap UPI Verification', () => {
   const suiteStart = new Date();
@@ -105,6 +107,7 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     await page.fill('input[type="email"]', testCustomerEmail);
     await page.fill('input[type="tel"]', testCustomerPhone);
     await page.click('button:has-text("Create Account")');
+    await verifyRegistrationUiStep(page, prisma, testCustomerEmail);
 
     // 2. Redirected to /account
     await expect(page).toHaveURL(/\/account/, { timeout: 15000 });

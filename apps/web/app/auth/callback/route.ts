@@ -56,8 +56,8 @@ export async function GET(request: NextRequest) {
           });
           await autoLinkGuestOrders({
             userId: synced.userId,
-            email: synced.email,
-            phone: synced.phone,
+            email: data.user.email_confirmed_at ? synced.email : null,
+            phone: data.user.phone_confirmed_at ? synced.phone : null,
           }).catch(() => {});
           redirectResponse.cookies.set({
             name: CUSTOMER_SESSION_COOKIE,

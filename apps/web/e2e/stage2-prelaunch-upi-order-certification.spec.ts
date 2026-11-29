@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { cleanupOrdersCreatedSince } from './helpers/cleanup';
+import { registerAndVerifyCustomerApi } from './helpers/auth-test-helper';
 import path from 'path';
 
 // Load isolated test DB environment safely
@@ -59,16 +60,13 @@ test.describe('STAGE 2 — PRE-LAUNCH CERTIFICATION: End-to-End UPI Checkout & O
     const targetProductSlug = variantBefore!.product.slug;
 
     // 1. Customer Authentication via unified UI & Verify /account renders cleanly
-    // First register the customer via API or UI
-    const regRes = await request.post('http://localhost:3000/api/auth/register', {
-      data: {
-        email: customerEmail,
-        phone: customerPhone,
-        password: customerPassword,
-        name: customerName,
-      },
+    // First register and verify the customer via API
+    await registerAndVerifyCustomerApi(request, prisma, {
+      email: customerEmail,
+      phone: customerPhone,
+      password: customerPassword,
+      name: customerName,
     });
-    expect(regRes.status()).toBe(201);
 
     // Login via UI (/login)
     await page.goto('http://localhost:3000/login');

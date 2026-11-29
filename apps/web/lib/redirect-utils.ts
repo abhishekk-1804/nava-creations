@@ -1,3 +1,33 @@
+import type { NextRequest } from 'next/server';
+
+const SAFE_HOST_RE = /^(\[[0-9a-fA-F:]+\]|[a-zA-Z0-9.-]+)(:\d{1,5})?$/;
+
+/**
+ * Builds an absolute URL rooted at the incoming request host/protocol (never hardcoded localhost:3000)
+ * while strictly validating host headers against CRLF/path injection.
+ */
+export function buildRequestRedirectUrl(request: NextRequest, destination: string): URL {
+  const trustProxy = process.env.TRUST_PROXY === 'true';
+  const rawForwardedHost = trustProxy
+    ? (request.headers.get('x-forwarded-host') || '').split(',')[0]?.trim()
+    : '';
+  const rawHost = rawForwardedHost || (request.headers.get('host') || '').split(',')[0]?.trim() || '';
+  const safeHost = SAFE_HOST_RE.test(rawHost) ? rawHost : request.nextUrl.host || 'localhost:3000';
+
+  const rawForwardedProto = trustProxy
+    ? (request.headers.get('x-forwarded-proto') || '').split(',')[0]?.trim().toLowerCase()
+    : '';
+  const safeProto =
+    rawForwardedProto === 'http' || rawForwardedProto === 'https'
+      ? rawForwardedProto
+      : request.nextUrl.protocol === 'https:'
+        ? 'https'
+        : 'http';
+
+  const parsed = new URL(destination, 'http://nava-origin.invalid');
+  return new URL(`${parsed.pathname}${parsed.search}${parsed.hash}`, `${safeProto}://${safeHost}`);
+}
+
 /**
  * Strictly validates and normalizes post-authentication redirect paths.
  * Blocks open redirects including protocol-relative URLs (//evil.com),

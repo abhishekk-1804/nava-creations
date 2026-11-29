@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowRightIcon, AlertCircleIcon, CheckIcon, UserIcon } from '@/components/icons';
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { sanitizeRedirectPath } from '@/lib/redirect-utils';
+import { RegistrationOtpVerifyForm } from './registration-otp-verify-form';
 
 interface CustomerLoginFormProps {
   initialRedirect: string;
@@ -22,6 +23,9 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
   const [regName, setRegName] = useState('');
   const [regIdentifier, setRegIdentifier] = useState('');
   const [regPassword, setRegPassword] = useState('');
+  const [regVerificationPending, setRegVerificationPending] = useState(false);
+  const [regPendingIdentifier, setRegPendingIdentifier] = useState('');
+  const [regVerificationNotice, setRegVerificationNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(initialError ?? null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -153,6 +157,16 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || data.message || 'Account creation failed.');
+      }
+
+      if (data.verificationRequired) {
+        setRegPendingIdentifier(normalizedIdentifier);
+        setRegVerificationNotice(
+          data.message ||
+            'Please enter the 6-digit verification code or follow your confirmation link to finish creating your account.'
+        );
+        setRegVerificationPending(true);
+        return;
       }
 
       setSuccess('Account created! Redirecting...');
@@ -321,6 +335,18 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
                 <ArrowRightIcon className="w-3.5 h-3.5" />
               </button>
             </form>
+          ) : regVerificationPending ? (
+            <RegistrationOtpVerifyForm
+              identifier={regPendingIdentifier}
+              notice={regVerificationNotice}
+              redirectUrl={redirectUrl}
+              onError={setError}
+              onSuccess={(msg) => setSuccess(msg)}
+              onBack={() => {
+                setRegVerificationPending(false);
+                setError(null);
+              }}
+            />
           ) : (
             <form onSubmit={handleRegister} className="space-y-4">
               <div>

@@ -14,6 +14,7 @@ if (!fs.existsSync(nextServerDir)) {
 const TARGET_FILES = [
   'app/api/auth/login/route.js',
   'app/api/auth/register/route.js',
+  'app/api/auth/verify-registration/route.js',
   'app/api/admin/auth/route.js',
   'app/api/orders/[orderNumber]/otp/route.js',
   'app/api/orders/[orderNumber]/confirm-upi/route.js',

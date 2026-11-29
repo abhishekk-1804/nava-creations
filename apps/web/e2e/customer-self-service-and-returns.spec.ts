@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createProductTestToken } from '../lib/test-product-link';
 import { cleanupOrdersCreatedSince } from './helpers/cleanup';
+import { registerAndVerifyCustomerApi } from './helpers/auth-test-helper';
 import path from 'path';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -60,18 +61,14 @@ test.describe('AMAZON/ZOMATO CUSTOMER SELF-SERVICE, ADDRESSES, CANCELLATIONS & R
   });
 
   test('1. Saved Address Auto-Fill & "Save to Profile" Checkbox at Checkout', async ({ page, request }) => {
-    // Register customer
-    const regRes = await request.post('http://localhost:3000/api/auth/register', {
-      data: {
-        email: customerEmail,
-        phone: customerPhone,
-        password: customerPassword,
-        name: customerName,
-      },
+    // Register & verify customer ownership
+    const { user: regUser } = await registerAndVerifyCustomerApi(request, prisma, {
+      email: customerEmail,
+      phone: customerPhone,
+      password: customerPassword,
+      name: customerName,
     });
-    expect(regRes.ok()).toBeTruthy();
-    const regData = await regRes.json();
-    expect(regData.user.id).toBeTruthy();
+    expect(regUser.id).toBeTruthy();
 
     // Login via UI
     await page.goto('http://localhost:3000/login');
@@ -167,8 +164,8 @@ test.describe('AMAZON/ZOMATO CUSTOMER SELF-SERVICE, ADDRESSES, CANCELLATIONS & R
     });
     expect(initialDbOrder?.userId).toBeNull();
 
-    // Now register customer with that same guest phone and email
-    const regGuestRes = await request.post('http://localhost:3000/api/auth/register', {
+    // Verify DB: unverified registration must NOT create a user or auto-link guest order
+    const unverifiedReg = await request.post('http://localhost:3000/api/auth/register', {
       data: {
         email: guestEmail,
         phone: guestPhone,
@@ -176,11 +173,24 @@ test.describe('AMAZON/ZOMATO CUSTOMER SELF-SERVICE, ADDRESSES, CANCELLATIONS & R
         name: 'Registered Guest',
       },
     });
-    expect(regGuestRes.ok()).toBeTruthy();
-    const regGuestData = await regGuestRes.json();
+    expect(unverifiedReg.status()).toBe(201);
+    expect(unverifiedReg.headers()['set-cookie']).toBeUndefined();
+    const orderStillUnlinked = await prisma.order.findUnique({
+      where: { orderNumber: guestOrderNumber },
+    });
+    expect(orderStillUnlinked?.userId).toBeNull();
+
+    // Now verify email OTP ownership -> user is created and guest order auto-links strictly upon verification!
+    const { prepareTestRegistrationOtp } = await import('./helpers/auth-test-helper');
+    const otp = await prepareTestRegistrationOtp(prisma, guestEmail);
+    const verifyRes = await request.post('http://localhost:3000/api/auth/verify-registration', {
+      data: { identifier: guestEmail, otp },
+    });
+    expect(verifyRes.status()).toBe(200);
+    const regGuestData = await verifyRes.json();
     const newGuestUserId = regGuestData.user.id;
 
-    // Verify DB: guest order should have been claimed and auto-linked!
+    // Verify DB: guest order should now be claimed and linked to the verified account!
     const linkedDbOrder = await prisma.order.findUnique({
       where: { orderNumber: guestOrderNumber },
     });

@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@nava/db';
-import { verifyCustomerSession, autoLinkGuestOrders } from '@/lib/customer-auth';
+import {
+  verifyCustomerSession,
+  autoLinkGuestOrders,
+  getVerifiedUserContactChannels,
+} from '@/lib/customer-auth';
 
 export async function GET(request: NextRequest) {
   try {
@@ -9,12 +13,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized: Please log in to view your orders' }, { status: 401 });
     }
 
-    // Auto-link any matching unassigned guest orders to this customer
-    await autoLinkGuestOrders({
-      userId: session.userId,
-      email: session.email,
-      phone: session.phone,
-    });
+    // Only link unassigned guest orders matching verified contact channels
+    const verified = await getVerifiedUserContactChannels(session.userId);
+    if (verified.emailVerified || verified.phoneVerified) {
+      await autoLinkGuestOrders({
+        userId: session.userId,
+        email: verified.emailVerified ? session.email : null,
+        phone: verified.phoneVerified ? session.phone : null,
+      });
+    }
 
     const orders = await prisma.order.findMany({
       where: { userId: session.userId },

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { UserIcon, ArrowRightIcon, AlertCircleIcon, CheckIcon, ShieldCheckIcon } from '@/components/icons';
 import { sanitizeRedirectPath } from '@/lib/redirect-utils';
+import { RegistrationOtpVerifyForm } from '@/components/auth/registration-otp-verify-form';
 
 function RegisterForm() {
   const searchParams = useSearchParams();
@@ -16,6 +17,8 @@ function RegisterForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [verificationPending, setVerificationPending] = useState(false);
+  const [verificationNotice, setVerificationNotice] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,6 +51,15 @@ function RegisterForm() {
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || data.message || 'Registration failed');
+      }
+
+      if (data.verificationRequired) {
+        setVerificationNotice(
+          data.message ||
+            'Please enter the 6-digit verification code or follow your confirmation link to finish creating your account.'
+        );
+        setVerificationPending(true);
+        return;
       }
 
       const safeTarget = sanitizeRedirectPath(data.redirectTo || redirectUrl, '/account');
@@ -102,7 +114,20 @@ function RegisterForm() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {verificationPending ? (
+            <RegistrationOtpVerifyForm
+              identifier={email.trim().toLowerCase()}
+              notice={verificationNotice}
+              redirectUrl={redirectUrl}
+              onError={setError}
+              onSuccess={() => setSuccess(true)}
+              onBack={() => {
+                setVerificationPending(false);
+                setError(null);
+              }}
+            />
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
                 Full Name *
@@ -153,6 +178,7 @@ function RegisterForm() {
               <ArrowRightIcon className="w-3.5 h-3.5" />
             </button>
           </form>
+          )}
 
           <div className="pt-4 border-t border-stone-100 text-center space-y-2">
             <p className="text-xs text-stone-500">
