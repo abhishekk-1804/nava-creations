@@ -132,28 +132,34 @@ test.describe('NAVA V3 Section 8 — Sharing, OpenGraph, SEO, Consent Funnel & T
     await page.click('button:has-text("Authenticate Studio Session")');
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
 
-    // Mark NAV-8821K9M4P7X2 as Test Order in /admin/orders (search ensures visibility across >20 orders)
+    // Ensure clean starting state in case a prior run left it marked
     await page.goto('/admin/orders');
+    const showTestInit = page.locator('[data-testid="toggle-show-test-data"]');
+    await showTestInit.check();
     await page.locator('[data-testid="orders-search-input"]').fill('NAV-8821K9M4P7X2');
     await page.locator('[data-testid="orders-search-submit"]').click();
     const row = page.locator('tr', { hasText: 'NAV-8821K9M4P7X2' }).first();
     await expect(row).toBeVisible();
 
-    // Ensure clean starting state in case a prior run left it marked
     if ((await row.locator('[data-testid="test-order-badge"]').count()) > 0) {
-      await row.locator('[data-testid="toggle-test-order-btn"]').click();
+      await Promise.all([
+        page.waitForResponse(
+          (r) => r.url().includes('/api/admin/orders/NAV-8821K9M4P7X2') && r.request().method() === 'PATCH'
+        ),
+        row.locator('[data-testid="toggle-test-order-btn"]').click(),
+      ]);
       await expect(row.locator('[data-testid="test-order-badge"]')).toHaveCount(0);
     }
+    await showTestInit.uncheck();
 
     // Check baseline count of existing test orders (e.g. from DRAFT ₹1 test-product orders)
-    await page.goto('/admin', { waitUntil: 'networkidle' });
+    await page.goto('/admin', { waitUntil: 'load' });
     const baselineBtn = page.locator('[data-testid="toggle-include-test-orders"]');
+    await expect(baselineBtn).toBeVisible({ timeout: 10000 });
     let baselineCount = 0;
-    if ((await baselineBtn.count()) > 0) {
-      const txt = (await baselineBtn.textContent()) || '';
-      const match = txt.match(/\((\d+)\)/);
-      if (match) baselineCount = Number(match[1]);
-    }
+    const txt = (await baselineBtn.textContent()) || '';
+    const match = txt.match(/\((\d+)\)/);
+    if (match) baselineCount = Number(match[1]);
 
     await page.goto('/admin/orders');
     await page.locator('[data-testid="orders-search-input"]').fill('NAV-8821K9M4P7X2');
@@ -161,8 +167,18 @@ test.describe('NAVA V3 Section 8 — Sharing, OpenGraph, SEO, Consent Funnel & T
     const rowToMark = page.locator('tr', { hasText: 'NAV-8821K9M4P7X2' }).first();
     await expect(rowToMark).toBeVisible();
 
-    await rowToMark.locator('[data-testid="toggle-test-order-btn"]').click();
-    await expect(rowToMark.locator('[data-testid="test-order-badge"]')).toBeVisible();
+    await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().includes('/api/admin/orders/NAV-8821K9M4P7X2') && r.request().method() === 'PATCH'
+      ),
+      rowToMark.locator('[data-testid="toggle-test-order-btn"]').click(),
+    ]);
+    // Marking an order as Test Order hides it until "Show test data" is checked (Step 6 default-OFF isolation)
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/admin/orders?') && r.url().includes('includeTestData=true')),
+      page.locator('[data-testid="toggle-show-test-data"]').check(),
+    ]);
+    await expect(rowToMark.locator('[data-testid="test-order-badge"]')).toBeVisible({ timeout: 10000 });
 
     try {
       // Executive analytics excludes the test order by default and reveals toggle
@@ -177,9 +193,11 @@ test.describe('NAVA V3 Section 8 — Sharing, OpenGraph, SEO, Consent Funnel & T
     } finally {
       // Cleanly unmark so DB fixture returns to default state
       await page.goto('/admin/orders');
+      await page.locator('[data-testid="toggle-show-test-data"]').check();
       await page.locator('[data-testid="orders-search-input"]').fill('NAV-8821K9M4P7X2');
       await page.locator('[data-testid="orders-search-submit"]').click();
       const rowAfter = page.locator('tr', { hasText: 'NAV-8821K9M4P7X2' }).first();
+      await expect(rowAfter).toBeVisible({ timeout: 10000 });
       if ((await rowAfter.locator('[data-testid="test-order-badge"]').count()) > 0) {
         await rowAfter.locator('[data-testid="toggle-test-order-btn"]').click();
         await expect(rowAfter.locator('[data-testid="test-order-badge"]')).toHaveCount(0);

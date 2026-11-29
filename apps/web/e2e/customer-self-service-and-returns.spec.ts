@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createProductTestToken } from '../lib/test-product-link';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 import path from 'path';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -13,6 +14,10 @@ const { prisma } = require('@nava/db');
 
 test.describe('AMAZON/ZOMATO CUSTOMER SELF-SERVICE, ADDRESSES, CANCELLATIONS & RETURNS CERTIFICATION', () => {
   test.describe.configure({ mode: 'serial' });
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
 
   const timestamp = Date.now();
   const customerEmail = `selfservice.${timestamp}@example.com`;

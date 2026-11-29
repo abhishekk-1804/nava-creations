@@ -1,8 +1,13 @@
 import { test, expect } from '@playwright/test';
 import crypto from 'node:crypto';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 const { prisma } = require('@nava/db');
 
 test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-to-End Verification', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   const timestamp = Date.now();
   const testCustomerEmail = `e2e_customer_${timestamp}@nava-creations.in`;
   const testCustomerName = `Priya Test Sharma ${timestamp}`;

@@ -187,7 +187,7 @@ export default function AdminReviewsClient({ adminRole }: { adminRole: string })
                   )}
 
                   <div className="text-xs text-stone-600 flex flex-wrap gap-3 pt-1">
-                    <Link href={`/products/${rev.productSlug}`} className="underline text-brand-maroon">
+                    <Link href={`/products/${rev.productSlug}`} prefetch={false} className="underline text-brand-maroon">
                       /products/{rev.productSlug}
                     </Link>
                     {rev.orderNumber && (

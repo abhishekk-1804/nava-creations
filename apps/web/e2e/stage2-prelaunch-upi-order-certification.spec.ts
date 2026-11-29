@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 import path from 'path';
 
 // Load isolated test DB environment safely
@@ -12,6 +13,10 @@ Object.assign(process.env, env);
 const { prisma } = require('@nava/db');
 
 test.describe('STAGE 2 — PRE-LAUNCH CERTIFICATION: End-to-End UPI Checkout & Order Confirmation', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   const timestamp = Date.now();
   const customerEmail = `cert.customer.${timestamp}@example.com`;
   const customerPhone = `9845${timestamp.toString().slice(-6)}`;

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createProductTestToken } from '../lib/test-product-link';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,6 +47,11 @@ function makeOrderPayload(suffix: string, paymentMethod: 'UPI_MERCHANT_QR' | 'CO
 }
 
 test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certification', () => {
+  const suiteStart = new Date();
+
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   test('1. Client CANNOT mark an order paid (/confirm-upi blocked 403, no sandbox buttons, UTR goes to under_review)', async ({
     request,
     page,
@@ -1216,7 +1222,7 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     // 18f. /admin/audit viewer renders and filters
     await page.goto('/admin/audit');
     await expect(page.locator('[data-testid="admin-audit-table"]')).toBeVisible({ timeout: 10000 });
-    await page.selectOption('[data-testid="audit-entity-filter"]', 'ORDER_PAYMENT');
+    await page.selectOption('[data-testid="audit-entity-filter"]', 'Payment');
   });
 
   test('19. Security headers, noindex directives, admin cookie hardening, and a11y header/contrast semantics', async ({ request, page }) => {

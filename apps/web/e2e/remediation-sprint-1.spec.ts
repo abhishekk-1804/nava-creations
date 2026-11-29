@@ -1,8 +1,13 @@
 import { test, expect } from '@playwright/test';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 import fs from 'node:fs';
 import path from 'node:path';
 
 test.describe('Gate 2 Remediation Sprint 1: E2E Verification & Audit Remediation Suite', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   const ADMIN_SECRET = process.env.ADMIN_AUTH_SECRET || 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
   const CRON_SECRET = process.env.CRON_SECRET || 'c1d2e3f4a5b60718293a4b5c6d7e8f90c1d2e3f4a5b60718293a4b5c6d7e8f90';
   const COOKIE_NAME = 'nava_admin_session';

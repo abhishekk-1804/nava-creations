@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 import {
   ALL_PAYMENT_LIFECYCLE_STATES,
   ALLOWED_TRANSITIONS,
@@ -17,6 +18,10 @@ const ADMIN_SECRET =
   'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
 test.describe('Payment Lifecycle State Machine Certification (Section 2)', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   test('1. Table-driven matrix verifies all allowed and forbidden transitions plus code guards', async () => {
     const validAdminAndCodCtx = {
       paymentMethod: 'COD',

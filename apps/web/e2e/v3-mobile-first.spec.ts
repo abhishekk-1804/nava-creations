@@ -1,5 +1,6 @@
 import { test, expect, devices } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 const MOBILE_VIEWPORTS = [
   { name: 'Pixel 5', width: devices['Pixel 5'].viewport!.width, height: devices['Pixel 5'].viewport!.height },
@@ -8,6 +9,10 @@ const MOBILE_VIEWPORTS = [
 ];
 
 test.describe('NAVA V3 Section 7 — Mobile-First UX, Bottom Nav, Safe Inputs & Accessibility', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   test('1. Zero horizontal overflow across Pixel 5, iPhone 13, and 360x640 + bottom nav exclusion + no WhatsApp overlap', async ({
     browser,
   }) => {

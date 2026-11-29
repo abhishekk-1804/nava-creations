@@ -6,8 +6,14 @@ import {
   parseBankStatementCsv,
   matchStatementToPendingPayments,
 } from '../lib/bank-statement-matcher';
+import { cleanupNotificationsCreatedSince, cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 test.describe('NAVA V5 Part 5 — Owner Alerts, Daily Summary & Bank Statement Matcher', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+    await cleanupNotificationsCreatedSince(suiteStart);
+  });
   test('1. Unit & API: Bank statement matcher rejects malicious formula CSV & wrong columns, matches UTR+amount, and never auto-approves', async ({
     browser,
   }) => {

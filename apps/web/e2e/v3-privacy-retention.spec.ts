@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL || 'admin@nava-creations.internal';
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD || 'Admin@Nava2026!';
@@ -7,6 +8,10 @@ const CRON_SECRET =
   'e1f2a3b4c5d60718293a4b5c6d7e8f90e1f2a3b4c5d60718293a4b5c6d7e8f90';
 
 test.describe('NAVA V3 Section 9 — Privacy Policy, Retention Controls, Cleanup & Customer Anonymization', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   test('1. /policies/privacy surfaces DPDP Act disclosures, retention schedule, WhatsApp opt-out & Grievance Officer', async ({
     page,
   }) => {

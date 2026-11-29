@@ -1,7 +1,7 @@
 # NAVA CREATIONS — V5 Manual Test Plan
 
 ## 1. Storefront & Checkout
-1. **Store Switch (`PAUSED`):** In `/admin/settings`, set Store Status to `PAUSED`, save, and visit `/shop`. Verify the calm pause banner appears while browsing works, and `POST /api/orders` + `POST /api/enquiries` return `503`. Restore to `OPEN`.
+1. **Store Switch (`PAUSED`):** In `/admin/settings`, set Store Status to `PAUSED`, save, and visit `/shop`. Verify the calm pause banner appears while browsing works, `POST /api/orders` + `POST /api/quotes/[token]/accept` return `503`, and `POST /api/enquiries` stays `201` with `storePausedNote`. Restore to `OPEN`.
 2. **COD Eligibility:** On `/checkout`, enter a pincode in `codBlockedPincodes` -> verify calm explanation and UPI suggestion.
 3. **Hidden ₹1 Product:** Search `Rupee` on `/shop` and check `/sitemap.xml` -> verify `nava-1-rupee-upi-trial-bangle` (`NAV-DEMO-UPI-001`) is absent.
 

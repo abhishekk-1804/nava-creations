@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import crypto from 'node:crypto';
+import { cleanupTestProducts } from './helpers/cleanup';
 
 test.describe('Sprint 2H Phase B: Admin Authentication & Authorization Verification', () => {
   const ADMIN_SECRET = process.env.ADMIN_AUTH_SECRET || 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
@@ -147,6 +148,12 @@ test.describe('Sprint 2H Phase B: Admin Authentication & Authorization Verificat
     });
     // In development mode without DB, it should either create or raise 503, never 401 Unauthorized
     expect(apiRes.status()).not.toBe(401);
+    if (apiRes.status() === 201) {
+      const created = await apiRes.json().catch(() => null);
+      if (created?.product?.id) {
+        await cleanupTestProducts([created.product.id]);
+      }
+    }
 
     // 3. Logout
     await page.waitForLoadState('networkidle');

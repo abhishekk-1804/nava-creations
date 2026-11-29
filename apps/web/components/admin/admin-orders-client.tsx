@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { ShoppingBagIcon, AlertCircleIcon } from '@/components/admin-icons';
 import { CheckIcon } from '@/components/icons';
@@ -27,6 +27,24 @@ export default function AdminOrdersPage() {
   const [includeTestData, setIncludeTestData] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const fetchSeqRef = useRef(0);
+  const filtersRef = useRef({
+    statusFilter,
+    paymentStateFilter,
+    searchQuery,
+    dateFrom,
+    dateTo,
+    includeTestData,
+  });
+  filtersRef.current = {
+    statusFilter,
+    paymentStateFilter,
+    searchQuery,
+    dateFrom,
+    dateTo,
+    includeTestData,
+  };
 
   // Payment Verification Modal State
   const [verifyingOrder, setVerifyingOrder] = useState<OrderDto | null>(null);
@@ -93,24 +111,29 @@ export default function AdminOrdersPage() {
   };
 
   const fetchOrders = async (status?: string) => {
+    const seq = ++fetchSeqRef.current;
+    const snap = filtersRef.current;
+    const effectiveStatus = status ?? snap.statusFilter;
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (status && status !== 'ALL') params.set('status', status);
-      if (paymentStateFilter !== 'ALL') params.set('paymentState', paymentStateFilter);
-      if (searchQuery.trim()) params.set('search', searchQuery.trim());
-      if (dateFrom) params.set('dateFrom', dateFrom);
-      if (dateTo) params.set('dateTo', dateTo);
-      if (includeTestData) params.set('includeTestData', 'true');
+      if (effectiveStatus && effectiveStatus !== 'ALL') params.set('status', effectiveStatus);
+      if (snap.paymentStateFilter !== 'ALL') params.set('paymentState', snap.paymentStateFilter);
+      if (snap.searchQuery.trim()) params.set('search', snap.searchQuery.trim());
+      if (snap.dateFrom) params.set('dateFrom', snap.dateFrom);
+      if (snap.dateTo) params.set('dateTo', snap.dateTo);
+      if (snap.includeTestData) params.set('includeTestData', 'true');
       const qs = params.toString();
       const res = await fetch(qs ? `/api/admin/orders?${qs}` : '/api/admin/orders');
-      if (res.ok) {
+      if (res.ok && seq === fetchSeqRef.current) {
         const data = await res.json();
         setOrders(data.orders || []);
       }
     } catch (_e) {
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 

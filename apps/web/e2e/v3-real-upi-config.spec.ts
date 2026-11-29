@@ -1,7 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { createProductTestToken } from '../lib/test-product-link';
+import { cleanupNotificationsCreatedSince, cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 test.describe('NAVA V3 Section 5 — Real UPI Configuration & Dynamic QR Only', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+    await cleanupNotificationsCreatedSince(suiteStart);
+  });
   test('1. Unit: validateEnvironment requires valid MERCHANT_UPI_VPA when approved and fails closed without hardcoded fallback', async () => {
     const { validateEnvironment } = require('../lib/env-validator');
 

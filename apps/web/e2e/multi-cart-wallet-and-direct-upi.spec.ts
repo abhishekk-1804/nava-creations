@@ -1,7 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { createProductTestToken } from '../lib/test-product-link';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direct 1-Tap UPI Verification', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   const timestamp = Date.now();
   const testCustomerName = `Ananya Sharma ${timestamp}`;
   const testCustomerEmail = `ananya_wallet_${timestamp}@nava-creations.in`;

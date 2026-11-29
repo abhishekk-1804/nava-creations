@@ -296,14 +296,19 @@ test.describe('V5 Finish Step 2 — Top-Header Notification Bell, Alert Hygiene 
     test.setTimeout(120000);
     fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-    for (const width of [1440, 1280, 1920, 390]) {
-      const ctx = await browser.newContext({ viewport: { width, height: 900 } });
-      await adminLogin(ctx);
-      const page = await ctx.newPage();
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await adminLogin(ctx);
+    const page = await ctx.newPage();
 
-      for (const route of ADMIN_ROUTES) {
-        await page.goto(route, { waitUntil: 'domcontentloaded' });
-        await page.waitForLoadState('networkidle');
+    for (const route of ADMIN_ROUTES) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(route, { waitUntil: 'load' });
+      await page.locator('main').waitFor({ state: 'visible' });
+      await page.locator('h1').first().waitFor({ state: 'visible' }).catch(() => {});
+
+      for (const width of [1440, 1280, 1920, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(width === 390 ? 250 : 100);
         const metrics = await page.evaluate(() => {
           const main = document.querySelector('main');
           return {
@@ -325,28 +330,32 @@ test.describe('V5 Finish Step 2 — Top-Header Notification Bell, Alert Hygiene 
         if (width === 1440 && (route === '/admin/audit' || route === '/admin/settings')) {
           await page.screenshot({
             path: path.join(SCREENSHOT_DIR, `admin_${route.split('/').pop()}_1440.png`),
+            animations: 'disabled',
           });
         }
         if (width === 1280 && (route === '/admin/audit' || route === '/admin/orders')) {
           await page.screenshot({
             path: path.join(SCREENSHOT_DIR, `admin_${route.split('/').pop()}_1280.png`),
+            animations: 'disabled',
           });
         }
         if (width === 390 && (route === '/admin/audit' || route === '/admin/settings' || route === '/admin/orders')) {
           await page.screenshot({
             path: path.join(SCREENSHOT_DIR, `admin_${route.split('/').pop()}_390.png`),
+            animations: 'disabled',
           });
         }
       }
-
-      await ctx.close();
     }
+
+    await ctx.close();
 
     // Verify responsive table features: sticky col 1, truncated tooltip, <1280px row expander, column chooser & crisp action clicks
     const tblCtx = await browser.newContext({ viewport: { width: 1024, height: 800 } });
     await adminLogin(tblCtx);
     const tblPage = await tblCtx.newPage();
-    await tblPage.goto('/admin/orders', { waitUntil: 'networkidle' });
+    await tblPage.goto('/admin/orders', { waitUntil: 'load' });
+    await expect(tblPage.locator('[data-testid="table-scroll-region-admin-orders"] th').first()).toBeVisible({ timeout: 10000 });
 
     const stickyThPos = await tblPage
       .locator('[data-testid="table-scroll-region-admin-orders"] th')

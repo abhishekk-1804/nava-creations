@@ -2,8 +2,13 @@ import { test, expect } from '@playwright/test';
 import { PrismaClient } from '@nava/db';
 import crypto from 'node:crypto';
 import { hashPassword } from '../lib/customer-auth';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 test.describe('NAVA V5 Part 4 — Orders, Action-State Matrix, Bulk Slips/Labels & Audited CSV', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   test('1. Action-state matrix blocks shipping unpaid/no-AWB orders, guards manual mark-as-paid, and enforces RBAC', async ({
     browser,
   }) => {

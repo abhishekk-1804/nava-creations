@@ -4,8 +4,13 @@ import crypto from 'node:crypto';
 import * as OTPAuth from 'otpauth';
 import { hashPassword } from '../lib/customer-auth';
 import { decryptTotpSecret } from '../lib/totp-service';
+import { cleanupNotificationsCreatedSince } from './helpers/cleanup';
 
 test.describe('NAVA V5 Part 1 — Protect the Money and the Accounts', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupNotificationsCreatedSince(suiteStart);
+  });
   test('1. High-risk settings enforce SUPER_ADMIN role, 5-min re-auth, typed VPA confirmation, auto-clear merchant confirmation, 72h banner, and owner alert audit', async ({
     browser,
   }) => {

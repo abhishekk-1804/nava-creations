@@ -78,9 +78,20 @@ export async function issueAdminSession(metadata?: {
       if (!adminUser) {
         adminUser = await prisma.user.findFirst({
           where: {
-            role: { in: ['SUPER_ADMIN', 'STORE_MANAGER'] },
+            role: 'SUPER_ADMIN',
             isActive: true,
           },
+          orderBy: { createdAt: 'asc' },
+        });
+      }
+
+      if (!adminUser) {
+        adminUser = await prisma.user.findFirst({
+          where: {
+            role: 'STORE_MANAGER',
+            isActive: true,
+          },
+          orderBy: { createdAt: 'asc' },
         });
       }
 

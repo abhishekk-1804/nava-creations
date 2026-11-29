@@ -1,7 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { createProductTestToken } from '../lib/test-product-link';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Suite', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   test('1. Admin Executive Dashboard renders Recharts Financial Analytics with Indian Rupee formatting', async ({ page }) => {
     // 1. Authenticate as Studio Admin
     await page.goto('http://localhost:3000/admin/login');

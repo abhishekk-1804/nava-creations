@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { cleanupNotificationsCreatedSince } from './helpers/cleanup';
 
 test.describe('Work Packages E2E: Promotions, Studio Settings, Taxonomy & Fulfillment', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupNotificationsCreatedSince(suiteStart);
+  });
   const ADMIN_SECRET = process.env.ADMIN_AUTH_SECRET || 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
   const COOKIE_NAME = 'nava_admin_session';
 

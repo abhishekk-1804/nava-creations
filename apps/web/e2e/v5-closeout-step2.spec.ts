@@ -2,10 +2,15 @@ import { test, expect } from '@playwright/test';
 import { PrismaClient } from '@nava/db';
 import crypto from 'node:crypto';
 import { hashPassword } from '../lib/customer-auth';
+import { cleanupTestProducts, cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 const BASE = 'http://127.0.0.1:3000';
 
 test.describe('NAVA V5 Close-Out Step 2 — Catalog, Media, COD Allowlist, Bulk Orders, 2FA Approver & Enquiries', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   test('1. Media PATCH (altText/primary/order) & Product Duplicate enforce roles and work cleanly', async ({
     browser,
   }) => {
@@ -90,7 +95,7 @@ test.describe('NAVA V5 Close-Out Step 2 — Catalog, Media, COD Allowlist, Bulk 
           .catch(() => {});
       }
       if (duplicatedProductId) {
-        await prisma.product.delete({ where: { id: duplicatedProductId } }).catch(() => {});
+        await cleanupTestProducts([duplicatedProductId]);
       }
       await ownerCtx.close();
       await opCtx.close();

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { SettingsService } from '../lib/settings-service';
 import { OrderService } from '../lib/order-service';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 const ADMIN_SECRET =
   process.env.ADMIN_AUTH_SECRET ||
@@ -18,6 +19,11 @@ async function getAdminCookie(request: any): Promise<string> {
 }
 
 test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', () => {
+  const suiteStart = new Date();
+
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   test.beforeEach(async () => {
     SettingsService.resetForTesting();
   });

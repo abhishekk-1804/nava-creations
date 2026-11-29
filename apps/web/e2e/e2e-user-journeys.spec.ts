@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 test.describe('Sprint 2H Phase I: Complete Customer & Admin End-to-End Journeys', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   const ADMIN_SECRET = process.env.ADMIN_AUTH_SECRET || 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
   test('Customer Journey: Discovery, search, variant selection, bag management & enquiry', async ({
@@ -118,9 +123,8 @@ test.describe('Sprint 2H Phase I: Complete Customer & Admin End-to-End Journeys'
     await expect(page.locator('h1').first()).toContainText('System Diagnostics & Health');
 
     // 7. Session termination / Logout
-    await page.waitForLoadState('networkidle');
     const logoutBtn = page.getByRole('button', { name: 'End Session' });
-    await expect(logoutBtn).toBeVisible();
+    await expect(logoutBtn).toBeVisible({ timeout: 10000 });
     await logoutBtn.click();
 
     // 8. Verify redirected to login and access denied

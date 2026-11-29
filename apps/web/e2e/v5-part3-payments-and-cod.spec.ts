@@ -2,9 +2,14 @@ import { test, expect } from '@playwright/test';
 import { PrismaClient } from '@nava/db';
 import crypto from 'node:crypto';
 import { hashPassword } from '../lib/customer-auth';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 test.describe('NAVA V5 Part 3 — Payment Methods, Server-Side COD Control & Remittance', () => {
   test.describe.configure({ mode: 'serial' });
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
 
   test('1. Last-method guard, SUPER_ADMIN role & re-auth for payment method toggles', async ({
     browser,

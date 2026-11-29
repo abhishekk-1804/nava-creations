@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { revalidatePath } from 'next/cache';
 import { verifyAdminSession } from '@/lib/auth';
+import { revalidateCatalogPaths } from '@/lib/catalog-revalidate';
 import { ReviewService, ModerationStatus } from '@/lib/review-service';
 import { ValidationError } from '@nava/shared';
 
@@ -43,13 +43,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     const updated = await ReviewService.moderateReview(reviewId, status, session.userId, reason);
-    try {
-      revalidatePath('/shop');
-      if (updated.productSlug) {
-        revalidatePath(`/products/${updated.productSlug}`);
-      }
-      revalidatePath('/');
-    } catch {}
+    revalidateCatalogPaths(updated.productSlug ? [updated.productSlug] : []);
 
     return NextResponse.json({
       success: true,

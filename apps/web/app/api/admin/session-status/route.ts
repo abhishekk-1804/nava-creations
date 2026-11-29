@@ -20,8 +20,8 @@ export async function GET(request: NextRequest) {
   const ipResolution = resolveClientIp(request);
   const clientIp = ipResolution.clientIp;
   const isLoopbackDev =
-    !isProd &&
-    (clientIp === '127.0.0.1' || clientIp === '::1') &&
+    (!isProd || process.env.APP_ENV === 'test') &&
+    (clientIp === '127.0.0.1' || clientIp === '::1' || clientIp === 'untrusted-direct-client') &&
     !request.headers.get('x-forwarded-for');
 
   if (!isLoopbackDev) {

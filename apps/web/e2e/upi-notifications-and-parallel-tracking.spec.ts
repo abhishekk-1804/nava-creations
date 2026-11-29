@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createProductTestToken } from '../lib/test-product-link';
+import { cleanupTestOrders } from './helpers/cleanup';
 import path from 'path';
 
 // Load isolated test DB environment safely
@@ -22,6 +23,12 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
   const customerName = 'Kavitha Sundaram';
 
   let orderNumber = '';
+
+  test.afterAll(async () => {
+    if (orderNumber) {
+      await cleanupTestOrders([orderNumber]);
+    }
+  });
 
   test.beforeAll(async () => {
     // 0. Ensure StoreSettings is configured in test DB
@@ -251,6 +258,14 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
     // Navigate to Admin Orders
     await page.goto('http://localhost:3000/admin/orders');
     await expect(page.locator('h1:has-text("Orders & Payment Reconciliation")')).toBeVisible();
+
+    // Order targets the unlisted ₹1 trial bangle (automatically marked isTestOrder=true) -> toggle Show test data
+    const showTestToggle = page.locator('[data-testid="toggle-show-test-data"]');
+    if (await showTestToggle.isVisible({ timeout: 3000 }).catch(() => false)) {
+      if (!(await showTestToggle.isChecked())) {
+        await showTestToggle.check();
+      }
+    }
 
     // Locate order row
     const orderRow = page.locator(`tr:has-text("${orderNumber}")`);

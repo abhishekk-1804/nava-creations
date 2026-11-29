@@ -468,6 +468,10 @@ async function seedDatabase() {
     });
     console.log(`[PASS] Admin & Customer test users verified (Admin ID: ${adminUser.id}).`);
 
+    // Clear stale test sessions & accumulated notifications so multi-pass runs stay bounded and clean
+    await prisma.adminNotification.deleteMany({});
+    await prisma.adminSession.deleteMany({});
+
     // 5. Seed Sample Order (random public orderNumber + legacy NAV-2026-8821)
     console.log('\n[5/6] Seeding Sample Order NAV-8821K9M4P7X2 for fulfillment testing...');
     await prisma.returnItem.deleteMany({

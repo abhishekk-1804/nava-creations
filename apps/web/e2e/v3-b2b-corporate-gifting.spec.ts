@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { PrismaClient } from '@nava/db';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 // Minimal valid 1x1 PNG + tEXt metadata chunk to verify EXIF/metadata stripping
 function createPngWithMetadata(): Buffer {
@@ -17,6 +19,17 @@ function createPngWithMetadata(): Buffer {
 }
 
 test.describe('NAVA V3 Section 6 — B2B, Event Gifting, Private Saree Uploads & Gift Slips', () => {
+  const suiteStart = new Date();
+
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+    const dbUrl = process.env.DATABASE_URL;
+    if (dbUrl) {
+      const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
+      await prisma.enquiry.deleteMany({ where: { companyName: 'Saffron Hospitality Pvt Ltd' } }).catch(() => {});
+      await prisma.$disconnect();
+    }
+  });
   test('1. Upload guard rejects non-image magic bytes, strips PNG metadata, and blocks unauthenticated viewing', async ({
     request,
   }) => {

@@ -116,3 +116,75 @@ export async function restoreSeededSampleOrder(): Promise<void> {
     await prisma.$disconnect();
   }
 }
+
+/**
+ * Cleans up any E2E orders created at or after `since` (excluding NAV-8821K9M4P7X2)
+ * and restores their inventory reservations/deductions.
+ */
+export async function cleanupOrdersCreatedSince(since: Date): Promise<void> {
+  const dbUrl = process.env.DATABASE_URL;
+  if (!dbUrl) return;
+  const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
+  try {
+    const orders = await prisma.order.findMany({
+      where: {
+        OR: [{ createdAt: { gte: since } }, { updatedAt: { gte: since } }],
+        orderNumber: { not: 'NAV-8821K9M4P7X2' },
+      },
+      select: { orderNumber: true },
+    });
+    if (orders.length > 0) {
+      await cleanupTestOrders(orders.map((o) => o.orderNumber));
+    }
+  } catch {
+    // Best-effort test cleanup
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+/**
+ * Deletes E2E-created products (and dependent inventory items) by ID cleanly.
+ */
+export async function cleanupTestProducts(productIds: (string | null | undefined)[]): Promise<void> {
+  const validIds = Array.from(
+    new Set(productIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))
+  ).filter((id) => !id.startsWith('prod-') && !id.startsWith('demo-'));
+  if (validIds.length === 0) return;
+
+  const dbUrl = process.env.DATABASE_URL;
+  if (!dbUrl) return;
+  const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
+  try {
+    await prisma.inventoryReservationItem
+      .deleteMany({ where: { variant: { productId: { in: validIds } } } })
+      .catch(() => {});
+    await prisma.inventoryItem
+      .deleteMany({ where: { variant: { productId: { in: validIds } } } })
+      .catch(() => {});
+    await prisma.product.deleteMany({ where: { id: { in: validIds } } }).catch(() => {});
+  } catch {
+    // Best-effort cleanup
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+/**
+ * Deletes AdminNotification rows created at or after `since` so owner alerts
+ * emitted by E2E specs do not accumulate across unseeded verification runs.
+ */
+export async function cleanupNotificationsCreatedSince(since: Date): Promise<void> {
+  const dbUrl = process.env.DATABASE_URL;
+  if (!dbUrl) return;
+  const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
+  try {
+    await prisma.adminNotification.deleteMany({
+      where: { createdAt: { gte: since } },
+    });
+  } catch {
+    // Best-effort test cleanup
+  } finally {
+    await prisma.$disconnect();
+  }
+}

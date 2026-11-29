@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ProductDto } from '@nava/domain';
 import { ReviewDto, ReviewSummaryDto } from '@/lib/review-service';
 import { formatIndianDate } from '@/lib/format-utils';
@@ -19,6 +19,7 @@ export function ProductReviewsSection({
 
   const [summary, setSummary] = useState<ReviewSummaryDto>(initialSummary);
   const [reviews, setReviews] = useState<ReviewDto[]>(initialSummary.reviews);
+  const localMutationRef = useRef(false);
 
   // Filters & Sorting
   const [selectedStarFilter, setSelectedStarFilter] = useState<number | null>(null);
@@ -36,6 +37,7 @@ export function ProductReviewsSection({
 
   useEffect(() => {
     setHydrated(true);
+    let cancelled = false;
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
       if (sp.get('verified') === '1') {
@@ -46,7 +48,20 @@ export function ProductReviewsSection({
         setOrderNumber(orderParam);
       }
     }
-  }, []);
+
+    fetch(`/api/products/${encodeURIComponent(product.slug)}/reviews`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || localMutationRef.current || !data?.summary) return;
+        setSummary(data.summary);
+        setReviews(Array.isArray(data.summary.reviews) ? data.summary.reviews : []);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [product.slug]);
   const [bangleSize, setBangleSize] = useState('2.4');
   const [wristFit, setWristFit] = useState<'True to Size' | 'Slightly Snug' | 'Slightly Loose'>('True to Size');
   const [title, setTitle] = useState('');
@@ -84,6 +99,7 @@ export function ProductReviewsSection({
       return;
     }
 
+    localMutationRef.current = true;
     setIsSubmitting(true);
 
     try {
@@ -140,6 +156,7 @@ export function ProductReviewsSection({
   const handleHelpfulVote = async (reviewId: string) => {
     if (votedReviews[reviewId]) return;
 
+    localMutationRef.current = true;
     // Optimistic UI update
     setVotedReviews((prev) => ({ ...prev, [reviewId]: true }));
     setReviews((prev) =>

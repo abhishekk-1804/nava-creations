@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { cleanupOrdersCreatedSince } from './helpers/cleanup';
 
 test.describe('NAVA CREATIONS — Navigation Routes, Demo Catalog & End-to-End UPI Checkout', () => {
+  const suiteStart = new Date();
+  test.afterAll(async () => {
+    await cleanupOrdersCreatedSince(suiteStart);
+  });
   test('1. All Header Navigation routes resolve cleanly with Zero 404s', async ({ page }) => {
     await page.goto('http://localhost:3000/');
 
