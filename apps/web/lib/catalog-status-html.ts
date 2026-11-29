@@ -160,14 +160,20 @@ export function buildCatalogStatusResponse(statusCode: 404 | 410): NextResponse 
   });
 }
 
-export function buildCatalogUnavailableResponse(retryAfterSeconds = 30): NextResponse {
+function buildTransientCatalogResponse(params: {
+  status: 429 | 503;
+  title: string;
+  heading: string;
+  body: string;
+  retryAfterSeconds: number;
+}): NextResponse {
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>Temporarily Unavailable | NAVA CREATIONS Bengaluru</title>
+  <title>${params.title}</title>
   <style>
     body { margin: 0; min-height: 100vh; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #FDFBF7; color: #1C1917; display: flex; align-items: center; justify-content: center; padding: 24px; }
     .card { max-width: 520px; text-align: center; background: #FFFFFF; border: 1px solid #EAE4D7; border-radius: 16px; padding: 40px 28px; }
@@ -178,19 +184,39 @@ export function buildCatalogUnavailableResponse(retryAfterSeconds = 30): NextRes
 </head>
 <body>
   <main class="card">
-    <h1>Briefly refreshing our catalogue</h1>
-    <p>We are having trouble checking this item right now. Please refresh in a few moments or explore our full atelier catalogue.</p>
+    <h1>${params.heading}</h1>
+    <p>${params.body}</p>
     <a href="/shop">Explore Shop</a>
   </main>
 </body>
 </html>`;
   return new NextResponse(html, {
-    status: 503,
+    status: params.status,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store, must-revalidate',
-      'Retry-After': String(Math.max(1, Math.round(retryAfterSeconds))),
+      'Retry-After': String(Math.max(1, Math.round(params.retryAfterSeconds))),
       'X-Robots-Tag': 'noindex, nofollow',
     },
+  });
+}
+
+export function buildCatalogUnavailableResponse(retryAfterSeconds = 30): NextResponse {
+  return buildTransientCatalogResponse({
+    status: 503,
+    title: 'Temporarily Unavailable | NAVA CREATIONS Bengaluru',
+    heading: 'Briefly refreshing our catalogue',
+    body: 'We are having trouble checking this item right now. Please refresh in a few moments or explore our full atelier catalogue.',
+    retryAfterSeconds,
+  });
+}
+
+export function buildCatalogRateLimitedResponse(retryAfterSeconds = 60): NextResponse {
+  return buildTransientCatalogResponse({
+    status: 429,
+    title: 'Please slow down | NAVA CREATIONS Bengaluru',
+    heading: 'Too many requests in a short time',
+    body: 'Please wait a few moments before browsing another piece, or return to the main collection.',
+    retryAfterSeconds,
   });
 }

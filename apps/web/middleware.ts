@@ -1,12 +1,18 @@
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { assertProductionSecrets, isIsolatedTestGate } from './lib/env-validator';
 import { verifyProductTestToken } from './lib/test-product-link';
-import { buildCatalogStatusResponse, buildCatalogUnavailableResponse } from './lib/catalog-status-html';
+import {
+  buildCatalogRateLimitedResponse,
+  buildCatalogStatusResponse,
+  buildCatalogUnavailableResponse,
+} from './lib/catalog-status-html';
 import {
   resolveCollectionGuardStatus,
   resolveProductGuardStatus,
 } from './lib/catalog-guard-cache';
+import { resolveClientIp } from './lib/proxy-trust';
 
 /**
  * Next.js Node Middleware for NAVA CREATIONS
@@ -61,13 +67,19 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  let catalogGuardDebug: { cacheStatus: 'HIT' | 'MISS'; dbQueries: number } | null = null;
+  let catalogGuardDebug: { cacheStatus: 'HIT' | 'MISS' | 'RATE_LIMITED'; dbQueries: number } | null = null;
   const attachGuardDebugHeaders = (res: NextResponse): NextResponse => {
     if (catalogGuardDebug && isIsolatedTestGate()) {
       res.headers.set('X-Catalog-Guard-Cache', catalogGuardDebug.cacheStatus);
       res.headers.set('X-Catalog-Guard-DB-Queries', String(catalogGuardDebug.dbQueries));
     }
     return res;
+  };
+
+  const getGuardOptions = () => {
+    const { clientIp } = resolveClientIp(request);
+    const clientIpKey = crypto.createHash('sha256').update(clientIp).digest('hex').slice(0, 24);
+    return { headers: request.headers, clientIpKey };
   };
 
   // 0.5 Catalog Pre-Render HTTP Status Guard (true 404 / 410 / 308 + isolated ?testToken preview)
@@ -82,11 +94,14 @@ export async function middleware(request: NextRequest) {
       const testToken = request.nextUrl.searchParams.get('testToken');
       let guard;
       try {
-        guard = await resolveProductGuardStatus(previewSlug, { headers: request.headers });
+        guard = await resolveProductGuardStatus(previewSlug, getGuardOptions());
       } catch {
         return attachGuardDebugHeaders(buildCatalogUnavailableResponse(30));
       }
       catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
+      if (guard.rateLimited) {
+        return attachGuardDebugHeaders(buildCatalogRateLimitedResponse(guard.retryAfterSeconds));
+      }
       const entry = guard.entry;
       if (entry.kind === 'MISSING' || entry.kind === 'REDIRECT') {
         return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
@@ -118,11 +133,14 @@ export async function middleware(request: NextRequest) {
         const testToken = request.nextUrl.searchParams.get('testToken');
         let guard;
         try {
-          guard = await resolveProductGuardStatus(slug, { headers: request.headers });
+          guard = await resolveProductGuardStatus(slug, getGuardOptions());
         } catch {
           return attachGuardDebugHeaders(buildCatalogUnavailableResponse(30));
         }
         catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
+        if (guard.rateLimited) {
+          return attachGuardDebugHeaders(buildCatalogRateLimitedResponse(guard.retryAfterSeconds));
+        }
         const entry = guard.entry;
 
         if (entry.kind === 'MISSING') {
@@ -171,11 +189,14 @@ export async function middleware(request: NextRequest) {
     if (slug) {
       let guard;
       try {
-        guard = await resolveCollectionGuardStatus(slug, { headers: request.headers });
+        guard = await resolveCollectionGuardStatus(slug, getGuardOptions());
       } catch {
         return attachGuardDebugHeaders(buildCatalogUnavailableResponse(30));
       }
       catalogGuardDebug = { cacheStatus: guard.cacheStatus, dbQueries: guard.dbQueries };
+      if (guard.rateLimited) {
+        return attachGuardDebugHeaders(buildCatalogRateLimitedResponse(guard.retryAfterSeconds));
+      }
       const entry = guard.entry;
       const nowMs = Date.now();
       const isLive = Boolean(

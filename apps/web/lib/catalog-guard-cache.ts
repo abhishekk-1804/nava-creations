@@ -1,5 +1,6 @@
 import { prisma } from '@nava/db';
 import { isIsolatedTestGate } from './env-validator';
+import { authRateLimiter } from './rate-limiter';
 
 export type ProductGuardEntry =
   | { kind: 'PUBLISHED'; slug: string; publishAtMs: number | null; expiresAt: number }
@@ -17,6 +18,36 @@ const POSITIVE_TTL_MS = 45_000;
 const NEGATIVE_TTL_MS = 15_000;
 const MAX_PRODUCT_ENTRIES = 2000;
 const MAX_COLLECTION_ENTRIES = 500;
+const CATALOG_GUARD_MISS_LIMIT = 60;
+const CATALOG_GUARD_WINDOW_SECONDS = 60;
+
+export type ProductGuardResolution =
+  | { entry: ProductGuardEntry; rateLimited?: false; cacheStatus: 'HIT' | 'MISS'; dbQueries: number }
+  | { entry?: undefined; rateLimited: true; retryAfterSeconds: number; cacheStatus: 'RATE_LIMITED'; dbQueries: 0 };
+
+export type CollectionGuardResolution =
+  | { entry: CollectionGuardEntry; rateLimited?: false; cacheStatus: 'HIT' | 'MISS'; dbQueries: number }
+  | { entry?: undefined; rateLimited: true; retryAfterSeconds: number; cacheStatus: 'RATE_LIMITED'; dbQueries: 0 };
+
+async function checkCatalogMissRateLimit(
+  clientIpKey?: string,
+  bypass?: boolean
+): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+  if (!clientIpKey || bypass) {
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+  const rateKey = `catalog-guard:${clientIpKey}`;
+  const status = await authRateLimiter.checkDistributed(
+    rateKey,
+    CATALOG_GUARD_MISS_LIMIT,
+    CATALOG_GUARD_WINDOW_SECONDS
+  );
+  if (!status.allowed) {
+    return { allowed: false, retryAfterSeconds: Math.max(1, status.resetInSeconds) };
+  }
+  await authRateLimiter.recordFailure(rateKey, CATALOG_GUARD_WINDOW_SECONDS);
+  return { allowed: true, retryAfterSeconds: 0 };
+}
 
 interface CatalogGuardStore {
   products: Map<string, ProductGuardEntry>;
@@ -80,8 +111,8 @@ function maybeThrowTestSimulatedDbError(headers?: Headers): void {
 
 export async function resolveProductGuardStatus(
   slug: string,
-  options?: { headers?: Headers; skipCacheWrite?: boolean }
-): Promise<{ entry: ProductGuardEntry; cacheStatus: 'HIT' | 'MISS'; dbQueries: number }> {
+  options?: { headers?: Headers; skipCacheWrite?: boolean; clientIpKey?: string }
+): Promise<ProductGuardResolution> {
   maybeThrowTestSimulatedDbError(options?.headers);
   const store = getStore();
   const key = slug.trim();
@@ -100,6 +131,16 @@ export async function resolveProductGuardStatus(
     if (cached) {
       store.products.delete(key);
     }
+  }
+
+  const rateLimit = await checkCatalogMissRateLimit(options?.clientIpKey, bypass);
+  if (!rateLimit.allowed) {
+    return {
+      rateLimited: true,
+      retryAfterSeconds: rateLimit.retryAfterSeconds,
+      cacheStatus: 'RATE_LIMITED',
+      dbQueries: 0,
+    };
   }
 
   let dbQueries = 0;
@@ -174,8 +215,8 @@ export async function resolveProductGuardStatus(
 
 export async function resolveCollectionGuardStatus(
   slug: string,
-  options?: { headers?: Headers; skipCacheWrite?: boolean }
-): Promise<{ entry: CollectionGuardEntry; cacheStatus: 'HIT' | 'MISS'; dbQueries: number }> {
+  options?: { headers?: Headers; skipCacheWrite?: boolean; clientIpKey?: string }
+): Promise<CollectionGuardResolution> {
   maybeThrowTestSimulatedDbError(options?.headers);
   const store = getStore();
   const key = slug.trim();
@@ -193,6 +234,16 @@ export async function resolveCollectionGuardStatus(
     if (cached) {
       store.collections.delete(key);
     }
+  }
+
+  const rateLimit = await checkCatalogMissRateLimit(options?.clientIpKey, bypass);
+  if (!rateLimit.allowed) {
+    return {
+      rateLimited: true,
+      retryAfterSeconds: rateLimit.retryAfterSeconds,
+      cacheStatus: 'RATE_LIMITED',
+      dbQueries: 0,
+    };
   }
 
   let dbQueries = 0;

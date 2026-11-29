@@ -83,3 +83,12 @@ If unset, customer notifications stay safely recorded in `QUEUED` state (`whatsa
   2. Visit `/admin/system` and confirm **Media Storage Engine** shows `Cloudflare R2 / S3 Active`.
   3. Upload a JPEG/PNG on `/admin/products/[id]` -> verify 3 WebP variants (`-full.webp`, `-card.webp`, `-thumb.webp`) appear in the R2 bucket with random UUID keys and stripped EXIF metadata, and render on the storefront PDP.
   4. Remove the test photo and confirm the objects are deleted from the R2 bucket.
+
+---
+
+## 4. Node.js Server Runtime Requirement for Catalog Guard Middleware
+
+- **`runtime: 'nodejs'` Required (`apps/web/middleware.ts`):**
+  - `apps/web/middleware.ts` executes pre-render catalog HTTP status guards (`404`, `410`, `308`, `429`, `503`) backed by PostgreSQL/Prisma lookups on cache misses (`apps/web/lib/catalog-guard-cache.ts`), an in-process LRU TTL cache (`45s` positive / `15s` negative, invalidated immediately on catalog mutations), and `node:crypto` + `HybridRateLimiter`.
+  - **Do NOT deploy to Edge-only runtimes or static exports:** Deploy NAVA CREATIONS strictly on a persistent Node.js Next.js server (`next start` / standalone Node container). Static export (`output: 'export'`) and Edge-only middleware runtimes (e.g. Cloudflare Workers or Vercel Edge Middleware without Node.js runtime support) will fail to run `@nava/db` and the in-process guard cache.
+  - **Multi-Instance Note:** If scaling horizontally across multiple Node server processes, configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` so per-IP guard miss rate limiting (`catalog-guard:*`) stays distributed across instances, while each worker preserves bounded 45s TTL caching on warm slugs.
