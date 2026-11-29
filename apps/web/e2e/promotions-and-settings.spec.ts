@@ -288,6 +288,9 @@ test.describe('Work Packages E2E: Promotions, Studio Settings, Taxonomy & Fulfil
 
     await expect(page.locator('h1')).toContainText('Studio Settings & Policies', { timeout: 15000 });
     await expect(page.locator('text=Direct UPI Payments')).toBeVisible();
+    const upiVpaInput = page.locator('[data-testid="admin-upi-vpa-input"]');
+    await expect(upiVpaInput).toBeVisible();
+    await expect(upiVpaInput).toHaveValue(/@/);
     await expect(page.locator('text=Atelier Identity & Dispatch Origin')).toBeVisible();
     await expect(page.locator('text=Customer Concierge & Social Channels')).toBeVisible();
     await expect(page.locator('text=Shipping Rates & Cash on Delivery (COD) Rules')).toBeVisible();

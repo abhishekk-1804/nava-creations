@@ -60,5 +60,8 @@ test.describe('NAVA V5 Part 7: Admin Back-Office UX Overhaul', () => {
     await expect(page.locator('body')).toContainText('Live Infrastructure Probes');
     await expect(page.locator('body')).toContainText('Connected');
     await expect(page.locator('body')).toContainText('Image Storage');
+    await expect(page.locator('body')).toContainText(
+      /(Cloudflare R2 \/ S3 storage|Local staging storage) \((Active|Not configured)\)/
+    );
   });
 });
