@@ -57,9 +57,28 @@ export function ProductDetailView({
 }: ProductDetailViewProps) {
   const router = useRouter();
   const { addItem, formatPrice } = useCart();
-  const reviewSummary =
-    initialReviewSummary ||
-    getDeterministicBaselineReviews(product.id, product.slug, product.name);
+  const [reviewSummary, setReviewSummary] = useState<ReviewSummaryDto>(
+    () =>
+      initialReviewSummary ||
+      getDeterministicBaselineReviews(product.id, product.slug, product.name)
+  );
+
+  useEffect(() => {
+    if (initialReviewSummary) {
+      setReviewSummary(initialReviewSummary);
+    }
+  }, [initialReviewSummary]);
+
+  useEffect(() => {
+    const handleSummaryUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<{ slug?: string; summary?: ReviewSummaryDto }>).detail;
+      if (detail?.slug === product.slug && detail.summary) {
+        setReviewSummary(detail.summary);
+      }
+    };
+    window.addEventListener('nava:review-summary', handleSummaryUpdate);
+    return () => window.removeEventListener('nava:review-summary', handleSummaryUpdate);
+  }, [product.slug]);
 
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const images = product.images && product.images.length > 0 ? product.images : [];

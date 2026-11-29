@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ProductDto } from '@nava/domain';
 import { ReviewDto, ReviewSummaryDto } from '@/lib/review-types';
 import { scheduleIdleTask } from '@/lib/idle-task';
@@ -34,6 +34,21 @@ export function ProductReviewsSection({
   const [reviewerPhone, setReviewerPhone] = useState('');
   const [orderNumber, setOrderNumber] = useState('');
 
+  const applySummaryUpdate = useCallback(
+    (nextSummary: ReviewSummaryDto) => {
+      setSummary(nextSummary);
+      setReviews(Array.isArray(nextSummary.reviews) ? nextSummary.reviews : []);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('nava:review-summary', {
+            detail: { slug: product.slug, summary: nextSummary },
+          })
+        );
+      }
+    },
+    [product.slug]
+  );
+
   useEffect(() => {
     let cancelled = false;
     if (typeof window !== 'undefined') {
@@ -53,8 +68,7 @@ export function ProductReviewsSection({
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (cancelled || localMutationRef.current || !data?.summary) return;
-          setSummary(data.summary);
-          setReviews(Array.isArray(data.summary.reviews) ? data.summary.reviews : []);
+          applySummaryUpdate(data.summary);
         })
         .catch(() => {});
     }, 800);
@@ -63,7 +77,7 @@ export function ProductReviewsSection({
       cancelled = true;
       cancelIdle();
     };
-  }, [product.slug]);
+  }, [product.slug, applySummaryUpdate]);
   const [bangleSize, setBangleSize] = useState('2.4');
   const [wristFit, setWristFit] = useState<'True to Size' | 'Slightly Snug' | 'Slightly Loose'>('True to Size');
   const [title, setTitle] = useState('');
@@ -135,8 +149,7 @@ export function ProductReviewsSection({
 
       setFormSuccess(data.message || 'Thank you! Your verified review has been published.');
       if (data.summary) {
-        setSummary(data.summary);
-        setReviews(data.summary.reviews);
+        applySummaryUpdate(data.summary);
       } else if (data.review) {
         setReviews((prev) => [data.review, ...prev]);
       }
