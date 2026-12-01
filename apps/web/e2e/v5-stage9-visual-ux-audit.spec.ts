@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const BASE = 'http://127.0.0.1:3000';
-const SHOT_DIR = path.resolve(__dirname, '../../../docs/screenshots/v5-final');
+const SHOT_DIR = path.resolve(__dirname, '../test-results/v5-final-verify');
 
 async function assertNoOverflowAndCleanCopy(page: import('@playwright/test').Page, label: string) {
   const metrics = await page.evaluate(() => {

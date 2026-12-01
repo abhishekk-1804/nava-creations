@@ -102,7 +102,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [items, isLoaded]);
 
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
+  // Request versioning to discard stale in-flight responses when user edits cart
+  const activeRequestIdRef = useRef(0);
+  const pendingPromiseRef = useRef<Promise<string[]> | null>(null);
+
   const addItem = (newItem: Omit<CartItem, 'id'>, openDrawer = false) => {
+    activeRequestIdRef.current += 1;
+    pendingPromiseRef.current = null;
     const id = `${newItem.productId}_${newItem.variantId}`;
     let addedFullItem: CartItem = { ...newItem, id };
 
@@ -132,10 +143,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   };
 
   const removeItem = (id: string) => {
+    activeRequestIdRef.current += 1;
+    pendingPromiseRef.current = null;
     setItems((prev) => prev.filter((i) => i.id !== id));
   };
 
   const updateQuantity = (id: string, quantity: number) => {
+    activeRequestIdRef.current += 1;
+    pendingPromiseRef.current = null;
     if (quantity <= 0) {
       removeItem(id);
       return;
@@ -152,6 +167,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   };
 
   const clearCart = () => {
+    activeRequestIdRef.current += 1;
+    pendingPromiseRef.current = null;
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch (_e) {
@@ -159,15 +176,6 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
     setItems([]);
   };
-
-  const itemsRef = useRef(items);
-  useEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
-
-  // Request versioning to discard stale in-flight responses
-  const activeRequestIdRef = useRef(0);
-  const pendingPromiseRef = useRef<Promise<string[]> | null>(null);
 
   const validateCartWithServer = useCallback(async (): Promise<string[]> => {
     const currentItems = itemsRef.current;
