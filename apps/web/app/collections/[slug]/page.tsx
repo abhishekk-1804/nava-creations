@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { prisma } from '@nava/db';
 import { CatalogService } from '@/lib/catalog-service';
-import { isLookbookPdfAvailable } from '@/lib/lookbook-utils';
+import { isActiveLookbookAvailable } from '@/lib/lookbook-utils';
 import { ProductCard } from '@/components/product-card';
 import { ChevronRightIcon, ArrowRightIcon, WhatsAppIcon } from '@/components/icons';
 import { buildWhatsAppLink } from '@/lib/config';
@@ -67,7 +67,7 @@ export default async function CollectionPage({ params }: CollectionPageProps) {
   }
 
   const { collection, products } = result;
-  const hasLookbookPdf = isLookbookPdfAvailable();
+  const hasLookbookPdf = await isActiveLookbookAvailable();
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://navacreations.com';
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',

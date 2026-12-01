@@ -5,11 +5,12 @@ import { ShieldCheckIcon, AlertCircleIcon, ExternalLinkIcon } from '@/components
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
 import { getImageStorageStatus } from '@/lib/image-storage';
 import { formatIndianDateTime } from '@/lib/format-utils';
+import { AdminSystemStorageTest } from '@/components/admin/admin-system-storage-test';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminSystemPage() {
-  await requireAdminPageSession();
+  const session = await requireAdminPageSession();
   const isDbConfigured = Boolean(
     process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('placeholder')
   );
@@ -145,18 +146,24 @@ export default async function AdminSystemPage() {
             </span>
           </div>
 
-          <div className="flex items-center justify-between p-3 bg-stone-50 rounded border border-stone-200">
-            <div className="flex items-center gap-2.5">
-              <ShieldCheckIcon
-                className={`w-4 h-4 ${
-                  mediaStatus.configured ? 'text-emerald-700' : 'text-amber-700'
-                }`}
-              />
-              <span className="font-medium text-stone-900">Image Storage</span>
+          <div className="p-3 bg-stone-50 rounded border border-stone-200">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheckIcon
+                  className={`w-4 h-4 ${
+                    mediaStatus.configured ? 'text-emerald-700' : 'text-amber-700'
+                  }`}
+                />
+                <div>
+                  <span className="font-medium text-stone-900 block">Image Storage</span>
+                  <span className="text-xs text-stone-600 block">{mediaStatus.label}</span>
+                </div>
+              </div>
+              <span className="text-stone-800" data-testid="system-image-storage-status">
+                {mediaStatus.adapter === 's3' ? 'Cloudflare R2 / S3 storage' : 'Local staging storage'} ({mediaStatus.configured ? 'Active' : 'Not configured'})
+              </span>
             </div>
-            <span className="text-stone-800">
-              {mediaStatus.adapter === 's3' ? 'Cloudflare R2 / S3 storage' : 'Local staging storage'} ({mediaStatus.configured ? 'Active' : 'Not configured'})
-            </span>
+            <AdminSystemStorageTest canTest={session.role === 'SUPER_ADMIN'} />
           </div>
 
           <div className="flex items-center justify-between p-3 bg-stone-50 rounded border border-stone-200">

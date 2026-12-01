@@ -7,6 +7,7 @@ import {
   getImageStorageAdapter,
   processAndValidateImage,
   StorageNotConfiguredError,
+  StorageOperationError,
 } from '@/lib/image-storage';
 
 const ALLOWED_ROLES = new Set(['SUPER_ADMIN', 'STORE_MANAGER', 'CATALOG_EDITOR']);
@@ -14,15 +15,27 @@ const ALLOWED_ROLES = new Set(['SUPER_ADMIN', 'STORE_MANAGER', 'CATALOG_EDITOR']
 export async function POST(request: NextRequest) {
   const session = await verifyAdminSession(request);
   if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return NextResponse.json({ error: 'Permission denied: please sign in to upload media.' }, { status: 401 });
   }
   if (!ALLOWED_ROLES.has(session.role)) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    return NextResponse.json(
+      { error: 'Permission denied: your role cannot upload or edit catalogue media.' },
+      { status: 403 }
+    );
   }
 
   try {
     const adapter = getImageStorageAdapter();
-    const formData = await request.formData();
+    let formData: FormData;
+    try {
+      formData = await request.formData();
+    } catch {
+      return NextResponse.json(
+        { error: 'File too large or malformed upload payload. Maximum image size is 8 MB.' },
+        { status: 400 }
+      );
+    }
+
     const file = formData.get('file');
     if (!(file instanceof File)) {
       return NextResponse.json({ error: 'Missing image file in form field "file".' }, { status: 400 });
@@ -108,12 +121,20 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     if (error instanceof StorageNotConfiguredError) {
-      return NextResponse.json({ error: error.message }, { status: 503 });
+      return NextResponse.json({ error: 'Storage not configured.' }, { status: 503 });
+    }
+    if (error instanceof StorageOperationError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.httpStatus });
     }
     if (error instanceof ValidationError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
-    const msg = error instanceof Error ? error.message : 'Image upload failed';
-    return NextResponse.json({ error: msg }, { status: 500 });
+    console.error('[ADMIN MEDIA UPLOAD ERROR]', {
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    });
+    return NextResponse.json(
+      { error: 'Image-processing failure or storage error while saving photo.' },
+      { status: 500 }
+    );
   }
 }

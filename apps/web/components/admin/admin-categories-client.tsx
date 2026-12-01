@@ -5,6 +5,7 @@ import {
   AdminResponsiveTable,
   type ResponsiveColumn,
 } from '@/components/admin/admin-responsive-table';
+import { uploadMediaFormData } from '@/lib/client-upload';
 
 interface CategoryItem {
   id: string;
@@ -138,11 +139,11 @@ export default function AdminCategoriesPage() {
   const handleImageUpload = async (file: File | undefined) => {
     if (!file) return;
     if (!ALLOWED_TYPES.has(file.type)) {
-      setMessage({ type: 'err', text: 'Only JPG, PNG, WebP, or AVIF images are allowed.' });
+      setMessage({ type: 'err', text: 'Unsupported file type: only JPG, PNG, WebP, or AVIF images are allowed.' });
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      setMessage({ type: 'err', text: 'Category image must be 8 MB or smaller.' });
+      setMessage({ type: 'err', text: 'File too large: category image must be 8 MB or smaller.' });
       return;
     }
     setUploadingImage(true);
@@ -150,18 +151,13 @@ export default function AdminCategoriesPage() {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      const res = await fetch('/api/admin/media/upload', {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await res.json();
-      if (!res.ok || !data.image?.url) {
-        setMessage({ type: 'err', text: data.error || 'Could not upload category image.' });
+      const result = await uploadMediaFormData('/api/admin/media/upload', formData);
+      const uploadedImage = result.ok ? (result.data.image as { url?: string; thumbUrl?: string } | undefined) : undefined;
+      if (!result.ok || !uploadedImage?.url) {
+        setMessage({ type: 'err', text: result.ok ? 'Could not upload category image.' : result.error });
       } else {
-        setImageUrl(data.image.thumbUrl || data.image.url);
+        setImageUrl(uploadedImage.thumbUrl || uploadedImage.url);
       }
-    } catch {
-      setMessage({ type: 'err', text: 'Upload failed. Please try again.' });
     } finally {
       setUploadingImage(false);
     }

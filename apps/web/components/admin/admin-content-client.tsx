@@ -19,6 +19,21 @@ import { HeroShowcase } from '@/components/hero-showcase';
 import { CheckIcon, AlertCircleIcon, RefreshCwIcon } from '@/components/admin-icons';
 import { SparklesIcon } from '@/components/icons';
 import { humanizeRole } from '@/lib/human-labels';
+import { uploadMediaFormData } from '@/lib/client-upload';
+
+interface LookbookVersionItem {
+  id: string;
+  versionNumber: number;
+  title: string;
+  fileName: string;
+  storageKey: string;
+  publicUrl: string;
+  sizeBytes: number;
+  sha256: string;
+  isActive: boolean;
+  notes: string | null;
+  createdAt: string;
+}
 
 interface ContentChangeEntry {
   id: string;
@@ -78,6 +93,27 @@ export default function AdminContentClient() {
     'announcementText' | 'heroHeading' | 'heroSubheading'
   >('announcementText');
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [lookbookVersions, setLookbookVersions] = useState<LookbookVersionItem[]>([]);
+  const [activeLookbook, setActiveLookbook] = useState<LookbookVersionItem | null>(null);
+  const [fallbackLookbookAvailable, setFallbackLookbookAvailable] = useState(false);
+  const [lookbookTitle, setLookbookTitle] = useState('Bridal Edit 2026 Lookbook');
+  const [lookbookNotes, setLookbookNotes] = useState('');
+  const [uploadingLookbook, setUploadingLookbook] = useState(false);
+  const [restoringLookbookId, setRestoringLookbookId] = useState<string | null>(null);
+  const [lookbookFeedback, setLookbookFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const loadLookbook = async () => {
+    try {
+      const res = await fetch('/api/admin/content/lookbook', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      setLookbookVersions(Array.isArray(data.versions) ? data.versions : []);
+      setActiveLookbook(data.activeVersion || null);
+      setFallbackLookbookAvailable(Boolean(data.fallbackBundledAvailable));
+    } catch {
+      // handled cleanly in UI
+    }
+  };
 
   const loadData = async () => {
     setLoading(true);
@@ -121,7 +157,92 @@ export default function AdminContentClient() {
 
   useEffect(() => {
     loadData();
+    loadLookbook();
   }, []);
+
+  const handleUploadLookbookPdf = async (file: File | undefined) => {
+    if (!file || !canEdit) return;
+    setLookbookFeedback(null);
+
+    if (file.size === 0) {
+      setLookbookFeedback({ type: 'error', text: 'Selected PDF file is empty.' });
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setLookbookFeedback({
+        type: 'error',
+        text: `File too large: PDF must be 15 MB or smaller (${(file.size / (1024 * 1024)).toFixed(2)} MB).`,
+      });
+      return;
+    }
+    try {
+      const headerSlice = await file.slice(0, 5).text();
+      if (headerSlice !== '%PDF-') {
+        setLookbookFeedback({
+          type: 'error',
+          text: 'Unsupported file type: file content must begin with a valid %PDF- signature.',
+        });
+        return;
+      }
+    } catch {
+      setLookbookFeedback({ type: 'error', text: 'Could not read PDF file header.' });
+      return;
+    }
+
+    setUploadingLookbook(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('title', lookbookTitle.trim() || 'Bridal Edit 2026 Lookbook');
+      if (lookbookNotes.trim()) fd.append('notes', lookbookNotes.trim());
+
+      const res = await uploadMediaFormData('/api/admin/content/lookbook', fd, { timeoutMs: 60_000 });
+      if (!res.ok) {
+        setLookbookFeedback({ type: 'error', text: res.error });
+        return;
+      }
+      setLookbookVersions(Array.isArray(res.data.versions) ? (res.data.versions as LookbookVersionItem[]) : []);
+      setActiveLookbook((res.data.activeVersion as LookbookVersionItem) || null);
+      setLookbookNotes('');
+      setLookbookFeedback({
+        type: 'success',
+        text: typeof res.data.message === 'string' ? res.data.message : 'Lookbook PDF updated.',
+      });
+    } finally {
+      setUploadingLookbook(false);
+    }
+  };
+
+  const handleRestoreLookbookVersion = async (versionId: string) => {
+    if (!canEdit) return;
+    setRestoringLookbookId(versionId);
+    setLookbookFeedback(null);
+    try {
+      const res = await fetch('/api/admin/content/lookbook', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'restore', versionId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setLookbookFeedback({ type: 'error', text: data.error || 'Could not restore lookbook version.' });
+        return;
+      }
+      setLookbookVersions(Array.isArray(data.versions) ? data.versions : []);
+      setActiveLookbook(data.activeVersion || null);
+      setLookbookFeedback({
+        type: 'success',
+        text: data.message || 'Restored previous Bridal Lookbook PDF version.',
+      });
+    } catch {
+      setLookbookFeedback({
+        type: 'error',
+        text: 'Storage network failure while restoring lookbook PDF version.',
+      });
+    } finally {
+      setRestoringLookbookId(null);
+    }
+  };
 
   const hasUnsavedChanges = useMemo(
     () => JSON.stringify(form) !== JSON.stringify(savedForm),
@@ -722,13 +843,13 @@ export default function AdminContentClient() {
           </div>
         </section>
 
-        {/* Card 3: Read-only Lookbook & Trust Pointers */}
+        {/* Card 3: Trust Pointers */}
         <section className="bg-stone-50 rounded-2xl border border-stone-200 p-5 space-y-2">
           <h2 className="font-serif text-base font-bold text-stone-900">
-            Lookbook &amp; Trust Pillars (Managed Elsewhere)
+            Trust Pillars &amp; Dispatch Promises
           </h2>
           <p className="text-xs text-stone-600 leading-relaxed">
-            The 2026 Bridal Lookbook PDF (<code className="text-stone-800">/nava-bridal-edit-2026.pdf</code>) is rendered automatically when present in <code className="text-stone-800">public/</code>. Dispatch timelines and return window numbers in trust boxes are sourced live from{' '}
+            Dispatch timelines and return window numbers in trust boxes are sourced live from{' '}
             <Link href="/admin/settings" className="text-brand-maroon font-semibold underline">
               Studio Settings
             </Link>
@@ -751,6 +872,165 @@ export default function AdminContentClient() {
           </div>
         )}
       </form>
+
+      {/* Bridal Lookbook PDF Management (Versioned Storage Upload & Restore) */}
+      <section
+        data-testid="lookbook-pdf-studio-card"
+        className="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 space-y-4 shadow-xs"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 pb-4">
+          <div>
+            <h2 className="font-serif text-lg font-bold text-stone-900">
+              Bridal Lookbook PDF Studio
+            </h2>
+            <p className="text-xs text-stone-600 mt-0.5">
+              Upload or replace the downloadable lookbook (<code className="text-stone-800">/nava-bridal-edit-2026.pdf</code>). Maximum 15 MB, verified <code className="text-stone-800">%PDF-</code> signature, with full version history and one-click restore.
+            </p>
+          </div>
+          {(activeLookbook || fallbackLookbookAvailable) && (
+            <a
+              href="/nava-bridal-edit-2026.pdf"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="admin-lookbook-preview-link"
+              className="min-h-[44px] px-4 py-2 rounded-lg border border-brand-maroon text-brand-maroon hover:bg-brand-maroon hover:text-white text-xs font-semibold inline-flex items-center"
+            >
+              Preview Active PDF
+            </a>
+          )}
+        </div>
+
+        {lookbookFeedback && (
+          <div
+            role="status"
+            data-testid="lookbook-feedback-banner"
+            className={`p-3 rounded-lg border text-xs font-medium ${
+              lookbookFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-rose-50 border-rose-200 text-rose-900'
+            }`}
+          >
+            {lookbookFeedback.text}
+          </div>
+        )}
+
+        <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 text-xs space-y-1.5" data-testid="lookbook-active-metadata">
+          {activeLookbook ? (
+            <>
+              <div className="font-semibold text-stone-900">
+                Active Version: v{activeLookbook.versionNumber} &mdash; {activeLookbook.title}
+              </div>
+              <div className="text-stone-700">
+                File: <span className="font-mono">{activeLookbook.fileName}</span> &bull;{' '}
+                {(activeLookbook.sizeBytes / 1024).toFixed(1)} KB &bull; SHA-256:{' '}
+                <span className="font-mono">{activeLookbook.sha256.slice(0, 12)}</span> &bull; Uploaded{' '}
+                {new Date(activeLookbook.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
+              </div>
+            </>
+          ) : fallbackLookbookAvailable ? (
+            <div className="text-stone-700">
+              Using default bundled PDF (<span className="font-mono">/nava-bridal-edit-2026.pdf</span>). Upload a new PDF below to publish a versioned edition.
+            </div>
+          ) : (
+            <div className="text-amber-900 font-medium">
+              No Bridal Lookbook PDF uploaded yet. Storefront download buttons are hidden until a valid PDF is published.
+            </div>
+          )}
+        </div>
+
+        {canEdit && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+            <div>
+              <label htmlFor="lookbook-title-input" className="block text-xs font-semibold text-stone-700 mb-1">
+                Lookbook Edition Title
+              </label>
+              <input
+                id="lookbook-title-input"
+                type="text"
+                value={lookbookTitle}
+                onChange={(e) => setLookbookTitle(e.target.value)}
+                className="w-full px-3 py-2 min-h-[44px] text-base sm:text-xs border border-stone-300 rounded-lg bg-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="lookbook-notes-input" className="block text-xs font-semibold text-stone-700 mb-1">
+                Version Notes (optional)
+              </label>
+              <input
+                id="lookbook-notes-input"
+                type="text"
+                placeholder="e.g. Added festive ruby kadas"
+                value={lookbookNotes}
+                onChange={(e) => setLookbookNotes(e.target.value)}
+                className="w-full px-3 py-2 min-h-[44px] text-base sm:text-xs border border-stone-300 rounded-lg bg-white"
+              />
+            </div>
+            <div>
+              <label className="w-full min-h-[44px] px-4 py-2 rounded-lg bg-brand-maroon hover:bg-brand-deepMaroon text-white text-xs font-semibold inline-flex items-center justify-center cursor-pointer">
+                <span>{uploadingLookbook ? 'Uploading PDF...' : activeLookbook ? 'Replace Lookbook PDF' : 'Upload Lookbook PDF'}</span>
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  data-testid="lookbook-pdf-file-input"
+                  disabled={uploadingLookbook}
+                  className="sr-only"
+                  onChange={async (e) => {
+                    const selected = e.target.files?.[0];
+                    e.target.value = '';
+                    await handleUploadLookbookPdf(selected);
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-2 pt-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-700">
+            Upload History &amp; Versions ({lookbookVersions.length})
+          </h3>
+          {lookbookVersions.length === 0 ? (
+            <p className="text-xs text-stone-500">No uploaded PDF versions recorded yet.</p>
+          ) : (
+            <div className="divide-y divide-stone-100 border border-stone-200 rounded-xl overflow-hidden" data-testid="lookbook-history-list">
+              {lookbookVersions.map((ver) => (
+                <div
+                  key={ver.id}
+                  data-testid={`lookbook-version-row-v${ver.versionNumber}`}
+                  className="p-3 bg-white flex flex-wrap items-center justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 font-semibold text-stone-900">
+                      <span>v{ver.versionNumber}: {ver.title}</span>
+                      {ver.isActive && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold">
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-stone-600">
+                      {ver.fileName} &bull; {(ver.sizeBytes / 1024).toFixed(1)} KB &bull;{' '}
+                      {new Date(ver.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
+                      {ver.notes ? ` • ${ver.notes}` : ''}
+                    </div>
+                  </div>
+                  {canEdit && !ver.isActive && (
+                    <button
+                      type="button"
+                      data-testid={`restore-lookbook-v${ver.versionNumber}`}
+                      disabled={restoringLookbookId === ver.id}
+                      onClick={() => handleRestoreLookbookVersion(ver.id)}
+                      className="min-h-[40px] px-3 py-1.5 rounded-lg border border-stone-300 bg-stone-50 hover:bg-brand-cream text-stone-800 text-xs font-semibold"
+                    >
+                      {restoringLookbookId === ver.id ? 'Restoring...' : 'Restore'}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* Live Preview using real storefront components */}
       <section className="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 space-y-4 shadow-xs">

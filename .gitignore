@@ -185,3 +185,4 @@ vite.config.ts.timestamp-*
 
 # Private runtime uploads
 data/saree-uploads/
+.local-media/

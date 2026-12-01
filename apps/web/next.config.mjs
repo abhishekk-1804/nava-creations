@@ -16,6 +16,9 @@ const nextConfig = {
   htmlLimitedBots: /.*/,
   transpilePackages: ['@nava/domain', '@nava/shared', '@nava/db'],
   serverExternalPackages: ['sharp'],
+  experimental: {
+    middlewareClientMaxBodySize: '20mb',
+  },
   ...(mediaHostname ? { env: { NEXT_PUBLIC_MEDIA_HOSTNAME: mediaHostname } } : {}),
   typescript: {
     ignoreBuildErrors: false,
@@ -95,6 +98,16 @@ const nextConfig = {
         ],
       },
     ];
+  },
+  async rewrites() {
+    return {
+      beforeFiles: [
+        {
+          source: '/nava-bridal-edit-2026.pdf',
+          destination: '/api/lookbook/download',
+        },
+      ],
+    };
   },
 };
 

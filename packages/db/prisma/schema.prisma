@@ -932,3 +932,21 @@ model AdminNotification {
   @@index([isTest, isRead, createdAt])
   @@map("admin_notifications")
 }
+
+model LookbookVersion {
+  id               String   @id @default(uuid())
+  versionNumber    Int      @unique @map("version_number")
+  title            String
+  fileName         String   @map("file_name")
+  storageKey       String   @unique @map("storage_key")
+  publicUrl        String   @map("public_url")
+  sizeBytes        Int      @map("size_bytes")
+  sha256           String
+  isActive         Boolean  @default(true) @map("is_active")
+  uploadedByUserId String?  @map("uploaded_by_user_id")
+  notes            String?
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([isActive, versionNumber])
+  @@map("lookbook_versions")
+}

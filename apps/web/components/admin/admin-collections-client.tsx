@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { uploadMediaFormData } from '@/lib/client-upload';
 
 interface CollectionProductItem {
   id: string;
@@ -170,11 +171,11 @@ export default function AdminCollectionsPage() {
   const handleCoverUpload = async (file: File | undefined) => {
     if (!file) return;
     if (!ALLOWED_TYPES.has(file.type)) {
-      setMessage({ type: 'err', text: 'Only JPG, PNG, WebP, or AVIF images are allowed.' });
+      setMessage({ type: 'err', text: 'Unsupported file type: only JPG, PNG, WebP, or AVIF images are allowed.' });
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      setMessage({ type: 'err', text: 'Cover photo must be 8 MB or smaller.' });
+      setMessage({ type: 'err', text: 'File too large: cover photo must be 8 MB or smaller.' });
       return;
     }
     setUploadingCover(true);
@@ -182,18 +183,13 @@ export default function AdminCollectionsPage() {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      const res = await fetch('/api/admin/media/upload', {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await res.json();
-      if (!res.ok || !data.image?.url) {
-        setMessage({ type: 'err', text: data.error || 'Could not upload cover photo.' });
+      const result = await uploadMediaFormData('/api/admin/media/upload', formData);
+      const uploadedImage = result.ok ? (result.data.image as { url?: string; cardUrl?: string } | undefined) : undefined;
+      if (!result.ok || !uploadedImage?.url) {
+        setMessage({ type: 'err', text: result.ok ? 'Could not upload cover photo.' : result.error });
       } else {
-        setCoverImageUrl(data.image.cardUrl || data.image.url);
+        setCoverImageUrl(uploadedImage.cardUrl || uploadedImage.url);
       }
-    } catch {
-      setMessage({ type: 'err', text: 'Upload failed. Please try again.' });
     } finally {
       setUploadingCover(false);
     }

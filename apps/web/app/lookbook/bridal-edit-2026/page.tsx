@@ -10,12 +10,12 @@ import {
 import { CONFIG, buildWhatsAppLink, buildPhoneCallLink } from '@/lib/config';
 import { BANGLE_SIZES } from '@/lib/bangle-sizing';
 import { SettingsService } from '@/lib/settings-service';
-import { isLookbookPdfAvailable } from '@/lib/lookbook-utils';
+import { isActiveLookbookAvailable } from '@/lib/lookbook-utils';
 import { PrintGuideButton } from '@/components/print-guide-button';
 
 export default async function BridalLookbookPage() {
   const settings = await SettingsService.getSettings();
-  const hasLookbookPdf = isLookbookPdfAvailable();
+  const hasLookbookPdf = await isActiveLookbookAvailable();
   const leadTimeDays = settings.standardLeadTimeDays;
 
   const primaryWhatsAppUrl = buildWhatsAppLink(

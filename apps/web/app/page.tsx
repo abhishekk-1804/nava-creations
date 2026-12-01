@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { CatalogService } from '@/lib/catalog-service';
 import { SettingsService } from '@/lib/settings-service';
 import { DEFAULT_STOREFRONT_CONTENT, resolveContentTokens } from '@/lib/content-settings';
-import { isLookbookPdfAvailable } from '@/lib/lookbook-utils';
+import { isActiveLookbookAvailable } from '@/lib/lookbook-utils';
 import { ProductCard } from '@/components/product-card';
 import { HeroShowcase } from '@/components/hero-showcase';
 import { HomeBangleSizingStrip } from '@/components/home-bangle-sizing-strip';
@@ -77,7 +77,7 @@ export default async function HomePage() {
   const featuredProducts = featuredResult.items;
   const totalCatalogCount = allCatalogResult.total || featuredProducts.length;
   const bridalCollection = collections.length > 0 ? collections[0] : null;
-  const hasLookbookPdf = isLookbookPdfAvailable();
+  const hasLookbookPdf = await isActiveLookbookAvailable();
   const leadTimeDays = settings.standardLeadTimeDays;
   const heroContent = {
     heading: resolveContentTokens(settings.heroHeading, settings),

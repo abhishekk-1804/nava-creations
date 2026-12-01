@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircleIcon, CheckIcon, PlusIcon, TrashIcon } from '@/components/admin-icons';
+import { uploadMediaFormData } from '@/lib/client-upload';
 
 export interface ProductFormCategoryOption {
   id: string;
@@ -631,33 +632,38 @@ export function ProductForm({
         if (replaceImageId) {
           fd.append('replaceImageId', replaceImageId);
         }
-        const upRes = await fetch('/api/admin/media/upload', { method: 'POST', body: fd });
-        const upData = await upRes.json().catch(() => ({}));
+        const upRes = await uploadMediaFormData('/api/admin/media/upload', fd, { timeoutMs: 45_000 });
         if (!upRes.ok) {
-          throw new Error(upData.error || `Upload failed for "${file.name}"`);
+          throw new Error(upRes.error);
         }
-        if (upData.image) {
+        const upImg = upRes.data.image as ProductFormImage | undefined;
+        if (upImg) {
           if (replaceImageId) {
             setImages((prev) =>
               prev.map((im) =>
                 im.id === replaceImageId
                   ? {
-                      id: upData.image.id || replaceImageId,
-                      url: upData.image.url,
-                      altText: upData.image.altText ?? im.altText,
+                      id: upImg.id || replaceImageId,
+                      url: upImg.url,
+                      altText: upImg.altText ?? im.altText,
                       isPrimary: im.isPrimary,
                     }
                   : im
               )
             );
           } else {
-            setImages((prev) => [...prev, upData.image]);
+            setImages((prev) => [...prev, upImg]);
           }
         }
       }
       setIsDirty(true);
     } catch (err) {
-      setPhotoError(err instanceof Error ? err.message : 'Photo upload failed');
+      const raw = err instanceof Error ? err.message : '';
+      setPhotoError(
+        /failed to fetch/i.test(raw)
+          ? 'Storage network failure: unable to connect to the upload server. Please try again.'
+          : raw || 'Photo upload failed.'
+      );
     } finally {
       setUploadingPhoto(false);
     }
@@ -667,21 +673,32 @@ export function ProductForm({
     if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= images.length || toIdx >= images.length) {
       return;
     }
+    const previous = [...images];
     const copy = [...images];
     const [moved] = copy.splice(fromIdx, 1);
     if (!moved) return;
     copy.splice(toIdx, 0, moved);
     setImages(copy);
+    setPhotoError(null);
 
-    await Promise.all(
-      copy.map((im, idx) =>
-        fetch(`/api/admin/media/${im.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ displayOrder: idx }),
-        })
-      )
-    ).catch(() => {});
+    try {
+      const responses = await Promise.all(
+        copy.map((im, idx) =>
+          fetch(`/api/admin/media/${im.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ displayOrder: idx }),
+          })
+        )
+      );
+      if (responses.some((r) => !r.ok)) {
+        setImages(previous);
+        setPhotoError('Permission denied or storage error while saving photo order.');
+      }
+    } catch {
+      setImages(previous);
+      setPhotoError('Storage network failure while reordering gallery photos.');
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
