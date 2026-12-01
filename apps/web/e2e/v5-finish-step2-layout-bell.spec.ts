@@ -151,7 +151,7 @@ test.describe('V5 Finish Step 2 — Top-Header Notification Bell, Alert Hygiene 
         isRead: false,
         isTest: false,
         occurrenceCount: idx === 0 ? 3 : 1,
-        createdAt: idx < 85 ? new Date(Date.now() - idx * 60000) : new Date(Date.now() - 28 * 60 * 60 * 1000),
+        createdAt: idx < 85 ? new Date(Date.now() - idx * 60000) : new Date(Date.now() - 24 * 60 * 60 * 1000),
       }));
       await prisma.adminNotification.createMany({ data: capSeed });
       const createdCapRows = await prisma.adminNotification.findMany({
@@ -196,7 +196,7 @@ test.describe('V5 Finish Step 2 — Top-Header Notification Bell, Alert Hygiene 
       const yesterdayIds = createdCapRows.slice(15, 18).map((r) => r.id);
       await prisma.adminNotification.updateMany({
         where: { id: { in: yesterdayIds } },
-        data: { createdAt: new Date(Date.now() - 27 * 60 * 60 * 1000) },
+        data: { createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
       });
 
       await page.reload({ waitUntil: 'networkidle' });
