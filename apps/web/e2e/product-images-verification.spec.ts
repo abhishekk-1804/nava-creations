@@ -1,11 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { createProductTestToken } from '../lib/test-product-link';
 import * as path from 'path';
+import * as fs from 'fs';
 
-const SCREENSHOT_DIR = path.resolve(__dirname, '../../../docs/screenshots/prototype');
+const SCREENSHOT_DIR = path.resolve(__dirname, '../test-results/prototype-verify');
 
 test.describe('NAVA Prototype — Product Image Pipeline Verification Suite', () => {
   test.beforeEach(async () => {
+    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
     test.setTimeout(60000);
   });
 
