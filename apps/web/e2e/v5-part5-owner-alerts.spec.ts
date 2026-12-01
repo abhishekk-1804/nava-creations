@@ -75,10 +75,13 @@ test.describe('NAVA V5 Part 5 — Owner Alerts, Daily Summary & Bank Statement M
       });
 
       const variant = await prisma.productVariant.findFirst({
-        where: { isActive: true, product: { status: 'PUBLISHED' } },
+        where: { id: { not: 'var-1-26' }, isActive: true, product: { status: 'PUBLISHED' } },
         include: { inventoryItem: true },
       });
+      const origAvail = variant?.inventoryItem?.availableQty ?? 20;
+      const origResv = variant?.inventoryItem?.reservedQty ?? 0;
       await prisma.inventoryItem.update({ where: { variantId: variant!.id }, data: { availableQty: 20, reservedQty: 0 } });
+      try {
 
       const ordRes = await buyerCtx.request.post('http://127.0.0.1:3000/api/orders', {
         data: {
@@ -116,6 +119,12 @@ test.describe('NAVA V5 Part 5 — Owner Alerts, Daily Summary & Bank Statement M
       await ownerCtx.request.patch('http://127.0.0.1:3000/api/admin/settings', {
         data: { bankMatcherEnabled: false },
       });
+      } finally {
+        await prisma.inventoryItem.update({
+          where: { variantId: variant!.id },
+          data: { availableQty: origAvail, reservedQty: origResv },
+        }).catch(() => undefined);
+      }
     } finally {
       await ownerCtx.close();
       await buyerCtx.close();

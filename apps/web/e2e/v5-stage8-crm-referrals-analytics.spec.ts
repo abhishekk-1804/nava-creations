@@ -113,6 +113,7 @@ test.describe('Stage 8 — Customer Segments, Enquiries, Referral Reversal & UTM
     const lastCampaign = `zz-last-${hex}`;
     const createdOrderIds: string[] = [];
     const createdSpendIds: string[] = [];
+    let origInv: { variantId: string; availableQty: number; reservedQty: number } | null = null;
 
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
@@ -134,14 +135,16 @@ test.describe('Stage 8 — Customer Segments, Enquiries, Referral Reversal & UTM
       expect(utmState.first).toContain(firstCampaign);
       expect(utmState.last).toContain(lastCampaign);
 
-      // Submit order with captured UTM touches cleanly
+      // Submit order with captured UTM touches cleanly (excluding seeded cart-validation fixture var-1-26)
       const inv = await prisma.inventoryItem.findFirst({
         where: {
+          variantId: { not: 'var-1-26' },
           availableQty: { gte: 2 },
           variant: { product: { status: 'PUBLISHED', isTest: false } },
         },
       });
       expect(inv).toBeTruthy();
+      origInv = { variantId: inv!.variantId, availableQty: inv!.availableQty, reservedQty: inv!.reservedQty };
 
       const orderRes = await page.request.post(`${BASE}/api/orders`, {
         data: {
@@ -202,6 +205,14 @@ test.describe('Stage 8 — Customer Segments, Enquiries, Referral Reversal & UTM
         await prisma.payment.deleteMany({ where: { orderId: { in: createdOrderIds } } });
         await prisma.orderItem.deleteMany({ where: { orderId: { in: createdOrderIds } } });
         await prisma.order.deleteMany({ where: { id: { in: createdOrderIds } } });
+      }
+      if (origInv) {
+        await prisma.inventoryItem
+          .update({
+            where: { variantId: origInv.variantId },
+            data: { availableQty: origInv.availableQty, reservedQty: origInv.reservedQty },
+          })
+          .catch(() => {});
       }
       await ctx.close();
       await prisma.$disconnect();

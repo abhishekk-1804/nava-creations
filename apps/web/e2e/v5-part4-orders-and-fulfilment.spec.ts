@@ -40,11 +40,14 @@ test.describe('NAVA V5 Part 4 — Orders, Action-State Matrix, Bulk Slips/Labels
 
     try {
       const variant = await prisma.productVariant.findFirst({
-        where: { isActive: true, product: { status: 'PUBLISHED' } },
+        where: { id: { not: 'var-1-26' }, isActive: true, product: { status: 'PUBLISHED' } },
         include: { inventoryItem: true },
       });
       expect(variant).toBeTruthy();
+      const origAvail = variant!.inventoryItem?.availableQty ?? 20;
+      const origResv = variant!.inventoryItem?.reservedQty ?? 0;
       await prisma.inventoryItem.update({ where: { variantId: variant!.id }, data: { availableQty: 20, reservedQty: 0 } });
+      try {
 
       const orderRes = await buyerCtx.request.post('http://127.0.0.1:3000/api/orders', {
         data: {
@@ -132,6 +135,12 @@ test.describe('NAVA V5 Part 4 — Orders, Action-State Matrix, Bulk Slips/Labels
       await detailPage.goto(`http://127.0.0.1:3000/admin/orders/${order.id}`, { waitUntil: 'domcontentloaded' });
       await expect(detailPage.getByTestId('order-audit-trail').first()).toContainText('ORDER_MANUAL_MARK_PAID');
       await detailPage.close();
+      } finally {
+        await prisma.inventoryItem.update({
+          where: { variantId: variant!.id },
+          data: { availableQty: origAvail, reservedQty: origResv },
+        }).catch(() => undefined);
+      }
     } finally {
       await buyerCtx.close();
       await opCtx.close();
@@ -159,11 +168,14 @@ test.describe('NAVA V5 Part 4 — Orders, Action-State Matrix, Bulk Slips/Labels
 
     try {
       const variant = await prisma.productVariant.findFirst({
-        where: { isActive: true, product: { status: 'PUBLISHED' } },
+        where: { id: { not: 'var-1-26' }, isActive: true, product: { status: 'PUBLISHED' } },
         include: { inventoryItem: true },
       });
       expect(variant).toBeTruthy();
+      const origAvail = variant!.inventoryItem?.availableQty ?? 20;
+      const origResv = variant!.inventoryItem?.reservedQty ?? 0;
       await prisma.inventoryItem.update({ where: { variantId: variant!.id }, data: { availableQty: 20, reservedQty: 0 } });
+      try {
 
       const giftOrderRes = await buyerCtx.request.post('http://127.0.0.1:3000/api/orders', {
         data: {
@@ -210,6 +222,12 @@ test.describe('NAVA V5 Part 4 — Orders, Action-State Matrix, Bulk Slips/Labels
       await expect(labelCard).toContainText('PIN: 560011');
       await expect(labelCard).toContainText('PREPAID');
       await labelsPage.close();
+      } finally {
+        await prisma.inventoryItem.update({
+          where: { variantId: variant!.id },
+          data: { availableQty: origAvail, reservedQty: origResv },
+        }).catch(() => undefined);
+      }
     } finally {
       await buyerCtx.close();
       await mgrCtx.close();

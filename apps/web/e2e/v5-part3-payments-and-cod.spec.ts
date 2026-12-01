@@ -132,14 +132,17 @@ test.describe('NAVA V5 Part 3 — Payment Methods, Server-Side COD Control & Rem
       expect(ruleRes.status()).toBe(200);
 
       const variant = await prisma.productVariant.findFirst({
-        where: { isActive: true, product: { status: 'PUBLISHED' }, pricePaise: { lte: 300000 } },
+        where: { id: { not: 'var-1-26' }, isActive: true, product: { status: 'PUBLISHED' }, pricePaise: { lte: 300000 } },
         include: { product: true, inventoryItem: true },
       });
       expect(variant).toBeTruthy();
+      const origAvail = variant!.inventoryItem?.availableQty ?? 20;
+      const origResv = variant!.inventoryItem?.reservedQty ?? 0;
       await prisma.inventoryItem.update({
         where: { variantId: variant!.id },
         data: { availableQty: 20, reservedQty: 0 },
       });
+      try {
 
       // 1. Blocked pincode rejected on /api/checkout/cod-eligibility AND POST /api/orders
       const pinCheck = await buyerCtx.request.post('http://127.0.0.1:3000/api/checkout/cod-eligibility', {
@@ -205,6 +208,12 @@ test.describe('NAVA V5 Part 3 — Payment Methods, Server-Side COD Control & Rem
       await ownerCtx.request.patch('http://127.0.0.1:3000/api/admin/settings', {
         data: { codBlockedPincodes: [], codRiskPhones: [] },
       });
+      } finally {
+        await prisma.inventoryItem.update({
+          where: { variantId: variant!.id },
+          data: { availableQty: origAvail, reservedQty: origResv },
+        }).catch(() => undefined);
+      }
     } finally {
       if (customProductId) {
         await prisma.inventoryItem.deleteMany({ where: { variant: { productId: customProductId } } }).catch(() => undefined);
@@ -239,11 +248,14 @@ test.describe('NAVA V5 Part 3 — Payment Methods, Server-Side COD Control & Rem
 
     try {
       const variant = await prisma.productVariant.findFirst({
-        where: { isActive: true, product: { status: 'PUBLISHED', codEligibility: 'INHERIT', isMadeToOrder: false }, pricePaise: { lte: 250000 } },
+        where: { id: { not: 'var-1-26' }, isActive: true, product: { status: 'PUBLISHED', codEligibility: 'INHERIT', isMadeToOrder: false }, pricePaise: { lte: 250000 } },
         include: { inventoryItem: true },
       });
       expect(variant).toBeTruthy();
+      const origAvail = variant!.inventoryItem?.availableQty ?? 20;
+      const origResv = variant!.inventoryItem?.reservedQty ?? 0;
       await prisma.inventoryItem.update({ where: { variantId: variant!.id }, data: { availableQty: 20, reservedQty: 0 } });
+      try {
 
       const codOrderRes = await buyerCtx.request.post('http://127.0.0.1:3000/api/orders', {
         data: {
@@ -288,6 +300,12 @@ test.describe('NAVA V5 Part 3 — Payment Methods, Server-Side COD Control & Rem
       expect(updatedOrder?.paymentState).toBe('paid');
       expect(updatedOrder?.payments[0]?.codRemittanceStatus).toBe('REMITTED_TO_BANK');
       expect(updatedOrder?.payments[0]?.codRemittanceRef).toBe(remRef);
+      } finally {
+        await prisma.inventoryItem.update({
+          where: { variantId: variant!.id },
+          data: { availableQty: origAvail, reservedQty: origResv },
+        }).catch(() => undefined);
+      }
     } finally {
       await buyerCtx.close();
       await opCtx.close();

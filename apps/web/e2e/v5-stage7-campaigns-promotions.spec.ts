@@ -98,6 +98,7 @@ test.describe('Stage 7 — Campaigns Hub, Advanced Promo Engine, Simulator, Conc
     const marginCode = `ZZ_MARGIN_${hex}`;
     const createdOrderIds: string[] = [];
     let tempProductId = '';
+    let origInv: { variantId: string; availableQty: number; reservedQty: number } | null = null;
 
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
@@ -105,15 +106,17 @@ test.describe('Stage 7 — Campaigns Hub, Advanced Promo Engine, Simulator, Conc
     try {
       await adminLogin(page);
 
-      // Find an in-stock published variant (min qty >= 2)
+      // Find an in-stock published variant (min qty >= 2), excluding seeded cart-validation fixture var-1-26
       const inv = await prisma.inventoryItem.findFirst({
         where: {
+          variantId: { not: 'var-1-26' },
           availableQty: { gte: 4 },
           variant: { product: { status: 'PUBLISHED', isTest: false } },
         },
         include: { variant: { include: { product: true } } },
       });
       expect(inv).toBeTruthy();
+      origInv = { variantId: inv!.variantId, availableQty: inv!.availableQty, reservedQty: inv!.reservedQty };
 
       // Seed a single-use coupon (usageLimit: 1)
       const raceCoupon = await prisma.coupon.create({
@@ -252,6 +255,14 @@ test.describe('Stage 7 — Campaigns Hub, Advanced Promo Engine, Simulator, Conc
       await prisma.coupon.deleteMany({ where: { code: { in: [raceCode, marginCode] } } });
       if (tempProductId) {
         await prisma.product.delete({ where: { id: tempProductId } }).catch(() => {});
+      }
+      if (origInv) {
+        await prisma.inventoryItem
+          .update({
+            where: { variantId: origInv.variantId },
+            data: { availableQty: origInv.availableQty, reservedQty: origInv.reservedQty },
+          })
+          .catch(() => {});
       }
       await ctx.close();
       await prisma.$disconnect();
