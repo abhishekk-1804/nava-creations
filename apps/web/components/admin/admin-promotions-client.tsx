@@ -8,7 +8,7 @@ import {
 } from '@/components/admin/admin-responsive-table';
 
 import type { PromoKind, PromoRulesConfig, StackingMode } from '@nava/domain';
-import type { CampaignDto } from '@/lib/campaign-service';
+import type { CampaignDto } from '@/lib/campaign-types';
 import { AdminCampaignsTab } from '@/components/admin/admin-campaigns-tab';
 import { AdminCouponSimulatorTab } from '@/components/admin/admin-coupon-simulator-tab';
 

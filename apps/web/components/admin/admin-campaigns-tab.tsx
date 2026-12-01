@@ -1,8 +1,12 @@
 'use client';
 
 import React, { useState } from 'react';
-import type { CampaignDto, CampaignStatus } from '@/lib/campaign-service';
-import { CAMPAIGN_OBJECTIVES, CAMPAIGN_STATUSES } from '@/lib/campaign-service';
+import {
+  CAMPAIGN_OBJECTIVES,
+  CAMPAIGN_STATUSES,
+  type CampaignDto,
+  type CampaignStatus,
+} from '@/lib/campaign-types';
 import { isoToIstDateTimeLocal } from '@/lib/format-utils';
 
 interface AdminCampaignsTabProps {

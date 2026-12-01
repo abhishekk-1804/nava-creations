@@ -41,6 +41,12 @@ Migrations included on `feat/nava-v2`:
 8. `packages/db/prisma/migrations/2026112801_v5_finish_notifications/migration.sql` — V5 Finish Step 2 additive columns on `admin_notifications` (`event_key`, `occurrence_count`, `read_at`, `is_test`, `updated_at`) plus deduplication & test-suppression indexes.
 9. `packages/db/prisma/migrations/2026112802_v5_finish_step4_ops/migration.sql` — V5 Finish Step 4 enquiry enum transition (`WON` → `ACCEPTED` unless already converted via quote order → `CONVERTED`; `CLOSED` → `LOST`), enquiry CRM columns (`assigned_to_user_id`, `follow_up_at`, `internal_notes`), `categories` (`image_url`, `display_order`), and `collections` (`publish_at`).
 10. `packages/db/prisma/migrations/2026112901_v5_finish_step6_test_markers/migration.sql` — V5 Finish Step 6 additive `is_test BOOLEAN NOT NULL DEFAULT false` isolation markers and indexes on `users`, `enquiries`, and `coupons`.
+11. `packages/db/prisma/migrations/2026120101_v5_lookbook_versions/migration.sql` — Versioned `lookbook_versions` PDF studio table with SHA-256 checksum & `nava_app_all` RLS.
+12. `packages/db/prisma/migrations/2026120102_v5_product_test_flag/migration.sql` — Additive `products.is_test` test-catalog isolation column and index.
+13. `packages/db/prisma/migrations/2026120103_v5_inventory_optimistic_version/migration.sql` — Additive `inventory_items.version` optimistic lock column for transactional stock adjustments.
+14. `packages/db/prisma/migrations/2026120104_v5_payment_config_versions/migration.sql` — `payment_config_versions` table (`nava_app_all` RLS) + immutable `orders.payment_config_version_id`, `orders.payment_instruction_snapshot`, `payments.payment_config_version_id`.
+15. `packages/db/prisma/migrations/2026120105_v5_campaigns_and_promotions/migration.sql` — `campaigns` & `coupon_redemptions` tables (`nava_app_all` RLS) + extended `coupons` rules/margin/campaign columns + `orders.campaign_id` & `orders.promotion_snapshot`.
+16. `packages/db/prisma/migrations/2026120106_v5_attribution_and_ad_spend/migration.sql` — `ad_spend_entries` table (`nava_app_all` RLS) + `orders.first_touch_utm` & `orders.last_touch_utm`.
 
 ```bash
 # Apply to target real database using DIRECT_URL (nava_migrator / table owner)
@@ -123,7 +129,12 @@ Additional V3 migrations (all idempotent, applied via `npx prisma migrate deploy
 
 ---
 
-## Reversible Rollback Procedure
+## Reversible Rollback Procedure & Staging Rehearsal
+
+Before deploying to any production database:
+1. Restore an encrypted `pg_dump -Fc` snapshot into an isolated scratch/staging DB (`nava_staging_rehearsal`).
+2. Run `DIRECT_URL="..." npx prisma migrate deploy --schema=packages/db/prisma/schema.prisma` cleanly and confirm all **41 PostgreSQL RLS policies (`nava_app_all`)** are active.
+3. Verify `verify-no-test-bypass-in-build.js` exits 0 against the production build before flipping traffic.
 
 ```bash
 pg_restore -c -h 127.0.0.1 -U postgres -d nava_prototype_dev ../nava-db-backup/nava_prototype_dev_pre_v2.dump
