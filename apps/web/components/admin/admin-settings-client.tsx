@@ -9,6 +9,7 @@ import {
 import { CheckIcon } from '@/components/icons';
 import { StudioSettingsDto } from '@/lib/settings-service';
 import { humanizeRole } from '@/lib/human-labels';
+import { DEFAULT_WHATSAPP_TEMPLATES } from '@/lib/whatsapp-concierge';
 
 export default function AdminSettingsPage() {
   const [settings, setSettings] = useState<StudioSettingsDto | null>(null);
@@ -27,6 +28,18 @@ export default function AdminSettingsPage() {
   const [whatsappDisplay, setWhatsappDisplay] = useState('');
   const [whatsappSecondaryNumber, setWhatsappSecondaryNumber] = useState('');
   const [whatsappSecondaryDisplay, setWhatsappSecondaryDisplay] = useState('');
+  const [whatsappOrderConfirmTemplate, setWhatsappOrderConfirmTemplate] = useState<string>(
+    DEFAULT_WHATSAPP_TEMPLATES.whatsappOrderConfirmTemplate
+  );
+  const [whatsappPaymentReminderTemplate, setWhatsappPaymentReminderTemplate] = useState<string>(
+    DEFAULT_WHATSAPP_TEMPLATES.whatsappPaymentReminderTemplate
+  );
+  const [whatsappShippingUpdateTemplate, setWhatsappShippingUpdateTemplate] = useState<string>(
+    DEFAULT_WHATSAPP_TEMPLATES.whatsappShippingUpdateTemplate
+  );
+  const [whatsappEnquiryFollowUpTemplate, setWhatsappEnquiryFollowUpTemplate] = useState<string>(
+    DEFAULT_WHATSAPP_TEMPLATES.whatsappEnquiryFollowUpTemplate
+  );
   const [instagramHandle, setInstagramHandle] = useState('');
 
   const [upiVpa, setUpiVpa] = useState('');
@@ -122,6 +135,18 @@ export default function AdminSettingsPage() {
         setWhatsappDisplay(s.whatsappDisplay || '');
         setWhatsappSecondaryNumber(s.whatsappSecondaryNumber || '');
         setWhatsappSecondaryDisplay(s.whatsappSecondaryDisplay || '');
+        setWhatsappOrderConfirmTemplate(
+          s.whatsappOrderConfirmTemplate || DEFAULT_WHATSAPP_TEMPLATES.whatsappOrderConfirmTemplate
+        );
+        setWhatsappPaymentReminderTemplate(
+          s.whatsappPaymentReminderTemplate || DEFAULT_WHATSAPP_TEMPLATES.whatsappPaymentReminderTemplate
+        );
+        setWhatsappShippingUpdateTemplate(
+          s.whatsappShippingUpdateTemplate || DEFAULT_WHATSAPP_TEMPLATES.whatsappShippingUpdateTemplate
+        );
+        setWhatsappEnquiryFollowUpTemplate(
+          s.whatsappEnquiryFollowUpTemplate || DEFAULT_WHATSAPP_TEMPLATES.whatsappEnquiryFollowUpTemplate
+        );
         setInstagramHandle(s.instagramHandle || '');
         setUpiVpa(s.upiVpa || '');
         setMerchantName(s.merchantName || '');
@@ -251,6 +276,10 @@ export default function AdminSettingsPage() {
         whatsappDisplay: whatsappDisplay.trim(),
         whatsappSecondaryNumber: whatsappSecondaryNumber.trim(),
         whatsappSecondaryDisplay: whatsappSecondaryDisplay.trim(),
+        whatsappOrderConfirmTemplate: whatsappOrderConfirmTemplate.trim(),
+        whatsappPaymentReminderTemplate: whatsappPaymentReminderTemplate.trim(),
+        whatsappShippingUpdateTemplate: whatsappShippingUpdateTemplate.trim(),
+        whatsappEnquiryFollowUpTemplate: whatsappEnquiryFollowUpTemplate.trim(),
         supportPhone: whatsappDisplay.trim(),
         instagramHandle: instagramHandle.trim(),
         upiVpa: upiVpa.trim(),
@@ -1702,6 +1731,67 @@ export default function AdminSettingsPage() {
                 onChange={(e) => setAdminSessionMaxHours(e.target.value)}
                 className="w-full text-xs border border-stone-300 rounded px-3 py-2 min-h-[44px]"
               />
+            </div>
+
+            <div className="md:col-span-2 pt-3 border-t border-stone-200 space-y-3" data-testid="whatsapp-templates-section">
+              <div>
+                <h3 className="font-serif text-sm font-semibold text-stone-900">
+                  WhatsApp Concierge Templates
+                </h3>
+                <p className="text-xs text-stone-600 mt-0.5">
+                  Used by one-click wa.me buttons in Orders &amp; Enquiries. Placeholders: {'{customerName}'}, {'{orderNumber}'}, {'{total}'}, {'{tracking}'}, {'{enquiryNumber}'}.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Order Confirmation Template
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={whatsappOrderConfirmTemplate}
+                    onChange={(e) => setWhatsappOrderConfirmTemplate(e.target.value)}
+                    data-testid="wa-template-order-confirm"
+                    className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Payment Reminder Template
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={whatsappPaymentReminderTemplate}
+                    onChange={(e) => setWhatsappPaymentReminderTemplate(e.target.value)}
+                    data-testid="wa-template-payment-reminder"
+                    className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Shipping &amp; Tracking Update Template
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={whatsappShippingUpdateTemplate}
+                    onChange={(e) => setWhatsappShippingUpdateTemplate(e.target.value)}
+                    data-testid="wa-template-shipping-update"
+                    className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Enquiry Follow-Up Template
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={whatsappEnquiryFollowUpTemplate}
+                    onChange={(e) => setWhatsappEnquiryFollowUpTemplate(e.target.value)}
+                    data-testid="wa-template-enquiry-followup"
+                    className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+              </div>
             </div>
             <label className="md:col-span-2 flex items-center gap-3 p-3 rounded-lg bg-stone-50 border border-stone-200 text-xs cursor-pointer">
               <input

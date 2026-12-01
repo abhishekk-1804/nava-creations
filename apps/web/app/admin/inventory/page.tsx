@@ -30,6 +30,7 @@ export default async function WrappedPage() {
         availableQty: v.inventoryItem?.availableQty ?? 0,
         reservedQty: v.inventoryItem?.reservedQty ?? 0,
         safetyStock: v.inventoryItem?.safetyStock ?? 0,
+        version: v.inventoryItem?.version ?? 0,
         lowStockThreshold: v.lowStockThreshold ?? 3,
       }));
     } catch {

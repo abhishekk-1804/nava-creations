@@ -3,6 +3,7 @@ import { ValidationError } from '@nava/shared';
 import { prisma } from '@nava/db';
 import { isIsolatedTestGate } from './env-validator';
 import { isPlaceholderContactEmail, isPlaceholderContactPhone } from './format-utils';
+import { DEFAULT_WHATSAPP_TEMPLATES, sanitizeTemplateText } from './whatsapp-concierge';
 import {
   DEFAULT_STOREFRONT_CONTENT,
   CONTENT_FIELD_LIMITS,
@@ -17,6 +18,10 @@ export interface StudioSettingsDto extends StorefrontContentSettings {
   whatsappDisplay: string;
   whatsappSecondaryNumber: string;
   whatsappSecondaryDisplay: string;
+  whatsappOrderConfirmTemplate: string;
+  whatsappPaymentReminderTemplate: string;
+  whatsappShippingUpdateTemplate: string;
+  whatsappEnquiryFollowUpTemplate: string;
   supportPhone?: string;
   instagramHandle: string;
   upiVpa: string;
@@ -144,6 +149,10 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   whatsappDisplay: CONFIG.whatsapp.displayNumber,
   whatsappSecondaryNumber: CONFIG.studioDesk.number,
   whatsappSecondaryDisplay: CONFIG.studioDesk.displayNumber,
+  whatsappOrderConfirmTemplate: DEFAULT_WHATSAPP_TEMPLATES.whatsappOrderConfirmTemplate,
+  whatsappPaymentReminderTemplate: DEFAULT_WHATSAPP_TEMPLATES.whatsappPaymentReminderTemplate,
+  whatsappShippingUpdateTemplate: DEFAULT_WHATSAPP_TEMPLATES.whatsappShippingUpdateTemplate,
+  whatsappEnquiryFollowUpTemplate: DEFAULT_WHATSAPP_TEMPLATES.whatsappEnquiryFollowUpTemplate,
   instagramHandle: CONFIG.social.instagramHandle,
   upiVpa: CONFIG.payment.upiVpa || '',
   merchantName: CONFIG.payment.merchantName,
@@ -483,6 +492,30 @@ export class SettingsService {
 
     if (updates.whatsappSecondaryDisplay !== undefined) {
       draft.whatsappSecondaryDisplay = String(updates.whatsappSecondaryDisplay || '').trim();
+    }
+    if (updates.whatsappOrderConfirmTemplate !== undefined) {
+      draft.whatsappOrderConfirmTemplate = sanitizeTemplateText(
+        updates.whatsappOrderConfirmTemplate,
+        DEFAULT_WHATSAPP_TEMPLATES.whatsappOrderConfirmTemplate
+      );
+    }
+    if (updates.whatsappPaymentReminderTemplate !== undefined) {
+      draft.whatsappPaymentReminderTemplate = sanitizeTemplateText(
+        updates.whatsappPaymentReminderTemplate,
+        DEFAULT_WHATSAPP_TEMPLATES.whatsappPaymentReminderTemplate
+      );
+    }
+    if (updates.whatsappShippingUpdateTemplate !== undefined) {
+      draft.whatsappShippingUpdateTemplate = sanitizeTemplateText(
+        updates.whatsappShippingUpdateTemplate,
+        DEFAULT_WHATSAPP_TEMPLATES.whatsappShippingUpdateTemplate
+      );
+    }
+    if (updates.whatsappEnquiryFollowUpTemplate !== undefined) {
+      draft.whatsappEnquiryFollowUpTemplate = sanitizeTemplateText(
+        updates.whatsappEnquiryFollowUpTemplate,
+        DEFAULT_WHATSAPP_TEMPLATES.whatsappEnquiryFollowUpTemplate
+      );
     }
 
     if (updates.codRiskPhones !== undefined) {

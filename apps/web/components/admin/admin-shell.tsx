@@ -115,6 +115,19 @@ export function AdminShell({
   const bellPanelRef = useRef<HTMLDivElement | null>(null);
   const wasAlertsOpenRef = useRef(false);
 
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
+  const [searchResults, setSearchResults] = useState<{
+    orders: Array<{ id: string; label: string; sublabel: string; href: string }>;
+    enquiries: Array<{ id: string; label: string; sublabel: string; href: string }>;
+    customers: Array<{ id: string; label: string; sublabel: string; href: string }>;
+    products: Array<{ id: string; label: string; sublabel: string; href: string }>;
+  }>({ orders: [], enquiries: [], customers: [], products: [] });
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [activeSearchIndex, setActiveSearchIndex] = useState(-1);
+
   const loadAlerts = useCallback(async (offset = 0, append = false) => {
     try {
       const res = await fetch(`/api/admin/notifications?limit=15&offset=${offset}`, {
@@ -245,6 +258,92 @@ export function AdminShell({
   }, [notifications]);
 
   useEffect(() => {
+    const q = globalQuery.trim();
+    if (q.length < 2) {
+      setSearchResults({ orders: [], enquiries: [], customers: [], products: [] });
+      setSearchOpen(false);
+      setSearchLoading(false);
+      setActiveSearchIndex(-1);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSearchLoading(true);
+    setSearchOpen(true);
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/admin/search?q=${encodeURIComponent(q)}`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setSearchResults({
+            orders: Array.isArray(data.orders) ? data.orders : [],
+            enquiries: Array.isArray(data.enquiries) ? data.enquiries : [],
+            customers: Array.isArray(data.customers) ? data.customers : [],
+            products: Array.isArray(data.products) ? data.products : [],
+          });
+        }
+      } catch {
+        // Abort/network ignored safely
+      } finally {
+        setSearchLoading(false);
+      }
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [globalQuery]);
+
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTypingField =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (window.innerWidth < 768) {
+          setMobileSearchOpen(true);
+        } else {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        }
+        return;
+      }
+
+      if (e.key === '/' && !isTypingField && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (window.innerWidth < 768) {
+          setMobileSearchOpen(true);
+        } else {
+          searchInputRef.current?.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, []);
+
+  useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, []);
+
+  useEffect(() => {
     if (!mobileNavOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMobileNavOpen(false);
@@ -252,6 +351,15 @@ export function AdminShell({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileNavOpen]);
+
+  const flatSearchItems = useMemo(() => {
+    const out: Array<{ group: string; id: string; label: string; sublabel: string; href: string }> = [];
+    for (const o of searchResults.orders) out.push({ group: 'Orders', ...o });
+    for (const e of searchResults.enquiries) out.push({ group: 'Enquiries', ...e });
+    for (const c of searchResults.customers) out.push({ group: 'Customers', ...c });
+    for (const p of searchResults.products) out.push({ group: 'Products', ...p });
+    return out;
+  }, [searchResults]);
 
   if (pathname === '/admin/login') {
     return <>{children}</>;
@@ -265,14 +373,39 @@ export function AdminShell({
 
   const handleGlobalSearch = (e: React.FormEvent) => {
     e.preventDefault();
+    if (searchOpen && activeSearchIndex >= 0 && flatSearchItems[activeSearchIndex]) {
+      const picked = flatSearchItems[activeSearchIndex]!;
+      setSearchOpen(false);
+      setMobileSearchOpen(false);
+      router.push(picked.href);
+      return;
+    }
     const q = globalQuery.trim();
     if (!q) return;
+    setSearchOpen(false);
+    setMobileSearchOpen(false);
     if (/^NAV-/i.test(q) || /^\d{10}$/.test(q.replace(/\D/g, ''))) {
       router.push(`/admin/orders?q=${encodeURIComponent(q)}`);
     } else if (/^ENQ-/i.test(q)) {
       router.push(`/admin/enquiries?q=${encodeURIComponent(q)}`);
     } else {
       router.push(`/admin/products?q=${encodeURIComponent(q)}`);
+    }
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setSearchOpen(false);
+      setMobileSearchOpen(false);
+      return;
+    }
+    if (!searchOpen || flatSearchItems.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveSearchIndex((idx) => (idx + 1) % flatSearchItems.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveSearchIndex((idx) => (idx <= 0 ? flatSearchItems.length - 1 : idx - 1));
     }
   };
 
@@ -428,20 +561,100 @@ export function AdminShell({
             </span>
           </div>
 
-          <form onSubmit={handleGlobalSearch} className="hidden md:block flex-1 max-w-md min-w-0">
-            <input
-              type="search"
-              data-testid="admin-global-search"
-              aria-label="Global admin search"
-              value={globalQuery}
-              onChange={(e) => setGlobalQuery(e.target.value)}
-              placeholder="Jump to Order (NAV-...), Enquiry (ENQ-...), Phone, or Product..."
-              className="w-full px-3.5 py-2 text-[13px] bg-stone-50 border border-stone-300 rounded-lg text-stone-900 placeholder:text-stone-500 focus:outline-none focus:ring-2 focus:ring-brand-maroon/30"
-            />
-          </form>
+          <div ref={searchContainerRef} className="hidden md:block flex-1 max-w-md min-w-0 relative">
+            <form onSubmit={handleGlobalSearch}>
+              <input
+                ref={searchInputRef}
+                type="search"
+                role="combobox"
+                aria-expanded={searchOpen && globalQuery.trim().length >= 2}
+                aria-controls="admin-global-search-listbox"
+                aria-autocomplete="list"
+                aria-activedescendant={
+                  activeSearchIndex >= 0 && flatSearchItems[activeSearchIndex]
+                    ? `admin-search-opt-${activeSearchIndex}`
+                    : undefined
+                }
+                data-testid="admin-global-search"
+                aria-label="Global admin search"
+                value={globalQuery}
+                onFocus={() => {
+                  if (globalQuery.trim().length >= 2) setSearchOpen(true);
+                }}
+                onChange={(e) => {
+                  setGlobalQuery(e.target.value);
+                  setActiveSearchIndex(-1);
+                }}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Search Orders, Enquiries, Customers, Products (/ or Ctrl+K)..."
+                className="w-full px-3.5 py-2 text-[13px] bg-stone-50 border border-stone-300 rounded-lg text-stone-900 placeholder:text-stone-500 focus:outline-none focus:ring-2 focus:ring-brand-maroon/30"
+              />
+            </form>
 
-          {/* Right cluster: Role + Topbar Bell (desktop & mobile) + Mobile Payments / Storefront link */}
+            {searchOpen && globalQuery.trim().length >= 2 && (
+              <div
+                id="admin-global-search-listbox"
+                role="listbox"
+                data-testid="admin-global-search-results"
+                className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white border border-stone-200 rounded-xl shadow-2xl max-h-[70vh] overflow-y-auto py-2 text-stone-900"
+              >
+                {searchLoading ? (
+                  <div className="px-4 py-3 text-xs text-stone-500">Searching studio records...</div>
+                ) : flatSearchItems.length === 0 ? (
+                  <div className="px-4 py-3 text-xs text-stone-600">No matches found for &ldquo;{globalQuery.trim()}&rdquo;.</div>
+                ) : (
+                  (['Orders', 'Enquiries', 'Customers', 'Products'] as const).map((grp) => {
+                    const items = flatSearchItems.filter((x) => x.group === grp);
+                    if (items.length === 0) return null;
+                    return (
+                      <div key={grp} className="pb-1">
+                        <div className="px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider text-stone-500 bg-stone-50">
+                          {grp}
+                        </div>
+                        {items.map((item) => {
+                          const flatIdx = flatSearchItems.indexOf(item);
+                          const isActive = flatIdx === activeSearchIndex;
+                          return (
+                            <button
+                              key={`${grp}-${item.id}`}
+                              id={`admin-search-opt-${flatIdx}`}
+                              role="option"
+                              aria-selected={isActive}
+                              type="button"
+                              onClick={() => {
+                                setSearchOpen(false);
+                                router.push(item.href);
+                              }}
+                              className={`w-full text-left px-3.5 py-2 flex items-center justify-between gap-2 text-xs transition-colors ${
+                                isActive ? 'bg-brand-cream text-brand-maroon' : 'hover:bg-stone-50 text-stone-800'
+                              }`}
+                            >
+                              <span className="font-semibold truncate">{item.label}</span>
+                              <span className="text-[11px] text-stone-500 truncate">{item.sublabel}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Right cluster: Mobile Search + Role + Topbar Bell (desktop & mobile) */}
           <div className="flex items-center gap-2 sm:gap-3 text-[13px] shrink-0">
+            <button
+              type="button"
+              data-testid="admin-mobile-search-btn"
+              aria-label="Search studio records"
+              onClick={() => setMobileSearchOpen(true)}
+              className="md:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-stone-700 bg-stone-800 text-stone-100 hover:bg-stone-700"
+            >
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 105.65 5.65a7.5 7.5 0 0010.6 10.6z" />
+              </svg>
+            </button>
             <span data-testid="admin-topbar-role" className="text-stone-700 hidden lg:inline-block whitespace-nowrap">
               Role: {humanizeRole(adminRole)}
             </span>
@@ -616,6 +829,67 @@ export function AdminShell({
 
         <main className="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto min-w-0 text-[13px]">{children}</main>
       </div>
+
+      {mobileSearchOpen && (
+        <div
+          data-testid="admin-mobile-search-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Global Studio Search"
+          className="md:hidden fixed inset-0 z-50 bg-stone-950/75 p-4 flex flex-col gap-3"
+        >
+          <div className="bg-white rounded-xl p-4 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-serif text-base font-bold text-stone-900">Search Studio</span>
+              <button
+                type="button"
+                onClick={() => setMobileSearchOpen(false)}
+                className="min-h-[40px] px-3 text-xs font-semibold text-stone-700 border border-stone-300 rounded-lg"
+              >
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleGlobalSearch}>
+              <input
+                type="search"
+                autoFocus
+                data-testid="admin-mobile-search-input"
+                value={globalQuery}
+                onChange={(e) => setGlobalQuery(e.target.value)}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Order (NAV-...), Enquiry, Phone, or Product..."
+                className="w-full px-3.5 py-2.5 text-base border border-stone-300 rounded-lg text-stone-900"
+              />
+            </form>
+            {globalQuery.trim().length >= 2 && (
+              <div className="max-h-[55vh] overflow-y-auto divide-y divide-stone-100">
+                {searchLoading ? (
+                  <p className="py-2 text-xs text-stone-500">Searching...</p>
+                ) : flatSearchItems.length === 0 ? (
+                  <p className="py-2 text-xs text-stone-600">No matches found.</p>
+                ) : (
+                  flatSearchItems.map((item) => (
+                    <button
+                      key={`${item.group}-${item.id}`}
+                      type="button"
+                      onClick={() => {
+                        setMobileSearchOpen(false);
+                        router.push(item.href);
+                      }}
+                      className="w-full py-2.5 text-left flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="font-semibold text-stone-900 truncate">
+                        [{item.group}] {item.label}
+                      </span>
+                      <span className="text-[11px] text-stone-500 truncate">{item.sublabel}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

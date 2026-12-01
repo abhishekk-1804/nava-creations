@@ -6,6 +6,8 @@ import { ShoppingBagIcon, AlertCircleIcon } from '@/components/admin-icons';
 import { CheckIcon } from '@/components/icons';
 import { OrderDto } from '@/lib/order-service';
 import { humanizeOrderStatus, humanizePaymentStatus } from '@/lib/human-labels';
+import { formatPaiseToRupees } from '@/lib/format-utils';
+import { buildWhatsAppConciergeUrl, DEFAULT_WHATSAPP_TEMPLATES } from '@/lib/whatsapp-concierge';
 import { AdminResponsiveTable, TruncatedCell } from '@/components/admin/admin-responsive-table';
 import {
   exportOrdersToPdf,
@@ -27,6 +29,32 @@ export default function AdminOrdersPage() {
   const [includeTestData, setIncludeTestData] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [waTemplates, setWaTemplates] = useState({
+    orderConfirm: DEFAULT_WHATSAPP_TEMPLATES.whatsappOrderConfirmTemplate as string,
+    paymentReminder: DEFAULT_WHATSAPP_TEMPLATES.whatsappPaymentReminderTemplate as string,
+    shippingUpdate: DEFAULT_WHATSAPP_TEMPLATES.whatsappShippingUpdateTemplate as string,
+  });
+
+  useEffect(() => {
+    fetch('/api/admin/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.settings) {
+          setWaTemplates({
+            orderConfirm:
+              d.settings.whatsappOrderConfirmTemplate ||
+              DEFAULT_WHATSAPP_TEMPLATES.whatsappOrderConfirmTemplate,
+            paymentReminder:
+              d.settings.whatsappPaymentReminderTemplate ||
+              DEFAULT_WHATSAPP_TEMPLATES.whatsappPaymentReminderTemplate,
+            shippingUpdate:
+              d.settings.whatsappShippingUpdateTemplate ||
+              DEFAULT_WHATSAPP_TEMPLATES.whatsappShippingUpdateTemplate,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const fetchSeqRef = useRef(0);
   const filtersRef = useRef({
@@ -806,6 +834,40 @@ export default function AdminOrdersPage() {
                       >
                         Packing Slip
                       </Link>
+                      {(() => {
+                        const needsPayment =
+                          ord.paymentMethod !== 'COD' &&
+                          ord.payment?.status !== 'VERIFIED' &&
+                          (ord.status === 'PENDING_PAYMENT' || ord.status === 'AWAITING_PAYMENT_VERIFICATION');
+                        const isDispatched = ord.status === 'SHIPPED' || ord.status === 'DELIVERED';
+                        const tmpl = isDispatched
+                          ? waTemplates.shippingUpdate
+                          : needsPayment
+                          ? waTemplates.paymentReminder
+                          : waTemplates.orderConfirm;
+                        const label = isDispatched
+                          ? 'WA Track'
+                          : needsPayment
+                          ? 'WA Pay Remind'
+                          : 'WA Confirm';
+                        const waUrl = buildWhatsAppConciergeUrl(ord.shippingAddress?.phone, tmpl, {
+                          customerName: ord.shippingAddress?.name,
+                          orderNumber: ord.orderNumber,
+                          total: formatPaiseToRupees(ord.totalPaise),
+                          tracking: ord.courierAwb || undefined,
+                        });
+                        return waUrl ? (
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-testid={`order-wa-btn-${ord.orderNumber}`}
+                            className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 rounded text-[11px] font-semibold transition-colors"
+                          >
+                            {label}
+                          </a>
+                        ) : null;
+                      })()}
                       {ord.paymentMethod === 'UPI_MERCHANT_QR' &&
                         ord.payment?.status !== 'VERIFIED' && (
                           <button

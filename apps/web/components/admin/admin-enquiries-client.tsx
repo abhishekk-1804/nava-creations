@@ -7,6 +7,7 @@ import {
   type ResponsiveColumn,
 } from '@/components/admin/admin-responsive-table';
 import { humanizeEnquiryStatus } from '@/lib/human-labels';
+import { buildWhatsAppConciergeUrl, DEFAULT_WHATSAPP_TEMPLATES } from '@/lib/whatsapp-concierge';
 
 type EnquiryStatusValue = 'NEW' | 'CONTACTED' | 'QUOTED' | 'ACCEPTED' | 'CONVERTED' | 'LOST';
 
@@ -172,6 +173,20 @@ export default function AdminEnquiriesPage() {
   const [crmFollowUpAt, setCrmFollowUpAt] = useState<string>('');
   const [crmInternalNotes, setCrmInternalNotes] = useState<string>('');
   const [crmSaving, setCrmSaving] = useState(false);
+  const [waFollowUpTemplate, setWaFollowUpTemplate] = useState<string>(
+    DEFAULT_WHATSAPP_TEMPLATES.whatsappEnquiryFollowUpTemplate
+  );
+
+  useEffect(() => {
+    fetch('/api/admin/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.settings?.whatsappEnquiryFollowUpTemplate) {
+          setWaFollowUpTemplate(d.settings.whatsappEnquiryFollowUpTemplate);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const fetchEnquiries = useCallback(async () => {
     setLoading(true);
@@ -511,6 +526,23 @@ export default function AdminEnquiriesPage() {
       renderCell: (enq) => (
         <div className="inline-flex items-center justify-end gap-2">
           {renderPrimaryRowAction(enq)}
+          {(() => {
+            const waUrl = buildWhatsAppConciergeUrl(enq.phone, waFollowUpTemplate, {
+              customerName: enq.name,
+              enquiryNumber: enq.enquiryNumber,
+            });
+            return waUrl ? (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid={`enquiry-wa-followup-${enq.enquiryNumber}`}
+                className="min-h-[36px] px-2.5 inline-flex items-center text-[12px] font-semibold border border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 rounded-md transition-colors"
+              >
+                WhatsApp
+              </a>
+            ) : null;
+          })()}
           <button
             type="button"
             data-testid={`manage-enquiry-btn-${enq.enquiryNumber}`}

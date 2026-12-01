@@ -15,6 +15,7 @@ export interface AdminInventoryItem {
   availableQty: number;
   reservedQty: number;
   safetyStock: number;
+  version?: number;
   lowStockThreshold?: number;
 }
 
@@ -35,26 +36,67 @@ export default function AdminInventoryPage({
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const canEdit = adminRole !== 'ORDER_OPERATOR';
+  const canEdit = adminRole !== 'ORDER_OPERATOR' && adminRole !== 'SUPPORT_AGENT';
 
-  const handleUpdate = async (id: string) => {
+  const handleUpdate = async (id: string, opts?: { delta?: number; reason?: string }) => {
     setErrorMessage(null);
     setUpdateMessage(null);
 
+    const targetItem = items.find((x) => x.id === id);
+    const reasonText = (opts?.reason ?? adjustReason).trim();
+    if (reasonText.length < 3) {
+      setErrorMessage('Please enter an audit reason (minimum 3 characters).');
+      return;
+    }
+
     try {
+      const payload =
+        opts?.delta !== undefined
+          ? {
+              mode: 'DELTA',
+              delta: opts.delta,
+              reason: reasonText,
+              expectedVersion: targetItem?.version ?? 0,
+            }
+          : {
+              mode: 'SET',
+              targetQty: newStock,
+              availableQty: newStock,
+              lowStockThreshold: newThreshold,
+              reason: reasonText,
+              expectedVersion: targetItem?.version ?? 0,
+            };
+
       const res = await fetch(`/api/admin/inventory/${id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          availableQty: newStock,
-          lowStockThreshold: newThreshold,
-          reason: adjustReason.trim() || 'Manual stock adjustment',
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
+        if (res.status === 409) {
+          if (typeof data.currentAvailableQty === 'number') {
+            setItems((prev) =>
+              prev.map((item) =>
+                item.id === id
+                  ? {
+                      ...item,
+                      availableQty: data.currentAvailableQty,
+                      reservedQty: data.currentReservedQty ?? item.reservedQty,
+                      version: data.currentVersion ?? item.version,
+                    }
+                  : item
+              )
+            );
+            setNewStock(data.currentAvailableQty);
+          }
+          throw new Error(
+            data.error ||
+              'Stock conflict: another session updated this item first. Live stock has been refreshed — review and retry.'
+          );
+        }
         if (res.status === 401) {
           throw new Error('Authentication required. Please log in at /admin/login.');
         }
@@ -73,17 +115,20 @@ export default function AdminInventoryPage({
         throw new Error(data.error || `Update failed (${res.status})`);
       }
 
+      const nextAvail = typeof data.availableQty === 'number' ? data.availableQty : newStock;
+      const nextVer = typeof data.version === 'number' ? data.version : (targetItem?.version ?? 0) + 1;
+
       setItems((prev) =>
         prev.map((item) =>
           item.id === id
-            ? { ...item, availableQty: newStock, lowStockThreshold: newThreshold }
+            ? { ...item, availableQty: nextAvail, version: nextVer, lowStockThreshold: newThreshold }
             : item
         )
       );
 
       setEditingId(null);
-      setUpdateMessage(`Inventory updated for variant ${id}`);
-      setTimeout(() => setUpdateMessage(null), 3000);
+      setUpdateMessage(`Inventory updated for SKU ${targetItem?.sku || id} (${nextAvail} units available).`);
+      setTimeout(() => setUpdateMessage(null), 3500);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Inventory update failed');
     }
@@ -338,7 +383,37 @@ export default function AdminInventoryPage({
             cellClassName: 'whitespace-nowrap',
             renderCell: (item) =>
               editingId === item.id ? (
-                <div className="flex flex-wrap items-center justify-end gap-2">
+                <div
+                  data-testid={`inv-adjust-popover-${item.id}`}
+                  className="flex flex-wrap items-center justify-end gap-1.5"
+                >
+                  <button
+                    type="button"
+                    data-testid={`inv-minus-one-${item.id}`}
+                    onClick={() => handleUpdate(item.id, { delta: -1 })}
+                    className="px-2 py-1 min-h-[32px] border border-stone-300 bg-stone-50 hover:bg-stone-100 rounded text-xs font-bold text-stone-800"
+                    title="Decrement by 1"
+                  >
+                    -1
+                  </button>
+                  <input
+                    type="number"
+                    min="0"
+                    aria-label="Available quantity"
+                    data-testid={`inv-qty-input-${item.id}`}
+                    value={newStock}
+                    onChange={(e) => setNewStock(parseInt(e.target.value, 10) || 0)}
+                    className="w-16 px-2 py-1 text-xs border border-brand-maroon rounded font-semibold"
+                  />
+                  <button
+                    type="button"
+                    data-testid={`inv-plus-one-${item.id}`}
+                    onClick={() => handleUpdate(item.id, { delta: 1 })}
+                    className="px-2 py-1 min-h-[32px] border border-stone-300 bg-stone-50 hover:bg-stone-100 rounded text-xs font-bold text-stone-800"
+                    title="Increment by 1"
+                  >
+                    +1
+                  </button>
                   <input
                     type="number"
                     min="0"
@@ -346,18 +421,20 @@ export default function AdminInventoryPage({
                     title="Low stock threshold"
                     value={newThreshold}
                     onChange={(e) => setNewThreshold(parseInt(e.target.value, 10) || 0)}
-                    className="w-16 px-2 py-1 text-xs border border-stone-300 rounded"
+                    className="w-14 px-2 py-1 text-xs border border-stone-300 rounded"
                   />
                   <input
                     type="text"
                     aria-label="Adjustment reason"
-                    placeholder="Reason..."
+                    data-testid={`inv-reason-input-${item.id}`}
+                    placeholder="Reason (required)..."
                     value={adjustReason}
                     onChange={(e) => setAdjustReason(e.target.value)}
                     className="w-32 px-2 py-1 text-xs border border-stone-300 rounded"
                   />
                   <button
                     type="button"
+                    data-testid={`inv-save-${item.id}`}
                     onClick={() => handleUpdate(item.id)}
                     className="px-2.5 py-1 bg-brand-maroon text-white rounded text-xs font-semibold hover:bg-brand-deepMaroon"
                   >
@@ -374,6 +451,7 @@ export default function AdminInventoryPage({
               ) : (
                 <button
                   type="button"
+                  data-testid={`inv-adjust-btn-${item.id}`}
                   disabled={!canEdit}
                   onClick={() => {
                     setEditingId(item.id);

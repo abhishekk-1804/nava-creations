@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import Link from 'next/link';
 import {
   ResponsiveContainer,
   BarChart,
@@ -234,16 +235,32 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-serif font-bold text-brand-maroon tracking-tight" data-testid="kpi-ebitda">
-            {analytics.hasMissingCost || periodFilteredData.estimatedEbitdaRupees == null
-              ? 'Cost missing'
-              : formatRupees(periodFilteredData.estimatedEbitdaRupees)}
+            {analytics.hasMissingCost || periodFilteredData.estimatedEbitdaRupees == null ? (
+              <Link
+                href="/admin/products?missingCost=true"
+                data-testid="kpi-cost-missing-link"
+                className="underline decoration-dotted hover:text-brand-deepMaroon"
+              >
+                Cost missing
+              </Link>
+            ) : (
+              formatRupees(periodFilteredData.estimatedEbitdaRupees)
+            )}
           </div>
           <div className="flex items-center justify-between text-xs text-stone-500 mt-3 pt-3 border-t border-stone-100">
             <span>Gross Margin</span>
             <span className="font-semibold text-stone-800 font-mono">
-              {analytics.hasMissingCost || analytics.grossMarginPercent == null
-                ? `Cost missing (${analytics.costMissingCount})`
-                : `${analytics.grossMarginPercent}%`}
+              {analytics.hasMissingCost || analytics.grossMarginPercent == null ? (
+                <Link
+                  href="/admin/products?missingCost=true"
+                  data-testid="kpi-margin-cost-missing-link"
+                  className="text-amber-800 underline hover:text-brand-maroon"
+                >
+                  {`Cost missing (${analytics.costMissingCount})`}
+                </Link>
+              ) : (
+                `${analytics.grossMarginPercent}%`
+              )}
             </span>
           </div>
         </div>
@@ -496,7 +513,16 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
                     : `-${(100 - analytics.grossMarginPercent).toFixed(1)}%`}
                 </td>
                 <td className="py-2.5 px-4 text-stone-600">
-                  {analytics.hasMissingCost ? `${analytics.costMissingCount} sold line(s) missing cost` : 'Real unit cost'}
+                  {analytics.hasMissingCost ? (
+                    <Link
+                      href="/admin/products?missingCost=true"
+                      className="text-amber-800 font-semibold underline hover:text-brand-maroon"
+                    >
+                      {`${analytics.costMissingCount} sold line(s) missing cost`}
+                    </Link>
+                  ) : (
+                    'Real unit cost'
+                  )}
                 </td>
               </tr>
               <tr className="bg-amber-50/40 font-bold text-brand-darkGold border-t border-amber-100">

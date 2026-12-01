@@ -281,6 +281,7 @@ export function ProductForm({
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [linkCopiedMsg, setLinkCopiedMsg] = useState<string | null>(null);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const draftStorageKey = `nava_product_form_draft_${initialProduct?.id || mode}`;
@@ -701,8 +702,7 @@ export function ProductForm({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveWithStatus = async (forcedStatus?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED') => {
     setError(null);
     setSuccessMessage(null);
 
@@ -723,14 +723,15 @@ export function ProductForm({
       setError('Duplicate SKU detected. Give each size a unique SKU across your catalogue.');
       return;
     }
-    if (status === 'PUBLISHED' && publishBlockers.length > 0) {
+    const targetStatus = forcedStatus ?? status;
+    if (targetStatus === 'PUBLISHED' && publishBlockers.length > 0) {
       setError(`Cannot publish yet: ${publishBlockers.join('; ')}.`);
       return;
     }
 
     setSaving(true);
     try {
-      const payload = buildPayload();
+      const payload = buildPayload(forcedStatus);
       const res = await fetch(
         savedProductId
           ? `/api/admin/catalog/products/${savedProductId}`
@@ -749,6 +750,9 @@ export function ProductForm({
         throw new Error(data.error || `Save failed (${res.status})`);
       }
 
+      if (forcedStatus) {
+        setStatus(forcedStatus);
+      }
       clearLocalDraft();
       setIsDirty(false);
 
@@ -759,13 +763,53 @@ export function ProductForm({
           window.location.href = `/admin/products/${data.product.id}`;
         }, 700);
       } else {
-        setSuccessMessage('Product updated successfully!');
+        setSuccessMessage(
+          forcedStatus === 'PUBLISHED'
+            ? 'Piece published live!'
+            : forcedStatus === 'DRAFT'
+            ? 'Saved as draft!'
+            : 'Product updated successfully!'
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save product');
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveWithStatus();
+  };
+
+  const handleCopyPublicLink = async () => {
+    if (!slug.trim()) return;
+    const url = `${window.location.origin}/products/${encodeURIComponent(slug.trim())}`;
+    await navigator.clipboard?.writeText(url).catch(() => {});
+    setLinkCopiedMsg(`Public product link copied: ${url}`);
+  };
+
+  const handleCopyPreviewLink = async () => {
+    if (!savedProductId) {
+      setLinkCopiedMsg('Save a draft first to generate a signed private preview link.');
+      return;
+    }
+    const res = await fetch(`/api/admin/catalog/products/${savedProductId}/preview-link`, {
+      method: 'POST',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.previewPath) {
+      setError(data.error || 'Could not generate signed preview link.');
+      return;
+    }
+    const fullUrl = data.previewPath.startsWith('http')
+      ? data.previewPath
+      : `${window.location.origin}${data.previewPath}`;
+    await navigator.clipboard?.writeText(fullUrl).catch(() => {});
+    setLinkCopiedMsg(
+      `Private preview link copied (expires in ${data.expiresInHours || 24}h) — share only internally: ${fullUrl}`
+    );
   };
 
   return (
@@ -892,6 +936,34 @@ export function ProductForm({
                 placeholder="royal-kundan-velvet-bridal-chuda"
                 className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg font-mono focus:border-brand-maroon focus:outline-none min-h-[44px]"
               />
+              <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                {status === 'PUBLISHED' && (
+                  <button
+                    type="button"
+                    data-testid="copy-public-link-btn"
+                    onClick={handleCopyPublicLink}
+                    className="px-2.5 py-1 rounded border border-stone-300 bg-white hover:bg-stone-50 text-[11px] font-semibold text-stone-800"
+                  >
+                    Copy Link
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="copy-preview-link-btn"
+                  onClick={handleCopyPreviewLink}
+                  className="px-2.5 py-1 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[11px] font-semibold text-amber-950"
+                >
+                  Copy Preview Link
+                </button>
+              </div>
+              {linkCopiedMsg && (
+                <p
+                  data-testid="product-link-copied-banner"
+                  className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 mt-1.5 break-all"
+                >
+                  {linkCopiedMsg}
+                </p>
+              )}
               {isEdit && (
                 <p className="text-[11px] text-stone-500 mt-1">
                   Changing the slug automatically adds a permanent redirect from the old link.
@@ -1823,16 +1895,41 @@ export function ProductForm({
               Cancel
             </Link>
             <button
+              type="button"
+              disabled={saving}
+              data-testid="product-save-draft-btn"
+              onClick={() => saveWithStatus('DRAFT')}
+              className="px-4 py-2 min-h-[44px] border border-stone-300 bg-white text-stone-800 hover:bg-stone-50 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+            >
+              Save Draft
+            </button>
+            <button
               type="submit"
               disabled={saving || (status === 'PUBLISHED' && publishBlockers.length > 0)}
               data-testid="product-form-submit"
-              className="px-6 py-2 min-h-[44px] bg-brand-maroon text-white rounded-lg text-xs font-semibold hover:bg-brand-deepMaroon transition-colors shadow disabled:opacity-50"
+              className="px-5 py-2 min-h-[44px] bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800 transition-colors shadow disabled:opacity-50"
             >
-              {saving
-                ? 'Saving...'
-                : isEdit
-                ? 'Update Piece Details'
-                : 'Create Jewellery Piece'}
+              {saving ? 'Saving...' : isEdit ? 'Update' : 'Create Piece'}
+            </button>
+            <button
+              type="button"
+              disabled={
+                saving ||
+                publishBlockers.length > 0 ||
+                !['SUPER_ADMIN', 'STORE_MANAGER', 'CATALOG_EDITOR'].includes(actorRole)
+              }
+              title={
+                !['SUPER_ADMIN', 'STORE_MANAGER', 'CATALOG_EDITOR'].includes(actorRole)
+                  ? 'Your role cannot publish products.'
+                  : publishBlockers.length > 0
+                  ? publishBlockers.join('; ')
+                  : 'Publish piece live to storefront'
+              }
+              data-testid="product-publish-btn"
+              onClick={() => saveWithStatus('PUBLISHED')}
+              className="px-5 py-2 min-h-[44px] bg-brand-maroon text-white rounded-lg text-xs font-semibold hover:bg-brand-deepMaroon transition-colors shadow disabled:opacity-50"
+            >
+              Publish
             </button>
           </div>
         </div>

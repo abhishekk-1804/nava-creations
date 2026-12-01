@@ -310,6 +310,7 @@ model InventoryItem {
   reservedQty      Int      @default(0) @map("reserved_qty")
   safetyStock      Int      @default(0) @map("safety_stock")
   allocatedSoldQty Int      @default(0) @map("allocated_sold_qty")
+  version          Int      @default(0)
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)

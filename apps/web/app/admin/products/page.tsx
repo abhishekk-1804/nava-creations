@@ -9,8 +9,16 @@ import { AdminProductsListClient, type AdminProductRow } from '@/components/admi
 
 export const dynamic = 'force-dynamic';
 
-export default async function AdminProductsPage() {
-  await requireAdminPageSession();
+export default async function AdminProductsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ missingCost?: string; q?: string }>;
+}) {
+  const session = await requireAdminPageSession();
+  const sp = (await searchParams) || {};
+  const canSeeCost = session.role === 'SUPER_ADMIN' || session.role === 'STORE_MANAGER';
+  const initialMissingCost = sp.missingCost === 'true';
+  const initialSearch = sp.q ? String(sp.q).trim() : '';
 
   let rows: AdminProductRow[] = [];
   let categories: { id: string; name: string }[] = [];
@@ -40,6 +48,7 @@ export default async function AdminProductsPage() {
       sku: p.variants[0]?.sku || '',
       pricePaise: p.pricePaise,
       compareAtPricePaise: p.compareAtPricePaise,
+      ...(canSeeCost ? { costPricePaise: p.costPricePaise } : {}),
       status: p.status,
       isTest: Boolean(p.isTest),
       codEligibility: p.codEligibility,
@@ -101,7 +110,13 @@ export default async function AdminProductsPage() {
         }))}
       />
 
-      <AdminProductsListClient initialProducts={rows} categories={categories} />
+      <AdminProductsListClient
+        initialProducts={rows}
+        categories={categories}
+        canSeeCost={canSeeCost}
+        initialMissingCost={initialMissingCost}
+        initialSearch={initialSearch}
+      />
     </div>
   );
 }

@@ -13,6 +13,7 @@ export interface AdminProductRow {
   sku: string;
   pricePaise: number;
   compareAtPricePaise: number | null;
+  costPricePaise?: number | null;
   status: string;
   isTest?: boolean;
   codEligibility: string;
@@ -27,17 +28,29 @@ export interface AdminProductRow {
 export function AdminProductsListClient({
   initialProducts,
   categories,
+  canSeeCost = false,
+  initialMissingCost = false,
+  initialSearch = '',
 }: {
   initialProducts: AdminProductRow[];
   categories: { id: string; name: string }[];
+  canSeeCost?: boolean;
+  initialMissingCost?: boolean;
+  initialSearch?: string;
 }) {
   const [products, setProducts] = useState<AdminProductRow[]>(initialProducts);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [photoFilter, setPhotoFilter] = useState('ALL');
   const [codFilter, setCodFilter] = useState('ALL');
+  const [costFilter, setCostFilter] = useState<'ALL' | 'MISSING' | 'SET'>(
+    initialMissingCost && canSeeCost ? 'MISSING' : 'ALL'
+  );
   const [showTestData, setShowTestData] = useState(false);
+  const [cogsDrawerOpen, setCogsDrawerOpen] = useState(false);
+  const [cogsDrafts, setCogsDrafts] = useState<Record<string, string>>({});
+  const [savingCogsId, setSavingCogsId] = useState<string | null>(null);
   const [quickEditId, setQuickEditId] = useState<string | null>(null);
   const [quickPriceRupees, setQuickPriceRupees] = useState('');
   const [quickStatus, setQuickStatus] = useState('PUBLISHED');
@@ -58,12 +71,51 @@ export function AdminProductsListClient({
     if (photoFilter === 'MISSING' && p.photoCount > 0) return false;
     if (photoFilter === 'READY' && p.photoCount === 0) return false;
     if (codFilter !== 'ALL' && p.codEligibility !== codFilter) return false;
+    if (canSeeCost && costFilter === 'MISSING' && p.costPricePaise != null) return false;
+    if (canSeeCost && costFilter === 'SET' && p.costPricePaise == null) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       if (!`${p.name} ${p.sku} ${p.slug}`.toLowerCase().includes(q)) return false;
     }
     return true;
   });
+
+  const missingCostCount = canSeeCost
+    ? products.filter((p) => !p.isTest && p.costPricePaise == null && p.status !== 'ARCHIVED').length
+    : 0;
+
+  const handleSaveSingleCost = async (p: AdminProductRow) => {
+    if (!canSeeCost) return;
+    const raw = (cogsDrafts[p.id] ?? '').trim();
+    const rupees = parseFloat(raw);
+    if (!Number.isFinite(rupees) || rupees < 0) {
+      setError(`Enter a valid non-negative cost in ₹ for "${p.name}".`);
+      return;
+    }
+    const nextCostPaise = Math.round(rupees * 100);
+    setSavingCogsId(p.id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/catalog/products/${p.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ costPricePaise: nextCostPaise }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || 'Could not update product cost price.');
+        return;
+      }
+      setProducts((prev) =>
+        prev.map((item) => (item.id === p.id ? { ...item, costPricePaise: nextCostPaise } : item))
+      );
+      setFeedback(`Updated cost price for "${p.name}" to ₹${rupees.toLocaleString('en-IN')}.`);
+    } catch {
+      setError('Network error saving cost price.');
+    } finally {
+      setSavingCogsId(null);
+    }
+  };
 
   const handleDuplicate = async (id: string) => {
     setError(null);
@@ -207,16 +259,48 @@ export function AdminProductsListClient({
           <option value="ALLOWED">COD Allowed</option>
           <option value="BLOCKED">COD Blocked</option>
         </select>
-        <label className="inline-flex items-center gap-2 min-h-[40px] px-3 py-2 rounded-lg border border-stone-200 bg-stone-50 text-xs font-medium text-stone-800 cursor-pointer whitespace-nowrap">
-          <input
-            type="checkbox"
-            checked={showTestData}
-            onChange={(e) => setShowTestData(e.target.checked)}
-            data-testid="toggle-show-test-products"
-            className="h-4 w-4 rounded border-stone-300 text-brand-maroon"
-          />
-          <span>Show test data</span>
-        </label>
+        {canSeeCost && (
+          <select
+            aria-label="Filter by cost price"
+            data-testid="products-cost-filter"
+            value={costFilter}
+            onChange={(e) => setCostFilter(e.target.value as 'ALL' | 'MISSING' | 'SET')}
+            className="px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white min-h-[40px]"
+          >
+            <option value="ALL">All Cost Status</option>
+            <option value="MISSING">Cost Missing ({missingCostCount})</option>
+            <option value="SET">Cost Recorded</option>
+          </select>
+        )}
+        <div className="flex flex-wrap items-center gap-2 lg:col-span-6 justify-between pt-1">
+          <label className="inline-flex items-center gap-2 min-h-[40px] px-3 py-2 rounded-lg border border-stone-200 bg-stone-50 text-xs font-medium text-stone-800 cursor-pointer whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={showTestData}
+              onChange={(e) => setShowTestData(e.target.checked)}
+              data-testid="toggle-show-test-products"
+              className="h-4 w-4 rounded border-stone-300 text-brand-maroon"
+            />
+            <span>Show test data</span>
+          </label>
+          {canSeeCost && (
+            <button
+              type="button"
+              data-testid="open-cogs-quick-entry-btn"
+              onClick={() => {
+                const init: Record<string, string> = {};
+                for (const pr of products) {
+                  init[pr.id] = pr.costPricePaise != null ? String(Math.round(pr.costPricePaise / 100)) : '';
+                }
+                setCogsDrafts(init);
+                setCogsDrawerOpen(true);
+              }}
+              className="min-h-[40px] px-3.5 py-2 rounded-lg border border-brand-maroon/30 bg-brand-cream/60 text-brand-maroon hover:bg-brand-cream text-xs font-semibold"
+            >
+              Cost Prices Quick-Entry ({missingCostCount} missing)
+            </button>
+          )}
+        </div>
       </div>
 
       {feedback && (
@@ -519,6 +603,67 @@ export function AdminProductsListClient({
               >
                 {submittingTestFlag ? 'Saving...' : 'Confirm'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {cogsDrawerOpen && canSeeCost && (
+        <div
+          data-testid="cogs-quick-entry-modal"
+          className="fixed inset-0 z-50 bg-stone-950/60 flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-xl border border-stone-200 shadow-2xl max-w-2xl w-full p-6 space-y-4 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <div>
+                <h2 className="font-serif text-lg font-bold text-stone-900">Cost Prices Quick-Entry (COGS)</h2>
+                <p className="text-xs text-stone-600 mt-0.5">
+                  Internal atelier unit cost per piece (₹). Saved edits are immediately audit-logged and unlock live margin analytics.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCogsDrawerOpen(false)}
+                className="px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+              >
+                Close
+              </button>
+            </div>
+            <div className="overflow-y-auto divide-y divide-stone-100 flex-1 pr-1">
+              {[...products]
+                .filter((p) => !p.isTest && p.status !== 'ARCHIVED')
+                .sort((a, b) => Number(a.costPricePaise != null) - Number(b.costPricePaise != null))
+                .map((p) => (
+                  <div key={p.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <span className="font-semibold text-stone-900 block truncate">{p.name}</span>
+                      <span className="text-[11px] text-stone-500 font-mono">
+                        Sell ₹{(p.pricePaise / 100).toLocaleString('en-IN')} · {p.costPricePaise == null ? 'Missing Cost' : `Saved Cost ₹${(p.costPricePaise / 100).toLocaleString('en-IN')}`}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        placeholder="Cost ₹"
+                        data-testid={`quick-cost-input-${p.id}`}
+                        value={cogsDrafts[p.id] ?? ''}
+                        onChange={(e) => setCogsDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                        className="w-24 px-2.5 py-1.5 border border-stone-300 rounded text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingCogsId === p.id}
+                        data-testid={`quick-cost-save-${p.id}`}
+                        onClick={() => handleSaveSingleCost(p)}
+                        className="px-3 py-1.5 rounded bg-brand-maroon hover:bg-brand-deepMaroon text-white text-xs font-semibold disabled:opacity-50"
+                      >
+                        {savingCogsId === p.id ? 'Saving...' : 'Save'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
             </div>
           </div>
         </div>
