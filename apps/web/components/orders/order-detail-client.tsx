@@ -1430,19 +1430,25 @@ export function OrderDetailClient({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-3.5 rounded-lg border border-stone-200">
                         <div>
                           <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">Beneficiary</span>
-                          <span className="font-semibold text-stone-900">{studioSettings?.bankTransferAccountName || 'NAVA CREATIONS'}</span>
+                          <span className="font-semibold text-stone-900">
+                            {order.paymentInstructionSnapshot?.bankAccountName || studioSettings?.bankTransferAccountName || 'NAVA CREATIONS'}
+                          </span>
                         </div>
                         <div>
                           <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">Bank &amp; IFSC</span>
                           <span className="font-mono text-stone-900">
-                            {studioSettings?.bankTransferBankName || 'Configured Atelier Account'}
-                            {studioSettings?.bankTransferIfsc ? ` · ${studioSettings.bankTransferIfsc}` : ''}
+                            {order.paymentInstructionSnapshot?.bankName || studioSettings?.bankTransferBankName || 'Configured Atelier Account'}
+                            {(order.paymentInstructionSnapshot?.bankIfsc || studioSettings?.bankTransferIfsc)
+                              ? ` · ${order.paymentInstructionSnapshot?.bankIfsc || studioSettings?.bankTransferIfsc}`
+                              : ''}
                           </span>
                         </div>
                         <div className="sm:col-span-2">
                           <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">Account Number</span>
                           <span className="font-mono font-bold text-stone-900 select-all">
-                            {studioSettings?.bankTransferAccountNumber || 'Contact atelier WhatsApp desk if unconfigured'}
+                            {order.paymentInstructionSnapshot?.bankAccountNumber ||
+                              studioSettings?.bankTransferAccountNumber ||
+                              'Contact atelier WhatsApp desk if unconfigured'}
                           </span>
                         </div>
                       </div>

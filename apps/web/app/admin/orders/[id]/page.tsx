@@ -4,6 +4,8 @@ import { notFound } from 'next/navigation';
 import { prisma } from '@nava/db';
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
 import { getHumanOrderStatus } from '@/lib/orders/fulfilment-rules';
+import { OrderReissuePaymentButton } from '@/components/admin/order-reissue-payment-btn';
+import type { PaymentInstructionSnapshot } from '@/lib/payment-config-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +14,7 @@ export default async function AdminOrderDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireAdminPageSession();
+  const session = await requireAdminPageSession();
   const { id } = await params;
 
   const order = await prisma.order.findFirst({
@@ -83,6 +85,22 @@ export default async function AdminOrderDetailPage({
           {order.payments[0]?.codRemittanceStatus && (
             <div>COD Remittance: {order.payments[0].codRemittanceStatus}</div>
           )}
+          <OrderReissuePaymentButton
+            orderId={order.id}
+            orderNumber={order.orderNumber}
+            canReissue={
+              ['SUPER_ADMIN', 'STORE_MANAGER'].includes(session.role) &&
+              order.paymentState !== 'paid' &&
+              !['CANCELLED', 'DELIVERED'].includes(order.status) &&
+              order.paymentMethod !== 'COD'
+            }
+            currentSnapshotVpa={
+              (order.paymentInstructionSnapshot as unknown as PaymentInstructionSnapshot | null)?.upiVpa || null
+            }
+            currentSnapshotVersion={
+              (order.paymentInstructionSnapshot as unknown as PaymentInstructionSnapshot | null)?.versionNumber ?? null
+            }
+          />
         </div>
       </div>
 

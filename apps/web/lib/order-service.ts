@@ -32,6 +32,7 @@ import { evaluateCodEligibility } from './cod-eligibility';
 import { InventoryReservationService } from './inventory-reservation-service';
 import { PromotionService } from './promotion-service';
 import { SettingsService, isBankTransferConfigured } from './settings-service';
+import { PaymentConfigService, type PaymentInstructionSnapshot } from './payment-config-service';
 import { CONFIG, buildWhatsAppLink } from './config';
 import { calculateBulkTierForLine, isValidGstin } from './bulk-pricing';
 
@@ -140,6 +141,8 @@ export interface OrderDto {
   companyName?: string | null;
   gstin?: string | null;
   quoteId?: string | null;
+  paymentConfigVersionId?: string | null;
+  paymentInstructionSnapshot?: PaymentInstructionSnapshot | null;
   isTestOrder?: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -796,6 +799,7 @@ export class OrderService {
         const containsDraftTestProduct =
           orderedVariants.some((v) => v.product?.status === 'DRAFT' || v.product?.isTest === true) ||
           Boolean(buyerUser?.isTest);
+        const paymentSnapshot = await PaymentConfigService.buildSnapshotForOrder(orderDto.paymentMethod);
 
         // Step C: Insert Order, Items, and Payment (Satisfying foreign key first - ARCH-02 Fix)
         const createdOrder = await tx.order.create({
@@ -807,6 +811,8 @@ export class OrderService {
             status: orderDto.status,
             paymentState: initialPaymentState,
             paymentMethod: orderDto.paymentMethod,
+            paymentConfigVersionId: paymentSnapshot.versionId,
+            paymentInstructionSnapshot: paymentSnapshot as unknown as object,
             subtotalPaise: orderDto.subtotalPaise,
             shippingPaise: orderDto.shippingPaise,
             taxPaise: orderDto.taxPaise,
@@ -837,6 +843,7 @@ export class OrderService {
                 provider: orderDto.payment?.provider || 'BHARATPE_QR',
                 paymentReference: orderDto.payment?.paymentReference || paymentRef,
                 amountPaise: payablePaise,
+                paymentConfigVersionId: paymentSnapshot.versionId,
                 status: orderDto.payment?.status || initialPaymentStatus,
                 verifiedTransactionId: isFullyPaidByWallet ? `WALLET-${orderNumber}` : undefined,
                 verifiedAt: isFullyPaidByWallet ? new Date() : undefined,
@@ -1056,6 +1063,7 @@ export class OrderService {
     ]);
     const isQuoteTestOrder =
       containsTestQuoteProduct || Boolean(quoteRow?.enquiry?.isTest) || Boolean(quoteBuyer?.isTest);
+    const quotePaySnapshot = await PaymentConfigService.buildSnapshotForOrder(input.paymentMethod);
 
     const createdOrder = await prisma.order.create({
       data: {
@@ -1066,6 +1074,8 @@ export class OrderService {
         status: initialOrderStatus,
         paymentState: initialPaymentState,
         paymentMethod: input.paymentMethod,
+        paymentConfigVersionId: quotePaySnapshot.versionId,
+        paymentInstructionSnapshot: quotePaySnapshot as unknown as object,
         subtotalPaise: quote.subtotalPaise,
         shippingPaise: quote.shippingPaise,
         taxPaise: 0,
@@ -1183,6 +1193,9 @@ export class OrderService {
             companyName: (order as any).companyName || null,
             gstin: (order as any).gstin || null,
             quoteId: (order as any).quoteId || null,
+            paymentConfigVersionId: (order as any).paymentConfigVersionId || null,
+            paymentInstructionSnapshot:
+              ((order as any).paymentInstructionSnapshot as PaymentInstructionSnapshot | null) || null,
             isTestOrder: Boolean((order as any).isTestOrder),
             items: order.items.map((i: any) => ({
               id: i.id,
@@ -2149,6 +2162,9 @@ export class OrderService {
             companyName: (order as any).companyName || null,
             gstin: (order as any).gstin || null,
             quoteId: (order as any).quoteId || null,
+            paymentConfigVersionId: (order as any).paymentConfigVersionId || null,
+            paymentInstructionSnapshot:
+              ((order as any).paymentInstructionSnapshot as PaymentInstructionSnapshot | null) || null,
             isTestOrder: Boolean((order as any).isTestOrder),
             items: order.items.map((i) => ({
               id: i.id,

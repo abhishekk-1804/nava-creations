@@ -32,13 +32,14 @@ export class UpiIntentService {
     totalPaise: number;
   }): Promise<ZeroMdrUpiIntentResult> {
     const settings = await SettingsService.getSettings();
-    const upiVpa = (settings.upiVpa || '').trim();
+    const snap = order.paymentInstructionSnapshot;
+    const upiVpa = (snap?.upiVpa || settings.upiVpa || '').trim();
     if (!upiVpa || !upiVpa.includes('@')) {
       throw new Error(
         'Merchant UPI VPA is not configured. Configure MERCHANT_UPI_VPA or Studio UPI ID in Admin Settings.'
       );
     }
-    const merchantName = (settings.merchantName || 'NAVA CREATIONS').trim();
+    const merchantName = (snap?.merchantName || settings.merchantName || 'NAVA CREATIONS').trim();
 
     const payableAmountPaise = order.payment?.amountPaise !== undefined ? order.payment.amountPaise : order.totalPaise;
     const amountRupees = (payableAmountPaise / 100).toFixed(2);

@@ -3,6 +3,7 @@ import { requireAdminPageSession } from '@/lib/admin-page-guard';
 import { OrderService } from '@/lib/order-service';
 import { SettingsService } from '@/lib/settings-service';
 import { AdminPaymentQueueClient } from '@/components/admin/admin-payment-queue-client';
+import { AdminPaymentConfigPanel } from '@/components/admin/admin-payment-config-panel';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,10 +27,13 @@ export default async function AdminPaymentsQueuePage() {
   );
 
   return (
-    <AdminPaymentQueueClient
-      initialOrders={serializableOrders}
-      adminRole={session.role}
-      canDecide={canDecide}
-    />
+    <div className="space-y-8">
+      <AdminPaymentQueueClient
+        initialOrders={serializableOrders}
+        adminRole={session.role}
+        canDecide={canDecide}
+      />
+      <AdminPaymentConfigPanel adminRole={session.role} />
+    </div>
   );
 }
