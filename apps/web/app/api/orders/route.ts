@@ -65,6 +65,8 @@ export async function POST(request: NextRequest) {
       hidePriceOnPackingSlip: Boolean(body.hidePriceOnPackingSlip),
       companyName: typeof body.companyName === 'string' ? body.companyName : undefined,
       gstin: typeof body.gstin === 'string' ? body.gstin : undefined,
+      firstTouchUtm: body.firstTouchUtm,
+      lastTouchUtm: body.lastTouchUtm,
     });
 
     // SECURITY (DPDP Act 2023 & Token Leakage Defense):

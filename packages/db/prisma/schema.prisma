@@ -450,6 +450,8 @@ model Order {
   paymentConfigVersionId     String?       @map("payment_config_version_id")
   paymentInstructionSnapshot Json?         @map("payment_instruction_snapshot")
   promotionSnapshot          Json?         @map("promotion_snapshot")
+  firstTouchUtm              Json?         @map("first_touch_utm")
+  lastTouchUtm               Json?         @map("last_touch_utm")
   isTestOrder                Boolean       @default(false) @map("is_test_order")
   createdAt              DateTime      @default(now()) @map("created_at")
   updatedAt              DateTime      @updatedAt @map("updated_at")
@@ -1086,4 +1088,22 @@ model PaymentConfigVersion {
 
   @@index([verificationStatus, versionNumber])
   @@map("payment_config_versions")
+}
+
+model AdSpendEntry {
+  id              String   @id @default(uuid())
+  spendDate       DateTime @map("spend_date")
+  channel         String
+  campaignName    String?  @map("campaign_name")
+  amountPaise     Int      @map("amount_paise")
+  notes           String?
+  isTest          Boolean  @default(false) @map("is_test")
+  createdByUserId String?  @map("created_by_user_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([spendDate])
+  @@index([channel])
+  @@index([isTest])
+  @@map("ad_spend_entries")
 }

@@ -33,6 +33,7 @@ import { InventoryReservationService } from './inventory-reservation-service';
 import { PromotionService } from './promotion-service';
 import { SettingsService, isBankTransferConfigured } from './settings-service';
 import { PaymentConfigService, type PaymentInstructionSnapshot } from './payment-config-service';
+import { sanitizeUtmSnapshot } from './utm-attribution';
 import { CONFIG, buildWhatsAppLink } from './config';
 import { calculateBulkTierForLine, isValidGstin } from './bulk-pricing';
 
@@ -74,6 +75,8 @@ export interface CreateOrderInput {
   companyName?: string;
   gstin?: string;
   quoteId?: string;
+  firstTouchUtm?: unknown;
+  lastTouchUtm?: unknown;
 }
 
 export interface OrderItemDto {
@@ -866,6 +869,14 @@ export class OrderService {
             couponId: appliedCouponId,
             campaignId: appliedCampaignId,
             promotionSnapshot: promotionSnapshot ? (promotionSnapshot as unknown as object) : undefined,
+            firstTouchUtm: (() => {
+              const s = sanitizeUtmSnapshot(input.firstTouchUtm);
+              return s ? (s as unknown as object) : undefined;
+            })(),
+            lastTouchUtm: (() => {
+              const s = sanitizeUtmSnapshot(input.lastTouchUtm);
+              return s ? (s as unknown as object) : undefined;
+            })(),
             subtotalPaise: orderDto.subtotalPaise,
             shippingPaise: orderDto.shippingPaise,
             taxPaise: orderDto.taxPaise,
@@ -2027,6 +2038,13 @@ export class OrderService {
       try {
         await PromotionService.releaseRedemptionsForOrder(
           order.id,
+          metadata?.reason || 'ORDER_CANCELLED'
+        );
+      } catch (_e) {}
+      try {
+        const { WalletService } = await import('./wallet-service');
+        await WalletService.reverseOrderRewards(
+          order.orderNumber,
           metadata?.reason || 'ORDER_CANCELLED'
         );
       } catch (_e) {}

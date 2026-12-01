@@ -19,6 +19,7 @@ import { SafeImage } from '@/components/safe-image';
 import { trackFunnelEvent } from '@/lib/analytics';
 import { lookupLocalIndianPincode } from '@/lib/pincode-lookup';
 import { calculateBulkTierForLine, isValidGstin } from '@/lib/bulk-pricing';
+import { readUtmAttribution } from '@/lib/utm-attribution';
 
 const CHECKOUT_DRAFT_KEY = 'nava_checkout_draft_v1';
 
@@ -707,6 +708,7 @@ export default function CheckoutPage() {
     const requestIdempotencyKey = `${sessionKeySeed}|${cartFingerprint}|${totalPayablePaise}|${formData.postalCode.trim()}|${formData.paymentMethod}`;
 
     try {
+      const utmAttribution = readUtmAttribution();
       const response = await fetch('/api/orders', {
         method: 'POST',
         headers: {
@@ -715,6 +717,8 @@ export default function CheckoutPage() {
         },
         body: JSON.stringify({
           idempotencyKey: requestIdempotencyKey,
+          firstTouchUtm: utmAttribution.firstTouchUtm,
+          lastTouchUtm: utmAttribution.lastTouchUtm,
           items: items.map((i) => ({
             variantId: i.variantId || i.id,
             quantity: i.quantity,

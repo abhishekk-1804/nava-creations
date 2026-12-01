@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { CartProvider } from '@/lib/cart-context';
 import { StorefrontShell } from '@/components/storefront-shell';
+import { UtmCaptureTracker } from '@/components/utm-capture-tracker';
 import { SettingsService } from '@/lib/settings-service';
 import { isAnnouncementActiveAt, resolveContentTokens } from '@/lib/content-settings';
 import { safeJsonLd } from '@/lib/json-ld';
@@ -107,6 +108,7 @@ export default async function RootLayout({
         />
       </head>
       <body className="min-h-dvh bg-brand-ivory text-brand-charcoal antialiased selection:bg-brand-gold/30">
+        <UtmCaptureTracker />
         <CartProvider>
           <StorefrontShell
             announcement={{

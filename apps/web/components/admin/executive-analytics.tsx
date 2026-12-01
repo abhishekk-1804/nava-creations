@@ -28,6 +28,7 @@ import {
   exportAnalyticsToWord,
 } from '@/lib/export-reports';
 import { formatFunnelDropOffLabel, formatPercentage } from '@/lib/format-utils';
+import { AdminAttributionAdSpend } from '@/components/admin/admin-attribution-ad-spend';
 
 interface ExecutiveAnalyticsProps {
   analytics: ExecutiveAnalyticsDto;
@@ -1081,6 +1082,9 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
           </div>
         )}
       </div>
+
+      {/* Manual Ad Spend Ledger & First/Last-Touch UTM Attribution */}
+      <AdminAttributionAdSpend attribution={analytics.utmAttribution} />
 
       {/* Storefront Conversion Funnel & Drop-Off Card */}
       <div

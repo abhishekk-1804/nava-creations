@@ -57,6 +57,38 @@ export interface FunnelStep {
   color: string;
 }
 
+export interface UtmTouchSummary {
+  channel: string;
+  campaign: string;
+  orders: number;
+  revenueRupees: number;
+  sharePercent: number;
+}
+
+export interface AdSpendChannelSummary {
+  channel: string;
+  spendRupees: number;
+  entriesCount: number;
+}
+
+export interface AdSpendEntryDto {
+  id: string;
+  spendDate: string;
+  channel: string;
+  campaignName: string | null;
+  amountRupees: number;
+  notes: string | null;
+}
+
+export interface UtmAttributionReport {
+  firstTouch: UtmTouchSummary[];
+  lastTouch: UtmTouchSummary[];
+  adSpendByChannel: AdSpendChannelSummary[];
+  recentAdSpendEntries: AdSpendEntryDto[];
+  adSpendLedgerTotalRupees: number;
+  attributedOrdersCount: number;
+}
+
 export interface ExecutiveAnalyticsDto {
   grossRevenueRupees: number;
   totalOrders: number;
@@ -86,6 +118,7 @@ export interface ExecutiveAnalyticsDto {
   paymentSplit: PaymentSplitItem[];
   stockoutRadar: StockoutRadarItem[];
   conversionFunnel: FunnelStep[];
+  utmAttribution?: UtmAttributionReport;
   generatedAt: string;
 }
 
@@ -155,6 +188,14 @@ export class AnalyticsService {
         paymentSplit: [],
         stockoutRadar: [],
         conversionFunnel: [],
+        utmAttribution: {
+          firstTouch: [],
+          lastTouch: [],
+          adSpendByChannel: [],
+          recentAdSpendEntries: [],
+          adSpendLedgerTotalRupees: 0,
+          attributedOrdersCount: 0,
+        },
         generatedAt: now.toISOString(),
       };
     }
@@ -288,12 +329,21 @@ export class AnalyticsService {
         ? Number(((grossProfitRupees / grossRevenueRupees) * 100).toFixed(1))
         : null;
 
+    const adSpendEntries = await prisma.adSpendEntry.findMany({
+      where: includeTestOrders ? {} : { isTest: false },
+      orderBy: [{ spendDate: 'desc' }, { createdAt: 'desc' }],
+      take: 100,
+    });
+    const adSpendLedgerPaise = adSpendEntries.reduce((sum, e) => sum + e.amountPaise, 0);
+    const adSpendLedgerTotalRupees = Math.round(adSpendLedgerPaise / 100);
+
     const assumptionPackagingRupees = Math.round(((settings.assumptionPackagingPaise || 0) * totalOrders) / 100);
     const assumptionShippingRupees = Math.round(((settings.assumptionShippingPaise || 0) * totalOrders) / 100);
     const assumptionReturnReserveRupees = Math.round(
       (grossRevenueRupees * (settings.assumptionReturnReservePct || 0)) / 100
     );
-    const adSpendRupees = Math.round((settings.adSpendPaise || 0) / 100);
+    const effectiveAdSpendPaise = adSpendLedgerPaise > 0 ? adSpendLedgerPaise : settings.adSpendPaise || 0;
+    const adSpendRupees = Math.round(effectiveAdSpendPaise / 100);
 
     const estimatedEbitdaRupees =
       grossProfitRupees != null
@@ -522,6 +572,63 @@ export class AnalyticsService {
         ? Number(((orderPaidCount / viewProductCount) * 100).toFixed(1))
         : null;
 
+    // Build honest First-Touch & Last-Touch UTM Attribution tables (distinct from ledger totals)
+    const buildTouchBreakdown = (pick: 'firstTouchUtm' | 'lastTouchUtm'): UtmTouchSummary[] => {
+      const bucket = new Map<string, { channel: string; campaign: string; orders: number; paise: number }>();
+      for (const o of orders) {
+        const raw = (o as Record<string, unknown>)[pick] as
+          | { source?: string | null; medium?: string | null; campaign?: string | null }
+          | null
+          | undefined;
+        const channel = raw?.source ? String(raw.source) : 'Direct / Unattributed';
+        const campaign = raw?.campaign ? String(raw.campaign) : '—';
+        const key = `${channel}::${campaign}`;
+        const cur = bucket.get(key) || { channel, campaign, orders: 0, paise: 0 };
+        cur.orders += 1;
+        cur.paise += o.totalPaise;
+        bucket.set(key, cur);
+      }
+      return Array.from(bucket.values())
+        .sort((a, b) => b.paise - a.paise)
+        .map((row) => ({
+          channel: row.channel,
+          campaign: row.campaign,
+          orders: row.orders,
+          revenueRupees: Math.round(row.paise / 100),
+          sharePercent: grossRevenuePaise > 0 ? Math.round((row.paise / grossRevenuePaise) * 100) : 0,
+        }));
+    };
+
+    const spendByChanMap = new Map<string, { paise: number; count: number }>();
+    for (const e of adSpendEntries) {
+      const cur = spendByChanMap.get(e.channel) || { paise: 0, count: 0 };
+      cur.paise += e.amountPaise;
+      cur.count += 1;
+      spendByChanMap.set(e.channel, cur);
+    }
+
+    const utmAttribution: UtmAttributionReport = {
+      firstTouch: buildTouchBreakdown('firstTouchUtm'),
+      lastTouch: buildTouchBreakdown('lastTouchUtm'),
+      adSpendByChannel: Array.from(spendByChanMap.entries()).map(([channel, v]) => ({
+        channel,
+        spendRupees: Math.round(v.paise / 100),
+        entriesCount: v.count,
+      })),
+      recentAdSpendEntries: adSpendEntries.slice(0, 20).map((e) => ({
+        id: e.id,
+        spendDate: e.spendDate.toISOString(),
+        channel: e.channel,
+        campaignName: e.campaignName,
+        amountRupees: Math.round(e.amountPaise / 100),
+        notes: e.notes,
+      })),
+      adSpendLedgerTotalRupees,
+      attributedOrdersCount: orders.filter(
+        (o) => Boolean((o as Record<string, unknown>).firstTouchUtm || (o as Record<string, unknown>).lastTouchUtm)
+      ).length,
+    };
+
     return {
       grossRevenueRupees,
       totalOrders,
@@ -551,6 +658,7 @@ export class AnalyticsService {
       paymentSplit,
       stockoutRadar,
       conversionFunnel,
+      utmAttribution,
       generatedAt: now.toISOString(),
     };
   }
