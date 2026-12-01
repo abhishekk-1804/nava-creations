@@ -44,10 +44,12 @@ test.describe('Stage 5 — Versioned Payment & UPI Management Centre, QR Decode,
     let createdVersionId = '';
 
     const variant = await prisma.productVariant.findFirst({
-      where: { isActive: true, product: { status: 'PUBLISHED', isTest: false } },
-      select: { id: true },
+      where: { id: { not: 'var-1-26' }, isActive: true, product: { status: 'PUBLISHED', isTest: false } },
+      select: { id: true, inventoryItem: { select: { availableQty: true, reservedQty: true } } },
     });
     expect(variant).toBeTruthy();
+    const origAvail = variant!.inventoryItem?.availableQty ?? null;
+    const origResv = variant!.inventoryItem?.reservedQty ?? null;
 
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await ctx.newPage();
@@ -170,6 +172,14 @@ test.describe('Stage 5 — Versioned Payment & UPI Management Centre, QR Decode,
           await prisma.inventoryReservation.deleteMany({ where: { orderId: o.id } }).catch(() => {});
           await prisma.order.deleteMany({ where: { id: o.id } }).catch(() => {});
         }
+      }
+      if (origAvail !== null && origResv !== null) {
+        await prisma.inventoryItem
+          .update({
+            where: { variantId: variant!.id },
+            data: { availableQty: origAvail, reservedQty: origResv },
+          })
+          .catch(() => {});
       }
       if (createdVersionId) {
         await prisma.paymentConfigVersion.deleteMany({ where: { id: createdVersionId } }).catch(() => {});

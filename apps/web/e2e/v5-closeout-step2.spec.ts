@@ -133,9 +133,9 @@ test.describe('NAVA V5 Close-Out Step 2 — Catalog, Media, COD Allowlist, Bulk 
         where: {
           status: 'PUBLISHED',
           codEligibility: { not: 'BLOCKED' },
-          variants: { some: { isActive: true, inventoryItem: { availableQty: { gt: 5 } } } },
+          variants: { some: { id: { not: 'var-1-26' }, isActive: true, inventoryItem: { availableQty: { gt: 5 } } } },
         },
-        include: { variants: { where: { isActive: true }, take: 1 } },
+        include: { variants: { where: { id: { not: 'var-1-26' }, isActive: true }, take: 1 } },
       });
       expect(product).toBeTruthy();
       const variant = product!.variants[0]!;

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'path';
+import { saveScreenshotSafely } from './helpers/screenshot';
 
 test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
   const screenshotsDir = path.resolve(process.cwd(), '../../docs/screenshots');
@@ -11,7 +12,7 @@ test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
     await expect(page.locator('text=Shop by Category').first()).toBeVisible();
     await expect(page.locator('text=Featured Pieces').first()).toBeVisible();
 
-    await page.screenshot({ path: path.join(screenshotsDir, 'homepage.png'), fullPage: true });
+    await saveScreenshotSafely(page, path.join(screenshotsDir, 'homepage.png'), { fullPage: true });
   });
 
   test('Shop page renders product grid, filter controls and captures screenshot', async ({ page }) => {
@@ -20,7 +21,7 @@ test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
     await expect(page.locator('input[name="search"]').first()).toBeVisible();
     await expect(page.locator('article').first()).toBeVisible();
 
-    await page.screenshot({ path: path.join(screenshotsDir, 'shop.png'), fullPage: true });
+    await saveScreenshotSafely(page, path.join(screenshotsDir, 'shop.png'), { fullPage: true });
   });
 
   test('Product detail page renders gallery, size selector, price, and captures screenshot', async ({ page }) => {
@@ -29,7 +30,7 @@ test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
     await expect(page.locator('text=Select Bangle Size:').first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add to Bag' }).first()).toBeVisible();
 
-    await page.screenshot({ path: path.join(screenshotsDir, 'product-detail.png'), fullPage: true });
+    await saveScreenshotSafely(page, path.join(screenshotsDir, 'product-detail.png'), { fullPage: true });
   });
 
   test('Cart workflow: add product, open drawer, view cart page, and capture screenshot', async ({ page }) => {
@@ -45,7 +46,7 @@ test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
     await expect(page.locator('h1').first()).toContainText('Your Shopping Bag');
     await expect(page.locator('text=Ruby Jadau Bridal Chuda Set').first()).toBeVisible();
 
-    await page.screenshot({ path: path.join(screenshotsDir, 'cart.png'), fullPage: true });
+    await saveScreenshotSafely(page, path.join(screenshotsDir, 'cart.png'), { fullPage: true });
   });
 
   test('Contact & Studio page renders enquiry form and captures screenshot', async ({ page }) => {
@@ -54,7 +55,7 @@ test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
     await expect(page.locator('text=Bespoke Bridal & Bulk Return Gifts').first()).toBeVisible();
     await expect(page.locator('input[placeholder="e.g. Ananya Rao"]').first()).toBeVisible();
 
-    await page.screenshot({ path: path.join(screenshotsDir, 'contact.png'), fullPage: true });
+    await saveScreenshotSafely(page, path.join(screenshotsDir, 'contact.png'), { fullPage: true });
   });
 
   test('Admin Login portal renders authentication gate and captures screenshot', async ({ page }) => {
@@ -62,7 +63,7 @@ test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
     await expect(page.locator('text=Studio Administration Portal').first()).toBeVisible();
     await expect(page.locator('input[type="password"]').first()).toBeVisible();
 
-    await page.screenshot({ path: path.join(screenshotsDir, 'admin-login.png'), fullPage: true });
+    await saveScreenshotSafely(page, path.join(screenshotsDir, 'admin-login.png'), { fullPage: true });
   });
 
   test('Admin Dashboard Overview renders metrics cards and captures screenshot', async ({ page }) => {
@@ -75,7 +76,7 @@ test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
     await expect(page.locator('h1').first()).toContainText('Studio Overview');
     await expect(page.locator('text=Active Published Pieces').first()).toBeVisible();
 
-    await page.screenshot({ path: path.join(screenshotsDir, 'admin-dashboard.png'), fullPage: true });
+    await saveScreenshotSafely(page, path.join(screenshotsDir, 'admin-dashboard.png'), { fullPage: true });
   });
 
   test('Admin Products page renders catalog table and captures screenshot', async ({ page }) => {
@@ -89,7 +90,7 @@ test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
     await expect(page.locator('h1').first()).toContainText('Products Catalogue');
     await expect(page.getByRole('link', { name: 'Add New Piece' })).toBeVisible();
 
-    await page.screenshot({ path: path.join(screenshotsDir, 'admin-products.png'), fullPage: true });
+    await saveScreenshotSafely(page, path.join(screenshotsDir, 'admin-products.png'), { fullPage: true });
   });
 
   test('Mobile viewport renders responsive navigation and hamburger drawer', async ({ page }) => {
@@ -101,6 +102,6 @@ test.describe('Storefront UI & Admin Dashboard Functional Tests', () => {
     await page.locator('button[aria-label="Open mobile menu"]').click();
     await expect(page.locator('nav').getByRole('link', { name: 'Handmade Bangles' })).toBeVisible();
 
-    await page.screenshot({ path: path.join(screenshotsDir, 'mobile-homepage.png') });
+    await saveScreenshotSafely(page, path.join(screenshotsDir, 'mobile-homepage.png'));
   });
 });
