@@ -4,6 +4,7 @@ import { verifyAdminSession } from '@/lib/auth';
 import { PromotionService } from '@/lib/promotion-service';
 import { computeCouponDisplayStatus } from '@/lib/promotion-status';
 import { hasZzTestPrefix } from '@/lib/test-markers';
+import { istDateTimeLocalToIso } from '@/lib/format-utils';
 import { ValidationError } from '@nava/shared';
 
 export async function GET(request: NextRequest) {
@@ -67,8 +68,8 @@ export async function POST(request: NextRequest) {
       minOrderPaise: body.minOrderPaise || 0,
       maxDiscountPaise: body.maxDiscountPaise || null,
       usageLimit: body.usageLimit || null,
-      validFrom: body.validFrom || null,
-      validUntil: body.validUntil || null,
+      validFrom: body.validFrom ? istDateTimeLocalToIso(String(body.validFrom)) : null,
+      validUntil: body.validUntil ? istDateTimeLocalToIso(String(body.validUntil)) : null,
       isTest: Boolean(body.isTest) || hasZzTestPrefix(body.code, body.description),
     });
 

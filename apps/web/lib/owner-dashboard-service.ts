@@ -49,7 +49,12 @@ export class OwnerDashboardService {
     const fourteenDaysAgo = new Date(istTodayStart.getTime() - 13 * 24 * 60 * 60 * 1000);
     const overdueCutoff = new Date(now.getTime() - 20 * 60 * 60 * 1000);
 
-    const testOrderFilter = includeTestOrders ? {} : { isTestOrder: false };
+    const testOrderFilter = includeTestOrders
+      ? {}
+      : {
+          isTestOrder: false,
+          items: { none: { variant: { product: { isTest: true } } } },
+        };
 
     const [
       paymentsPendingReview,

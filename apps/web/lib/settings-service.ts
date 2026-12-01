@@ -2,6 +2,7 @@ import { CONFIG } from './config';
 import { ValidationError } from '@nava/shared';
 import { prisma } from '@nava/db';
 import { isIsolatedTestGate } from './env-validator';
+import { isPlaceholderContactEmail, isPlaceholderContactPhone } from './format-utils';
 import {
   DEFAULT_STOREFRONT_CONTENT,
   CONTENT_FIELD_LIMITS,
@@ -113,6 +114,31 @@ const globalForSettings = globalThis as unknown as {
   __nava_studio_settings__?: StudioSettingsDto;
 };
 
+export function isBankTransferConfigured(
+  settings: Pick<
+    StudioSettingsDto,
+    'bankTransferAccountName' | 'bankTransferBankName' | 'bankTransferAccountNumber' | 'bankTransferIfsc'
+  >
+): boolean {
+  const holder = String(settings.bankTransferAccountName || '').trim();
+  const bank = String(settings.bankTransferBankName || '').trim();
+  const acct = String(settings.bankTransferAccountNumber || '').replace(/\s+/g, '');
+  const ifsc = String(settings.bankTransferIfsc || '').trim().toUpperCase();
+  return Boolean(
+    holder.length >= 2 &&
+      bank.length >= 2 &&
+      /^[A-Za-z0-9]{6,24}$/.test(acct) &&
+      /^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)
+  );
+}
+
+const BASELINE_BANK_CONFIGURED = isBankTransferConfigured({
+  bankTransferAccountName: CONFIG.payment.merchantName || 'NAVA CREATIONS',
+  bankTransferBankName: process.env.STUDIO_BANK_NAME || '',
+  bankTransferAccountNumber: process.env.STUDIO_BANK_ACCOUNT_NUMBER || '',
+  bankTransferIfsc: process.env.STUDIO_BANK_IFSC || '',
+});
+
 const BASELINE_SETTINGS: StudioSettingsDto = {
   whatsappNumber: CONFIG.whatsapp.number,
   whatsappDisplay: CONFIG.whatsapp.displayNumber,
@@ -124,7 +150,7 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   merchantQrUrl: CONFIG.payment.merchantQrUrl || '',
   isMerchantConfirmed: CONFIG.payment.isMerchantConfirmed,
   upiEnabled: true,
-  bankTransferEnabled: true,
+  bankTransferEnabled: BASELINE_BANK_CONFIGURED,
   codEnabled: CONFIG.payment.codEnabled,
   codBlockedPincodes: [],
   codAllowedPincodes: [],
@@ -262,7 +288,7 @@ export class SettingsService {
           ? Boolean(dynamicConfig.upiVpa && dynamicConfig.upiVpa !== 'UNCONFIGURED_MERCHANT_VPA')
           : (envUpiApproved ? true : (parsed.isMerchantConfirmed ?? CONFIG.payment.isMerchantConfirmed));
 
-        const merged: StudioSettingsDto = {
+        const mergedBase: StudioSettingsDto = {
           ...BASELINE_SETTINGS,
           ...parsed,
           upiVpa,
@@ -275,6 +301,10 @@ export class SettingsService {
           updatedAt: dynamicConfig?.updatedAt
             ? dynamicConfig.updatedAt.toISOString()
             : (record?.updatedAt ? record.updatedAt.toISOString() : new Date().toISOString()),
+        };
+        const merged: StudioSettingsDto = {
+          ...mergedBase,
+          bankTransferEnabled: Boolean(mergedBase.bankTransferEnabled && isBankTransferConfigured(mergedBase)),
         };
 
         // Keep memory cache updated
@@ -296,10 +326,15 @@ export class SettingsService {
     const base = await this.getSettings();
     const draft: StudioSettingsDto = { ...base };
 
+    const isRealProd = process.env.NODE_ENV === 'production' && !isIsolatedTestGate();
+
     if (updates.whatsappNumber !== undefined) {
       const cleanNum = updates.whatsappNumber.replace(/[^\d]/g, '');
       if (cleanNum.length < 10) {
         throw new ValidationError('WhatsApp phone number must be at least 10 digits.');
+      }
+      if (isPlaceholderContactPhone(cleanNum, { strictProduction: isRealProd })) {
+        throw new ValidationError('Primary WhatsApp number cannot use a placeholder digit pattern.');
       }
       draft.whatsappNumber = cleanNum;
     }
@@ -307,12 +342,18 @@ export class SettingsService {
     if (updates.whatsappDisplay !== undefined) {
       draft.whatsappDisplay = updates.whatsappDisplay.trim();
       draft.supportPhone = updates.whatsappDisplay.trim();
+      if (isPlaceholderContactPhone(draft.whatsappDisplay, { strictProduction: isRealProd })) {
+        throw new ValidationError('Support phone cannot use a placeholder digit pattern.');
+      }
     }
 
     if (updates.supportPhone !== undefined) {
       draft.whatsappDisplay = updates.supportPhone.trim();
       draft.supportPhone = updates.supportPhone.trim();
       const cleanNum = updates.supportPhone.replace(/[^\d]/g, '');
+      if (isPlaceholderContactPhone(cleanNum, { strictProduction: isRealProd })) {
+        throw new ValidationError('Support phone cannot use a placeholder digit pattern.');
+      }
       if (cleanNum.length >= 10) {
         draft.whatsappNumber = cleanNum;
       }
@@ -323,7 +364,6 @@ export class SettingsService {
       if (cleanVpa && !/^[\w.\-]+@[\w.\-]+$/.test(cleanVpa)) {
         throw new ValidationError('Please enter a valid UPI VPA format (e.g. business@bank).');
       }
-      const isRealProd = process.env.NODE_ENV === 'production' && !isIsolatedTestGate();
       if (
         isRealProd &&
         cleanVpa &&
@@ -349,6 +389,9 @@ export class SettingsService {
       if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         throw new ValidationError('Owner alert email must be a valid email address.');
       }
+      if (cleanEmail && isPlaceholderContactEmail(cleanEmail)) {
+        throw new ValidationError('Owner alert email cannot use an example or placeholder domain.');
+      }
       draft.ownerAlertEmail = cleanEmail;
     }
 
@@ -357,6 +400,9 @@ export class SettingsService {
       const digits = rawWa.replace(/[^\d]/g, '');
       if (rawWa && (digits.length < 10 || digits.length > 15)) {
         throw new ValidationError('Owner alert WhatsApp number must contain 10 to 15 digits.');
+      }
+      if (rawWa && isPlaceholderContactPhone(digits, { strictProduction: isRealProd })) {
+        throw new ValidationError('Owner alert WhatsApp number cannot use a placeholder digit pattern.');
       }
       draft.ownerAlertWhatsapp = rawWa ? `+${digits.startsWith('91') || digits.length > 10 ? digits : '91' + digits}` : '';
     }
@@ -428,7 +474,11 @@ export class SettingsService {
     }
 
     if (updates.whatsappSecondaryNumber !== undefined) {
-      draft.whatsappSecondaryNumber = String(updates.whatsappSecondaryNumber || '').replace(/\D/g, '').slice(0, 15);
+      const cleanSec = String(updates.whatsappSecondaryNumber || '').replace(/\D/g, '').slice(0, 15);
+      if (cleanSec && isPlaceholderContactPhone(cleanSec, { strictProduction: isRealProd })) {
+        throw new ValidationError('Secondary WhatsApp number cannot use a placeholder digit pattern.');
+      }
+      draft.whatsappSecondaryNumber = cleanSec;
     }
 
     if (updates.whatsappSecondaryDisplay !== undefined) {
@@ -679,10 +729,23 @@ export class SettingsService {
       draft.bankTransferAccountNumber = updates.bankTransferAccountNumber.trim();
     }
     if (updates.bankTransferIfsc !== undefined) {
-      draft.bankTransferIfsc = updates.bankTransferIfsc.trim().toUpperCase();
+      const cleanIfsc = updates.bankTransferIfsc.trim().toUpperCase();
+      if (cleanIfsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(cleanIfsc)) {
+        throw new ValidationError('Bank transfer IFSC code must be 11 characters (e.g. HDFC0001234).');
+      }
+      draft.bankTransferIfsc = cleanIfsc;
     }
     if (updates.bankTransferBankName !== undefined) {
       draft.bankTransferBankName = updates.bankTransferBankName.trim();
+    }
+
+    if (updates.bankTransferEnabled === true && !isBankTransferConfigured(draft)) {
+      throw new ValidationError(
+        'Direct Bank Transfer cannot be enabled until valid bank account holder name, bank name, account number, and IFSC code are saved.'
+      );
+    }
+    if (!isBankTransferConfigured(draft)) {
+      draft.bankTransferEnabled = false;
     }
     if (updates.retainedOrderDays !== undefined) {
       const days = Math.round(Number(updates.retainedOrderDays));

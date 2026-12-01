@@ -32,6 +32,8 @@ const FILTER_TABS: { value: 'ALL' | CouponComputedStatus; label: string }[] = [
   { value: 'DISABLED', label: 'Disabled' },
 ];
 
+import { isoToIstDateTimeLocal, istDateTimeLocalToIso } from '@/lib/format-utils';
+
 function getBadgeStyle(status: CouponComputedStatus): { label: string; className: string } {
   switch (status) {
     case 'ACTIVE':
@@ -48,12 +50,9 @@ function getBadgeStyle(status: CouponComputedStatus): { label: string; className
   }
 }
 
+// Date-time local helpers locked deterministically to Asia/Kolkata (IST)
 function toDateTimeLocal(iso?: string | null): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return isoToIstDateTimeLocal(iso);
 }
 
 function formatIstShort(iso?: string | null): string {
@@ -181,8 +180,8 @@ export default function AdminPromotionsPage() {
             minOrderPaise,
             maxDiscountPaise,
             usageLimit: limit,
-            validFrom: validFrom ? new Date(validFrom).toISOString() : null,
-            validUntil: validUntil ? new Date(validUntil).toISOString() : null,
+            validFrom: istDateTimeLocalToIso(validFrom),
+            validUntil: istDateTimeLocalToIso(validUntil),
           }),
         });
         const data = await res.json();
@@ -205,8 +204,8 @@ export default function AdminPromotionsPage() {
             minOrderPaise,
             maxDiscountPaise,
             usageLimit: limit,
-            validFrom: validFrom ? new Date(validFrom).toISOString() : null,
-            validUntil: validUntil ? new Date(validUntil).toISOString() : null,
+            validFrom: istDateTimeLocalToIso(validFrom),
+            validUntil: istDateTimeLocalToIso(validUntil),
           }),
         });
         const data = await res.json();
@@ -662,7 +661,7 @@ export default function AdminPromotionsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div>
                   <label className="block font-semibold text-stone-800 mb-1">
-                    Schedule Start (Optional)
+                    Schedule Start (IST, Optional)
                   </label>
                   <input
                     type="datetime-local"
@@ -674,7 +673,7 @@ export default function AdminPromotionsPage() {
                 </div>
                 <div>
                   <label className="block font-semibold text-stone-800 mb-1">
-                    Schedule End (Optional)
+                    Schedule End (IST, Optional)
                   </label>
                   <input
                     type="datetime-local"

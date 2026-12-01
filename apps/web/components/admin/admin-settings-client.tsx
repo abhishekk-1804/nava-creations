@@ -35,7 +35,7 @@ export default function AdminSettingsPage() {
   const [isMerchantConfirmed, setIsMerchantConfirmed] = useState(false);
 
   const [upiEnabled, setUpiEnabled] = useState(true);
-  const [bankTransferEnabled, setBankTransferEnabled] = useState(true);
+  const [bankTransferEnabled, setBankTransferEnabled] = useState(false);
   const [codEnabled, setCodEnabled] = useState(false);
   const [codBlockedPincodesText, setCodBlockedPincodesText] = useState('');
   const [codAllowedPincodesText, setCodAllowedPincodesText] = useState('');
@@ -128,7 +128,7 @@ export default function AdminSettingsPage() {
         setMerchantQrUrl(s.merchantQrUrl || '');
         setIsMerchantConfirmed(Boolean(s.isMerchantConfirmed));
         setUpiEnabled(s.upiEnabled !== false);
-        setBankTransferEnabled(s.bankTransferEnabled !== false);
+        setBankTransferEnabled(Boolean(s.bankTransferEnabled));
         setCodEnabled(Boolean(s.codEnabled));
         setCodBlockedPincodesText(Array.isArray(s.codBlockedPincodes) ? s.codBlockedPincodes.join(', ') : '');
         setCodAllowedPincodesText(Array.isArray(s.codAllowedPincodes) ? s.codAllowedPincodes.join(', ') : '');
@@ -953,15 +953,28 @@ export default function AdminSettingsPage() {
                   />
                   Enable UPI QR Payment
                 </label>
-                <label className="flex items-center gap-2 text-xs text-stone-800">
-                  <input
-                    type="checkbox"
-                    checked={bankTransferEnabled}
-                    onChange={(e) => setBankTransferEnabled(e.target.checked)}
-                    className="rounded text-brand-maroon"
-                  />
-                  Enable Direct Bank Transfer (NEFT/RTGS)
-                </label>
+                <div className="space-y-1">
+                  <label className="flex items-center gap-2 text-xs text-stone-800">
+                    <input
+                      type="checkbox"
+                      checked={bankTransferEnabled}
+                      data-testid="bank-transfer-enabled-checkbox"
+                      onChange={(e) => setBankTransferEnabled(e.target.checked)}
+                      className="rounded text-brand-maroon"
+                    />
+                    Enable Direct Bank Transfer (NEFT/RTGS)
+                  </label>
+                  {(!bankTransferBankName.trim() ||
+                    !bankTransferAccountNumber.trim() ||
+                    !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(bankTransferIfsc.trim())) && (
+                    <p
+                      data-testid="bank-transfer-incomplete-warning"
+                      className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1"
+                    >
+                      Add Bank Name, Account Number, and valid IFSC below before enabling Bank Transfer.
+                    </p>
+                  )}
+                </div>
                 <label className="flex items-center gap-2 text-xs text-stone-800 md:col-span-2">
                   <input
                     type="checkbox"

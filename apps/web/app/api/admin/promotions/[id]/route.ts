@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
 import { PromotionService } from '@/lib/promotion-service';
+import { istDateTimeLocalToIso } from '@/lib/format-utils';
 import { ValidationError, NotFoundError } from '@nava/shared';
 
 export async function PATCH(
@@ -25,8 +26,18 @@ export async function PATCH(
       minOrderPaise: body.minOrderPaise,
       maxDiscountPaise: body.maxDiscountPaise,
       usageLimit: body.usageLimit,
-      validFrom: body.validFrom,
-      validUntil: body.validUntil,
+      validFrom:
+        body.validFrom === undefined
+          ? undefined
+          : body.validFrom === null || body.validFrom === ''
+          ? null
+          : istDateTimeLocalToIso(String(body.validFrom)),
+      validUntil:
+        body.validUntil === undefined
+          ? undefined
+          : body.validUntil === null || body.validUntil === ''
+          ? null
+          : istDateTimeLocalToIso(String(body.validUntil)),
     });
 
     await prisma.auditLog

@@ -26,6 +26,7 @@ import {
   exportAnalyticsToPdf,
   exportAnalyticsToWord,
 } from '@/lib/export-reports';
+import { formatFunnelDropOffLabel, formatPercentage } from '@/lib/format-utils';
 
 interface ExecutiveAnalyticsProps {
   analytics: ExecutiveAnalyticsDto;
@@ -1098,11 +1099,14 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
                       Volume: <strong className="text-stone-900">{step.count.toLocaleString('en-IN')}</strong>
                     </span>
                     <span>
-                      Funnel Share: <strong className="text-brand-maroon">{step.conversionPercent}%</strong>
+                      Funnel Share: <strong className="text-brand-maroon">{formatPercentage(step.conversionPercent)}</strong>
                     </span>
                     {idx > 0 && (
-                      <span className="text-amber-800 font-medium bg-amber-100/70 px-1.5 py-0.5 rounded text-[10px]">
-                        -{step.dropOffPercent}% drop-off
+                      <span
+                        data-testid={`funnel-dropoff-${step.step}`}
+                        className="text-amber-800 font-medium bg-amber-100/70 px-1.5 py-0.5 rounded text-[10px]"
+                      >
+                        {formatFunnelDropOffLabel(step.dropOffPercent)}
                       </span>
                     )}
                   </div>

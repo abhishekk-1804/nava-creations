@@ -19,10 +19,30 @@ export async function PUT(
 
   try {
     const { id } = await params;
-    const before = await prisma.product.findUnique({ where: { id }, select: { slug: true } });
+    const before = await prisma.product.findUnique({
+      where: { id },
+      select: { slug: true, name: true, costPricePaise: true, pricePaise: true, status: true },
+    });
     const body = await request.json();
     await CatalogService.updateProduct(id, body);
-    const after = await prisma.product.findUnique({ where: { id }, select: { slug: true } });
+    const after = await prisma.product.findUnique({
+      where: { id },
+      select: { slug: true, name: true, costPricePaise: true, pricePaise: true, status: true },
+    });
+    if (before && after && before.costPricePaise !== after.costPricePaise) {
+      await prisma.auditLog
+        .create({
+          data: {
+            userId: session.userId,
+            action: 'PRODUCT_COGS_UPDATED',
+            entity: 'Product',
+            entityId: id,
+            oldValues: { name: before.name, costPricePaise: before.costPricePaise },
+            newValues: { name: after.name, costPricePaise: after.costPricePaise, actorRole: session.role },
+          },
+        })
+        .catch(() => {});
+    }
     revalidateCatalogPaths([before?.slug, after?.slug]);
     return NextResponse.json({ success: true, message: 'Product updated successfully' }, { status: 200 });
   } catch (error) {

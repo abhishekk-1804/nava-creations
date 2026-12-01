@@ -75,9 +75,15 @@ test.describe('NAVA V5 Part 3 — Payment Methods, Server-Side COD Control & Rem
       });
       expect(disableAllRes.status()).toBe(422);
 
-      // Valid update succeeds
+      // Direct Bank Transfer without valid bank account/IFSC is rejected (Stage 3 safeguard)
+      const emptyBankRes = await ownerCtx.request.patch('http://127.0.0.1:3000/api/admin/settings', {
+        data: { bankTransferEnabled: true },
+      });
+      expect(emptyBankRes.status()).toBe(422);
+
+      // Valid update with UPI + COD succeeds
       const okRes = await ownerCtx.request.patch('http://127.0.0.1:3000/api/admin/settings', {
-        data: { upiEnabled: true, codEnabled: true, bankTransferEnabled: true },
+        data: { upiEnabled: true, codEnabled: true, bankTransferEnabled: false },
       });
       expect(okRes.status()).toBe(200);
     } finally {

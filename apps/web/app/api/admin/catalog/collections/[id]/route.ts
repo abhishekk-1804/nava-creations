@@ -21,23 +21,103 @@ export async function PATCH(
   const { id } = await params;
 
   try {
-    const body = await request.json();
-    const collection = await CatalogService.updateCollection(id, body);
-    await prisma.auditLog
-      .create({
-        data: {
-          userId: session.userId,
-          action: 'COLLECTION_UPDATED',
-          entity: 'COLLECTION',
-          entityId: collection.id,
-          newValues: {
-            name: collection.name,
-            status: collection.status,
-            displayOrder: collection.displayOrder,
+    const body = (await request.json()) as Record<string, unknown>;
+    const isReorderOp =
+      Boolean(body.swapWithCollectionId) || body.displayOrder !== undefined || Boolean(body.reorderSessionId);
+
+    const previousOrder = isReorderOp
+      ? await prisma.collection.findMany({
+          where: { status: { not: 'ARCHIVED' } },
+          orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }],
+          select: { id: true, name: true, slug: true, displayOrder: true },
+        })
+      : [];
+
+    const collection = await CatalogService.updateCollection(id, body as never);
+
+    if (isReorderOp) {
+      const finalOrder = await prisma.collection.findMany({
+        where: { status: { not: 'ARCHIVED' } },
+        orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }],
+        select: { id: true, name: true, slug: true, displayOrder: true },
+      });
+      const reorderSessionId =
+        typeof body.reorderSessionId === 'string' && body.reorderSessionId.trim()
+          ? body.reorderSessionId.trim()
+          : `col-reord-${Date.now()}`;
+
+      try {
+        const recentLogs = await prisma.auditLog.findMany({
+          where: {
+            entity: 'COLLECTION',
+            action: 'COLLECTION_REORDERED',
+            userId: session.userId,
           },
-        },
-      })
-      .catch(() => {});
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+        });
+        const existingConsolidated = recentLogs.find((l) => {
+          const nv = (l.newValues && typeof l.newValues === 'object' ? l.newValues : {}) as Record<string, unknown>;
+          return nv.reorderSessionId === reorderSessionId;
+        });
+
+        if (existingConsolidated) {
+          const prevNv = (existingConsolidated.newValues && typeof existingConsolidated.newValues === 'object'
+            ? existingConsolidated.newValues
+            : {}) as Record<string, unknown>;
+          const prevMoves = typeof prevNv.moves === 'number' ? prevNv.moves : 1;
+          await prisma.auditLog.update({
+            where: { id: existingConsolidated.id },
+            data: {
+              newValues: {
+                reorderSessionId,
+                finalOrder: finalOrder.map((c) => ({ id: c.id, name: c.name, displayOrder: c.displayOrder })),
+                moves: prevMoves + 1,
+                lastMovedCollection: collection.name,
+              },
+            },
+          });
+        } else {
+          await prisma.auditLog.create({
+            data: {
+              userId: session.userId,
+              action: 'COLLECTION_REORDERED',
+              entity: 'COLLECTION',
+              entityId: collection.id,
+              oldValues: {
+                reorderSessionId,
+                previousOrder: previousOrder.map((c) => ({ id: c.id, name: c.name, displayOrder: c.displayOrder })),
+              },
+              newValues: {
+                reorderSessionId,
+                finalOrder: finalOrder.map((c) => ({ id: c.id, name: c.name, displayOrder: c.displayOrder })),
+                moves: 1,
+                lastMovedCollection: collection.name,
+              },
+            },
+          });
+        }
+      } catch {
+        // Non-blocking audit write
+      }
+    } else {
+      await prisma.auditLog
+        .create({
+          data: {
+            userId: session.userId,
+            action: 'COLLECTION_UPDATED',
+            entity: 'COLLECTION',
+            entityId: collection.id,
+            newValues: {
+              name: collection.name,
+              status: collection.status,
+              displayOrder: collection.displayOrder,
+            },
+          },
+        })
+        .catch(() => {});
+    }
+
     revalidateCatalogPaths([], { collectionSlugs: [collection.slug] });
     try {
       revalidatePath(`/collections/${collection.slug}`);

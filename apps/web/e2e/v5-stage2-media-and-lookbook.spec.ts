@@ -158,7 +158,6 @@ test.describe('Stage 2 — Local Media Storage, Real-Browser 4MB+/7MB Uploads, S
     const prisma = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL! } } });
     const hex = crypto.randomBytes(3).toString('hex');
     const createdProductIds: string[] = [];
-    const colSlug = `zz-test-s2col-${hex}`;
     const catName = `zz-test-S2 Cat ${hex}`;
     let createdColId = '';
     let createdCatId = '';

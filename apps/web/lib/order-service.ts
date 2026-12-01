@@ -31,7 +31,7 @@ import { PaymentService, UpiPaymentInstructionsResult, CodOrderResult } from './
 import { evaluateCodEligibility } from './cod-eligibility';
 import { InventoryReservationService } from './inventory-reservation-service';
 import { PromotionService } from './promotion-service';
-import { SettingsService } from './settings-service';
+import { SettingsService, isBankTransferConfigured } from './settings-service';
 import { CONFIG, buildWhatsAppLink } from './config';
 import { calculateBulkTierForLine, isValidGstin } from './bulk-pricing';
 
@@ -639,8 +639,8 @@ export class OrderService {
         amountPaise: payablePaise,
       });
     } else if (input.paymentMethod === 'NET_BANKING_DIRECT') {
-      if (settings.bankTransferEnabled === false) {
-        throw new ValidationError('Direct bank transfer is currently disabled by store management.');
+      if (settings.bankTransferEnabled === false || !isBankTransferConfigured(settings)) {
+        throw new ValidationError('Direct bank transfer is currently unavailable or not configured.');
       }
       if (payablePaise < settings.bankTransferThresholdPaise) {
         throw new ValidationError(
@@ -783,12 +783,19 @@ export class OrderService {
           await PromotionService.incrementUsage(appliedCouponCode, tx);
         }
 
-        // Step B2: Mark as test order automatically if any ordered item is a DRAFT/unlisted test product
-        const orderedVariants = await tx.productVariant.findMany({
-          where: { id: { in: sortedItems.map((i) => i.variantId) } },
-          select: { product: { select: { status: true } } },
-        });
-        const containsDraftTestProduct = orderedVariants.some((v) => v.product?.status === 'DRAFT');
+        // Step B2: Mark as test order automatically if any ordered item is a DRAFT/test product or buyer is a test user
+        const [orderedVariants, buyerUser] = await Promise.all([
+          tx.productVariant.findMany({
+            where: { id: { in: sortedItems.map((i) => i.variantId) } },
+            select: { product: { select: { status: true, isTest: true } } },
+          }),
+          input.userId
+            ? tx.user.findUnique({ where: { id: input.userId }, select: { isTest: true } })
+            : Promise.resolve(null),
+        ]);
+        const containsDraftTestProduct =
+          orderedVariants.some((v) => v.product?.status === 'DRAFT' || v.product?.isTest === true) ||
+          Boolean(buyerUser?.isTest);
 
         // Step C: Insert Order, Items, and Payment (Satisfying foreign key first - ARCH-02 Fix)
         const createdOrder = await tx.order.create({
@@ -969,9 +976,16 @@ export class OrderService {
     if (input.paymentMethod === 'UPI_MERCHANT_QR' && (settings.upiEnabled === false || !PaymentService.isUpiConfigured())) {
       throw new ValidationError('Merchant UPI collection is not enabled or configured.');
     }
-    if (input.paymentMethod === 'NET_BANKING_DIRECT' && (settings.bankTransferEnabled === false || quote.totalPaise < settings.bankTransferThresholdPaise)) {
+    if (
+      input.paymentMethod === 'NET_BANKING_DIRECT' &&
+      (settings.bankTransferEnabled === false ||
+        !isBankTransferConfigured(settings) ||
+        quote.totalPaise < settings.bankTransferThresholdPaise)
+    ) {
       throw new ValidationError(
-        `Direct bank transfer is enabled only for orders of ₹${(settings.bankTransferThresholdPaise / 100).toLocaleString('en-IN')} or above.`
+        settings.bankTransferEnabled === false || !isBankTransferConfigured(settings)
+          ? 'Direct bank transfer is currently unavailable or not configured.'
+          : `Direct bank transfer is enabled only for orders of ₹${(settings.bankTransferThresholdPaise / 100).toLocaleString('en-IN')} or above.`
       );
     }
     if (input.paymentMethod === 'COD') {
@@ -1004,17 +1018,21 @@ export class OrderService {
     }
 
     const resolvedItems = [];
+    let containsTestQuoteProduct = false;
     for (const item of quote.items) {
       let resolvedVarId = fallbackVariant.id;
       let resolvedSku = fallbackVariant.sku;
       if (item.variantId) {
         const matched = await prisma.productVariant.findUnique({
           where: { id: item.variantId },
-          select: { id: true, sku: true },
+          select: { id: true, sku: true, product: { select: { status: true, isTest: true } } },
         });
         if (matched) {
           resolvedVarId = matched.id;
           resolvedSku = matched.sku;
+          if (matched.product?.isTest || matched.product?.status === 'DRAFT') {
+            containsTestQuoteProduct = true;
+          }
         }
       }
       resolvedItems.push({
@@ -1027,9 +1045,22 @@ export class OrderService {
       });
     }
 
+    const [quoteRow, quoteBuyer] = await Promise.all([
+      prisma.quote.findUnique({
+        where: { id: quote.id },
+        select: { enquiry: { select: { isTest: true } } },
+      }),
+      input.userId
+        ? prisma.user.findUnique({ where: { id: input.userId }, select: { isTest: true } })
+        : Promise.resolve(null),
+    ]);
+    const isQuoteTestOrder =
+      containsTestQuoteProduct || Boolean(quoteRow?.enquiry?.isTest) || Boolean(quoteBuyer?.isTest);
+
     const createdOrder = await prisma.order.create({
       data: {
         orderNumber,
+        isTestOrder: isQuoteTestOrder,
         idempotencyKey: `quote_accept_${quote.id}_${orderNumber}`,
         userId: input.userId || null,
         status: initialOrderStatus,

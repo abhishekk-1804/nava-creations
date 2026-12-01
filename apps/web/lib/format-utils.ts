@@ -151,3 +151,148 @@ export function formatIndianDateTime(
     ...options,
   });
 }
+
+/**
+ * Shared percentage formatter. Normalizes -0 to 0 and non-finite numbers cleanly.
+ */
+export function formatPercentage(
+  value: number | null | undefined,
+  options?: { decimals?: number; emptyText?: string; negativePrefix?: boolean }
+): string {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return options?.emptyText ?? 'Not enough data';
+  }
+  const decimals = options?.decimals ?? 0;
+  const factor = Math.pow(10, decimals);
+  let rounded = Math.round(Number(value) * factor) / factor;
+  if (Object.is(rounded, -0) || rounded === 0) {
+    rounded = 0;
+  }
+  const formatted = decimals > 0 ? rounded.toFixed(decimals) : String(Math.round(rounded));
+  if (options?.negativePrefix && rounded > 0) {
+    return `-${formatted}%`;
+  }
+  return `${formatted}%`;
+}
+
+/**
+ * Formats funnel step drop-off percentage cleanly without ever producing "-0% drop-off".
+ */
+export function formatFunnelDropOffLabel(dropOffPercent: number | null | undefined): string {
+  if (dropOffPercent === null || dropOffPercent === undefined || !Number.isFinite(Number(dropOffPercent))) {
+    return '0% drop-off';
+  }
+  const clamped = Math.max(0, Math.round(Number(dropOffPercent)));
+  if (clamped === 0) {
+    return '0% drop-off';
+  }
+  return `-${clamped}% drop-off`;
+}
+
+/**
+ * Converts an ISO timestamp into a YYYY-MM-DDTHH:mm string explicitly in Asia/Kolkata (+05:30).
+ */
+export function isoToIstDateTimeLocal(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const map: Record<string, string> = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  }
+  const hour = map.hour === '24' ? '00' : map.hour;
+  return `${map.year}-${map.month}-${map.day}T${hour}:${map.minute}`;
+}
+
+/**
+ * Parses a datetime-local string entered by the user as Asia/Kolkata (+05:30) IST
+ * regardless of the client browser's local timezone.
+ */
+export function istDateTimeLocalToIso(localIst?: string | null): string | null {
+  const clean = String(localIst || '').trim();
+  if (!clean) return null;
+  // Normalize YYYY-MM-DDTHH:mm or YYYY-MM-DDTHH:mm:ss without timezone offset as +05:30
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(clean)) {
+    const parsed = new Date(`${clean}:00+05:30`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(clean)) {
+    const parsed = new Date(`${clean}+05:30`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+  }
+  const fallback = new Date(clean);
+  return Number.isNaN(fallback.getTime()) ? null : fallback.toISOString();
+}
+
+const PLACEHOLDER_EMAIL_DOMAINS = new Set([
+  'example.com',
+  'example.org',
+  'example.net',
+  'localhost',
+  'localhost.localdomain',
+  'test.local',
+  'invalid',
+  'mailinator.com',
+]);
+
+const PLACEHOLDER_EMAIL_LOCAL_EXACT = new Set([
+  'placeholder',
+  'example',
+  'demo',
+  'fake',
+  'noreply',
+  'no-reply',
+]);
+
+/**
+ * Checks whether an operational contact email uses a placeholder domain or dummy local-part.
+ * Deliberately avoids substring blocking on "test" so legitimate addresses like
+ * "latest@navacreations.in" or "contest@navacreations.in" are never rejected.
+ */
+export function isPlaceholderContactEmail(email?: string | null): boolean {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean) return false;
+  const atIdx = clean.lastIndexOf('@');
+  if (atIdx <= 0) return true;
+  const local = clean.slice(0, atIdx);
+  const domain = clean.slice(atIdx + 1);
+  if (PLACEHOLDER_EMAIL_DOMAINS.has(domain)) return true;
+  if (domain.endsWith('.example') || domain.endsWith('.invalid') || domain.endsWith('.local')) return true;
+  if (PLACEHOLDER_EMAIL_LOCAL_EXACT.has(local)) return true;
+  return false;
+}
+
+const OBVIOUS_PLACEHOLDER_PHONES = new Set([
+  '0000000000',
+  '1111111111',
+  '2222222222',
+  '3333333333',
+  '4444444444',
+  '5555555555',
+  '6666666666',
+  '7777777777',
+  '8888888888',
+  '9999999999',
+  '1234567890',
+  '0123456789',
+]);
+
+/**
+ * Checks whether an operational contact phone uses an obvious dummy digit pattern.
+ */
+export function isPlaceholderContactPhone(phone?: string | null, options?: { strictProduction?: boolean }): boolean {
+  const digits10 = normalizeIndianPhone(phone);
+  if (!digits10) return false;
+  if (OBVIOUS_PLACEHOLDER_PHONES.has(digits10)) return true;
+  if (options?.strictProduction && digits10 === '9876543210') return true;
+  return false;
+}

@@ -125,6 +125,7 @@ export interface UpdateProductInput {
   compareAtPricePaise?: number | null;
   costPricePaise?: number | null;
   isFeatured?: boolean;
+  isTest?: boolean;
   isGenuineMrp?: boolean;
   isMadeToOrder?: boolean;
   leadTimeDays?: number | null;
@@ -339,6 +340,7 @@ export class CatalogService {
     const now = new Date();
     const andConditions: any[] = [
       { status: 'PUBLISHED' },
+      { isTest: false },
       { OR: [{ publishAt: null }, { publishAt: { lte: now } }] },
     ];
 
@@ -1716,6 +1718,7 @@ export class CatalogService {
           costPricePaise: input.costPricePaise ?? null,
           status: targetStatus,
           isFeatured: input.isFeatured ?? false,
+          isTest: Boolean((input as { isTest?: boolean }).isTest ?? false),
           isGenuineMrp: Boolean(input.isGenuineMrp ?? false),
           isMadeToOrder: Boolean(input.isMadeToOrder ?? false),
           leadTimeDays: input.leadTimeDays ?? null,
@@ -1937,6 +1940,7 @@ export class CatalogService {
     if (input.categoryId) data.categoryId = input.categoryId;
     if (input.costPricePaise !== undefined) data.costPricePaise = input.costPricePaise;
     if (input.isFeatured !== undefined) data.isFeatured = input.isFeatured;
+    if (input.isTest !== undefined) data.isTest = Boolean(input.isTest);
     if (input.isGenuineMrp !== undefined) data.isGenuineMrp = Boolean(input.isGenuineMrp);
     if (input.isMadeToOrder !== undefined) data.isMadeToOrder = Boolean(input.isMadeToOrder);
     if (input.leadTimeDays !== undefined) data.leadTimeDays = input.leadTimeDays;

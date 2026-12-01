@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { uploadMediaFormData } from '@/lib/client-upload';
 
 interface CollectionProductItem {
@@ -244,12 +244,28 @@ export default function AdminCollectionsPage() {
     }
   };
 
+  const reorderSessionRef = useRef<{ id: string; lastMoveAt: number } | null>(null);
+
   const handleSwapOrder = async (colId: string, peerId: string) => {
     try {
+      const now = Date.now();
+      if (!reorderSessionRef.current || now - reorderSessionRef.current.lastMoveAt > 10_000) {
+        const sid =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `reord-${now}-${Math.random().toString(36).slice(2, 8)}`;
+        reorderSessionRef.current = { id: sid, lastMoveAt: now };
+      } else {
+        reorderSessionRef.current.lastMoveAt = now;
+      }
+
       const res = await fetch(`/api/admin/catalog/collections/${colId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ swapWithCollectionId: peerId }),
+        body: JSON.stringify({
+          swapWithCollectionId: peerId,
+          reorderSessionId: reorderSessionRef.current.id,
+        }),
       });
       if (res.ok) {
         await fetchAll();

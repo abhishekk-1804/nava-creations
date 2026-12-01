@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { SettingsService } from '@/lib/settings-service';
+import { SettingsService, isBankTransferConfigured } from '@/lib/settings-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +36,8 @@ export async function GET() {
           referralFriendRewardPaise: settings.referralFriendRewardPaise,
           referralAdvocateRewardPaise: settings.referralAdvocateRewardPaise,
           isMerchantConfirmed: settings.isMerchantConfirmed,
+          upiEnabled: settings.upiEnabled,
+          bankTransferEnabled: Boolean(settings.bankTransferEnabled && isBankTransferConfigured(settings)),
           upiVpa: settings.upiVpa,
           merchantName: settings.merchantName,
           maxDirectQtyPerLine: settings.maxDirectQtyPerLine,

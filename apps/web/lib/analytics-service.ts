@@ -161,17 +161,27 @@ export class AnalyticsService {
 
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 86400000);
 
+    const nonTestOrderWhere = includeTestOrders
+      ? {}
+      : {
+          isTestOrder: false,
+          items: { none: { variant: { product: { isTest: true } } } },
+        };
+
     const testOrdersExcludedCount = await prisma.order.count({
       where: {
         status: { not: 'CANCELLED' },
-        isTestOrder: true,
+        OR: [
+          { isTestOrder: true },
+          { items: { some: { variant: { product: { isTest: true } } } } },
+        ],
       },
     });
 
     const orders = await prisma.order.findMany({
       where: {
         status: { not: 'CANCELLED' },
-        ...(includeTestOrders ? {} : { isTestOrder: false }),
+        ...nonTestOrderWhere,
       },
       include: {
         items: {

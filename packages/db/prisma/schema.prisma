@@ -195,6 +195,7 @@ model Product {
   isGenuineMrp        Boolean       @default(false) @map("is_genuine_mrp")
   status              ProductStatus @default(DRAFT)
   isFeatured          Boolean       @default(false) @map("is_featured")
+  isTest              Boolean       @default(false) @map("is_test")
   isAvailable         Boolean       @default(true) @map("is_available")
   isMadeToOrder       Boolean       @default(false) @map("is_made_to_order")
   leadTimeDays        Int?          @map("lead_time_days")
@@ -222,6 +223,7 @@ model Product {
   @@index([categoryId])
   @@index([status])
   @@index([isFeatured])
+  @@index([isTest])
   @@index([publishAt])
   @@map("products")
 }

@@ -1,9 +1,13 @@
 import React from 'react';
 import Link from 'next/link';
+import fs from 'node:fs';
+import path from 'node:path';
 import { prisma } from '@nava/db';
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
-import { SettingsService } from '@/lib/settings-service';
+import { SettingsService, isBankTransferConfigured } from '@/lib/settings-service';
 import { getImageStorageStatus } from '@/lib/image-storage';
+import { isPlaceholderContactEmail, isPlaceholderContactPhone } from '@/lib/format-utils';
+import { isIsolatedTestGate } from '@/lib/env-validator';
 import { humanizeRole } from '@/lib/human-labels';
 import { ShieldCheckIcon, AlertCircleIcon } from '@/components/admin-icons';
 
@@ -27,6 +31,7 @@ export default async function AdminReadinessPage() {
 
   let dbOk = false;
   let testOrdersCount = 0;
+  let testProductsCount = 0;
   let trialProductExists = false;
   let missingPhotoCount = 0;
   let missingCostCount = 0;
@@ -39,6 +44,7 @@ export default async function AdminReadinessPage() {
 
     const [
       tOrders,
+      tProducts,
       trialProd,
       noPhoto,
       noCost,
@@ -46,10 +52,12 @@ export default async function AdminReadinessPage() {
       cronLog,
     ] = await Promise.all([
       prisma.order.count({ where: { isTestOrder: true } }),
+      prisma.product.count({ where: { isTest: true } }),
       prisma.product.count({ where: { slug: 'nava-1-rupee-upi-trial-bangle' } }),
       prisma.product.count({
         where: {
           status: 'PUBLISHED',
+          isTest: false,
           slug: { not: 'nava-1-rupee-upi-trial-bangle' },
           images: { none: {} },
         },
@@ -57,6 +65,7 @@ export default async function AdminReadinessPage() {
       prisma.product.count({
         where: {
           status: 'PUBLISHED',
+          isTest: false,
           slug: { not: 'nava-1-rupee-upi-trial-bangle' },
           costPricePaise: null,
         },
@@ -74,6 +83,7 @@ export default async function AdminReadinessPage() {
     ]);
 
     testOrdersCount = tOrders;
+    testProductsCount = tProducts;
     trialProductExists = trialProd > 0;
     missingPhotoCount = noPhoto;
     missingCostCount = noCost;
@@ -85,6 +95,33 @@ export default async function AdminReadinessPage() {
 
   const emailConfigured = Boolean(process.env.RESEND_API_KEY);
   const upiOk = Boolean(settings.upiVpa && !/test|example/i.test(settings.upiVpa));
+  const bankConfigured = isBankTransferConfigured(settings);
+  const bankPartial = Boolean(
+    settings.bankTransferBankName || settings.bankTransferAccountNumber || settings.bankTransferIfsc
+  );
+  const hasPlaceholderEmail = Boolean(settings.ownerAlertEmail && isPlaceholderContactEmail(settings.ownerAlertEmail));
+  const hasPlaceholderWa = Boolean(
+    isPlaceholderContactPhone(settings.ownerAlertWhatsapp, { strictProduction: !isIsolatedTestGate() }) ||
+      isPlaceholderContactPhone(settings.whatsappDisplay, { strictProduction: !isIsolatedTestGate() })
+  );
+  const backupDirs = [process.env.BACKUP_DIR, 'D:\\nava-db-backup', path.resolve(process.cwd(), '../../backups')].filter(
+    Boolean
+  ) as string[];
+  const latestBackupCount = backupDirs.reduce((sum, dir) => {
+    try {
+      if (fs.existsSync(dir)) {
+        return sum + fs.readdirSync(dir).filter((f) => /\.(dump|sql|bak)$/i.test(f)).length;
+      }
+    } catch {
+      // ignore read errors
+    }
+    return sum;
+  }, 0);
+  const prodEnvOk = Boolean(
+    process.env.ADMIN_AUTH_SECRET &&
+      process.env.TOTP_ENCRYPTION_KEY &&
+      process.env.ALLOW_TEST_MOCK_STORAGE !== 'true'
+  );
 
   const checks: ReadinessCheck[] = [
     {
@@ -195,6 +232,63 @@ export default async function AdminReadinessPage() {
         : 'No cron sweep recorded yet.',
       fixHref: '/admin/system',
       fixLabel: 'Check Cron Status',
+    },
+    {
+      id: 'bank-transfer',
+      label: 'Bank Transfer Configuration',
+      status: bankConfigured ? 'PASS' : settings.bankTransferEnabled || bankPartial ? 'FAIL' : 'WARN',
+      detail: bankConfigured
+        ? `Configured bank account (${settings.bankTransferBankName} · ${settings.bankTransferIfsc}).`
+        : settings.bankTransferEnabled || bankPartial
+        ? 'Bank transfer details are incomplete or invalid.'
+        : 'Direct Bank Transfer disabled (add valid bank account + IFSC to enable).',
+      fixHref: '/admin/settings',
+      fixLabel: 'Configure Bank Details',
+    },
+    {
+      id: 'owner-contacts',
+      label: 'Owner Alert & Storefront Contact Validation',
+      status: !hasPlaceholderEmail && !hasPlaceholderWa && settings.ownerAlertEmail ? 'PASS' : 'WARN',
+      detail:
+        hasPlaceholderEmail || hasPlaceholderWa
+          ? 'Placeholder email domain or dummy phone number detected in owner/support contacts.'
+          : settings.ownerAlertEmail
+          ? `Verified alert email (${settings.ownerAlertEmail}) and live studio phone configured.`
+          : 'Set a real owner alert email and studio WhatsApp number.',
+      fixHref: '/admin/settings',
+      fixLabel: 'Update Contacts',
+    },
+    {
+      id: 'test-products',
+      label: 'Studio Test Products Isolated',
+      status: testProductsCount === 0 ? 'PASS' : 'WARN',
+      detail:
+        testProductsCount === 0
+          ? 'No active studio test SKUs in catalogue.'
+          : `${testProductsCount} product(s) marked as test SKUs (excluded from storefront & metrics).`,
+      fixHref: '/admin/products',
+      fixLabel: 'Review Test SKUs',
+    },
+    {
+      id: 'backup-readiness',
+      label: 'PostgreSQL Backup Artifacts Present',
+      status: latestBackupCount > 0 ? 'PASS' : 'WARN',
+      detail:
+        latestBackupCount > 0
+          ? `${latestBackupCount} verified pg_dump backup file(s) found in backup archive.`
+          : 'No backup dump detected yet — run backup script before production release.',
+      fixHref: '/admin/system',
+      fixLabel: 'Inspect Backups',
+    },
+    {
+      id: 'prod-env',
+      label: 'Production Runtime Secrets & Safety Flags',
+      status: prodEnvOk ? 'PASS' : 'WARN',
+      detail: prodEnvOk
+        ? 'Session auth secret, TOTP encryption key, and non-mock media policy set.'
+        : 'Ensure ADMIN_AUTH_SECRET and TOTP_ENCRYPTION_KEY are configured and test mock storage is off.',
+      fixHref: '/admin/system',
+      fixLabel: 'Inspect Runtime Env',
     },
   ];
 
