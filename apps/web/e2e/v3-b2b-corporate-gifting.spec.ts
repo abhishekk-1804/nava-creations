@@ -103,6 +103,25 @@ test.describe('NAVA V3 Section 6 — B2B, Event Gifting, Private Saree Uploads &
     await page.click('button:has-text("Authenticate Studio Session")');
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
 
+    // Enable test bank transfer details cleanly for NEFT quote acceptance (restored in finally)
+    const prevSettingsRes = await page.request.get('/api/admin/settings');
+    const prevSettingsData = await prevSettingsRes.json().catch(() => ({}));
+    const prevSettings = prevSettingsData.settings || {};
+    const patchBankRes = await page.request.patch('/api/admin/settings', {
+      data: {
+        bankTransferEnabled: true,
+        bankTransferBankName: 'ICICI Bank',
+        bankTransferAccountName: 'NAVA CREATIONS',
+        bankTransferAccountNumber: '123456789012',
+        bankTransferIfsc: 'ICIC0001234',
+        confirmVpaOrBank: '123456789012',
+      },
+    });
+    expect(patchBankRes.status()).toBe(200);
+    await page.request.patch('/api/admin/settings', {
+      data: { isMerchantConfirmed: Boolean(prevSettings.isMerchantConfirmed ?? true) },
+    });
+
     await page.goto('/admin/enquiries');
     await expect(page.locator(`text=${enquiryNumber}`).first()).toBeVisible({ timeout: 10000 });
 
@@ -167,6 +186,24 @@ test.describe('NAVA V3 Section 6 — B2B, Event Gifting, Private Saree Uploads &
     await expect(page.locator('[data-testid="packing-slip-prices-hidden"]')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('[data-testid="packing-slip-gift-note"]')).toContainText('Warm festive wishes from Saffron');
     await expect(page.locator('text=Saffron Hospitality Pvt Ltd')).toBeVisible();
+
+    await page.request
+      .patch('/api/admin/settings', {
+        data: {
+          bankTransferEnabled: Boolean(prevSettings.bankTransferEnabled),
+          bankTransferBankName: prevSettings.bankTransferBankName || '',
+          bankTransferAccountName: prevSettings.bankTransferAccountName || 'NAVA CREATIONS',
+          bankTransferAccountNumber: prevSettings.bankTransferAccountNumber || '',
+          bankTransferIfsc: prevSettings.bankTransferIfsc || '',
+          confirmVpaOrBank: '123456789012',
+        },
+      })
+      .catch(() => {});
+    await page.request
+      .patch('/api/admin/settings', {
+        data: { isMerchantConfirmed: Boolean(prevSettings.isMerchantConfirmed ?? true) },
+      })
+      .catch(() => {});
   });
 
   test('3. PDP bulk tiers, mixed-size assortment grid, and direct checkout gift wrap options', async ({

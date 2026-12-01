@@ -109,22 +109,26 @@ export function AdminAttributionAdSpend({ attribution }: AdminAttributionAdSpend
 
         <form onSubmit={handleRecordSpend} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
           <div>
-            <label className="block text-xs font-semibold text-stone-700 mb-1">Spend Date *</label>
+            <label htmlFor="ad-spend-date-input" className="block text-xs font-semibold text-stone-700 mb-1">Spend Date *</label>
             <input
+              id="ad-spend-date-input"
               type="date"
               required
               value={spendDate}
               onChange={(e) => setSpendDate(e.target.value)}
               data-testid="ad-spend-date-input"
+              aria-label="Ad spend date"
               className="w-full border border-stone-300 rounded-lg px-3 py-2 min-h-[42px]"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-stone-700 mb-1">Channel *</label>
+            <label htmlFor="ad-spend-channel-select" className="block text-xs font-semibold text-stone-700 mb-1">Channel *</label>
             <select
+              id="ad-spend-channel-select"
               value={channel}
               onChange={(e) => setChannel(e.target.value)}
               data-testid="ad-spend-channel-select"
+              aria-label="Marketing channel"
               className="w-full border border-stone-300 rounded-lg px-3 py-2 min-h-[42px] bg-white"
             >
               {CHANNELS.map((c) => (
@@ -133,8 +137,9 @@ export function AdminAttributionAdSpend({ attribution }: AdminAttributionAdSpend
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-stone-700 mb-1">Amount (INR) *</label>
+            <label htmlFor="ad-spend-amount-input" className="block text-xs font-semibold text-stone-700 mb-1">Amount (INR) *</label>
             <input
+              id="ad-spend-amount-input"
               type="number"
               required
               min="1"
@@ -142,26 +147,31 @@ export function AdminAttributionAdSpend({ attribution }: AdminAttributionAdSpend
               onChange={(e) => setAmountRupees(e.target.value)}
               placeholder="2500"
               data-testid="ad-spend-amount-input"
+              aria-label="Ad spend amount in INR"
               className="w-full border border-stone-300 rounded-lg px-3 py-2 min-h-[42px]"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-stone-700 mb-1">Campaign (Optional)</label>
+            <label htmlFor="ad-spend-campaign-input" className="block text-xs font-semibold text-stone-700 mb-1">Campaign (Optional)</label>
             <input
+              id="ad-spend-campaign-input"
               type="text"
               value={campaignName}
               onChange={(e) => setCampaignName(e.target.value)}
               placeholder="Bridal Reels Nov"
               data-testid="ad-spend-campaign-input"
+              aria-label="Campaign name"
               className="w-full border border-stone-300 rounded-lg px-3 py-2 min-h-[42px]"
             />
           </div>
           <div className="sm:col-span-2 flex flex-col sm:flex-row gap-2">
             <input
+              id="ad-spend-notes-input"
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Optional invoice / boost note"
+              aria-label="Optional ad spend invoice or boost note"
               className="flex-1 border border-stone-300 rounded-lg px-3 py-2 min-h-[42px]"
             />
             <button

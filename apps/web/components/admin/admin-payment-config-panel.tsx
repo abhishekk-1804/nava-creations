@@ -247,7 +247,7 @@ export function AdminPaymentConfigPanel({ adminRole }: { adminRole: string }) {
             Versioned Payment &amp; UPI Management Centre
           </h2>
           <p className="text-xs text-stone-600 mt-1">
-            Manage checkout methods (UPI, Bank Transfer, COD), verify uploaded UPI QR payloads before activation, and preserve immutable order snapshots.
+            Manage checkout methods (UPI, Bank Transfer, COD), verify uploaded UPI QR links before activation, and preserve immutable order instructions.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -521,7 +521,7 @@ export function AdminPaymentConfigPanel({ adminRole }: { adminRole: string }) {
                           : 'bg-stone-100 text-stone-600'
                       }`}
                     >
-                      {v.qrPayloadVerified ? 'Payload Verified' : 'Unverified'}
+                      {v.qrPayloadVerified ? 'QR Link Verified' : 'Unverified'}
                     </span>
                   </td>
                   <td className="py-2.5 px-3">

@@ -285,8 +285,8 @@ export default async function AdminReadinessPage() {
       label: 'Production Runtime Secrets & Safety Flags',
       status: prodEnvOk ? 'PASS' : 'WARN',
       detail: prodEnvOk
-        ? 'Session auth secret, TOTP encryption key, and non-mock media policy set.'
-        : 'Ensure ADMIN_AUTH_SECRET and TOTP_ENCRYPTION_KEY are configured and test mock storage is off.',
+        ? 'Session auth secret, 2FA encryption key, and live storage security policy set.'
+        : 'Ensure ADMIN_AUTH_SECRET and TOTP_ENCRYPTION_KEY are configured and test storage mode is disabled.',
       fixHref: '/admin/system',
       fixLabel: 'Inspect Runtime Env',
     },

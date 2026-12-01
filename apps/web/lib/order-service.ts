@@ -821,6 +821,7 @@ export class OrderService {
 
     // 5. Unified Interactive Database Transaction (Fail-Closed, Zero Phantom Holds)
     if (isDatabaseAvailable()) {
+      const paymentSnapshot = await PaymentConfigService.buildSnapshotForOrder(orderDto.paymentMethod);
       const createdOrderDto = await prisma.$transaction(
         async (tx) => {
         // Step A: Concurrency-Safe Stock Reservation with Deterministic Sorting (ARCH-03 Fix)
@@ -852,7 +853,6 @@ export class OrderService {
         const containsDraftTestProduct =
           orderedVariants.some((v) => v.product?.status === 'DRAFT' || v.product?.isTest === true) ||
           Boolean(buyerUser?.isTest);
-        const paymentSnapshot = await PaymentConfigService.buildSnapshotForOrder(orderDto.paymentMethod);
 
         // Step C: Insert Order, Items, and Payment (Satisfying foreign key first - ARCH-02 Fix)
         const createdOrder = await tx.order.create({

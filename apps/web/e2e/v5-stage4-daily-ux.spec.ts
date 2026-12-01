@@ -90,6 +90,8 @@ test.describe('Stage 4 — WhatsApp Concierge, COGS Quick-Entry, ProductForm Lin
       });
 
       await ownerPage.goto(`${BASE}/admin/orders`, { waitUntil: 'domcontentloaded' });
+      await ownerPage.getByTestId('orders-search-input').first().fill('NAV-8821K9M4P7X2');
+      await ownerPage.getByTestId('orders-search-submit').first().click();
       const waOrderHref = await ownerPage.getByTestId('order-wa-btn-NAV-8821K9M4P7X2').first().getAttribute('href');
       expect(waOrderHref).toMatch(/^https:\/\/wa\.me\/91\d{10}\?text=/);
       expect(decodeURIComponent(waOrderHref!)).toContain('NAV-8821K9M4P7X2');

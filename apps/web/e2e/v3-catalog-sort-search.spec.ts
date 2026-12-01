@@ -197,7 +197,7 @@ test.describe('NAVA V3 Section 1 — Honest Catalog Ranking, Synonym Search & Ad
       const checkbox = page.locator('main [data-testid="admin-is-genuine-mrp"]');
       await expect(checkbox).toBeVisible({ timeout: 10000 });
       await checkbox.check();
-      await page.getByRole('button', { name: /Update Piece Details/i }).click();
+      await page.getByTestId('product-form-submit').first().click();
       await expect(page.locator('text=Product updated successfully')).toBeVisible({ timeout: 10000 });
 
       // Now PDP & Shop Best Deals show genuine discount badge
