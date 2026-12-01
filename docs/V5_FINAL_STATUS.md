@@ -1,0 +1,56 @@
+# NAVA CREATIONS V5 — Final Execution Status (`V5_FINAL_STATUS.md`)
+
+**Branch:** `feat/nava-v2`  
+**Target Test DB:** `nava_gateb_test` on `127.0.0.1`  
+**Backups Directory:** `D:\nava-db-backup`  
+**Last Updated:** 2026-12-01  
+
+---
+
+## Stage Progress Overview
+
+| Stage | Scope | Status | Commit | Verification Summary |
+|---|---|---|---|---|
+| **Stage 0** | Codebase audit, execution plan, baseline checks & benchmarks | **DONE** | *(recording)* | `tsc` 0 err, `lint` 0 err, `domain/shared` 76/76 pass, RLS 36/36 pass, `audit` 0 vulns, build 104 routes pass, Lighthouse Home 99 / PDP 98 (LCP 2430ms), 200 warm PDP reqs avg 2.51ms / p95 3.74ms / 0 DB queries, Playwright baseline 419/420 (1 fail on orphan manual row `slug="hello"`, verified root cause) |
+| **Stage 1** | Core stability, caching, preview & security hardening | **IN PROGRESS** | — | — |
+| **Stage 2** | Image storage (`.local-media/` + R2 diagnostics), upload error UX & Bridal Lookbook PDF studio | **PENDING** | — | — |
+| **Stage 3** | Business logic fixes (funnel %-helper, IST coupons, `Product.isTest`, bank readiness, placeholder contacts, reorder audit, Go-Live) | **PENDING** | — | — |
+| **Stage 4** | Owner daily UX (WhatsAppierge + templates, COGS quick-entry, sticky ProductForm + copy links, transactional Inventory + 409 lock, ARIA Global Search) | **PENDING** | — | — |
+| **Stage 5** | Versioned Payment & UPI Management Centre (Methods Manager, UPI lifecycle, snapshots, Reissue, Bank & COD enforcement) | **PENDING** | — | — |
+| **Stage 6** | Marketing skills audit, OfferKit study, `.agents/product-marketing.md` & `docs/NAVA_MARKETING_STRATEGY.md` | **PENDING** | — | — |
+| **Stage 7** | Campaign Hub, Extended Content Studio & Flexible Promotion Engine (18 types, minor units, snapshots, margin guardrails, simulator) | **PENDING** | — | — |
+| **Stage 8** | Customer segments, Enquiries polish, Referrals ledger, BI Analytics & UTM attribution | **PENDING** | — | — |
+| **Stage 9** | Storefront integration, buying-experience review & UI/UX responsive visual polish (`docs/screenshots/v5-final/`) | **PENDING** | — | — |
+| **Stage 10** | Full regression matrix (28+ E2E specs), 3x consecutive suite runs (`seeded` + 2x `--no-seed`), security/RLS audit, `APPLY_TO_REAL_DB.md` restored-DB rehearsal, handover docs & `v5.0.0-rc1` tag | **PENDING** | — | — |
+
+---
+
+## Stage 0 — Initial Repository Condition & Baseline Evidence
+
+- **Git state at start:** Clean working tree on `feat/nava-v2` at `f84a006`, ahead of prior `pre-v5-*` tags, with `D:\nava-db-backup\` verified and available.
+- **Database baseline (`nava_gateb_test`):** 21 migrations applied, 36 tables with PostgreSQL RLS (`nava_app_all`), least-privilege `nava_app` vs `nava_migrator` vs `anon`/`authenticated` verified.
+- **Static & Unit Gate Baseline:**
+  - `pnpm --filter @nava/web exec tsc --noEmit`: Pass (0 errors)
+  - `pnpm --filter @nava/web lint`: Pass (0 errors/warnings)
+  - `pnpm test` (`@nava/shared` + `@nava/domain`): Pass (3 + 73 = 76 tests passed)
+  - `node scripts/verify-gateb-roles-and-rls.js`: Pass (36 tables, 100%)
+  - `pnpm audit --prod`: Pass (`No known vulnerabilities found`)
+  - `node scripts/build-with-test-db.js`: Pass (104 static/ISR/dynamic routes)
+  - `node scripts/verify-no-test-bypass-in-build.js`: Pass
+- **E2E Baseline (`node scripts/run-e2e-suite.js "e2e"`):**
+  - Result: **419 passed, 1 failed (9.7m)** across 420 Chromium tests.
+  - Exact failure: `v5-finish-step8-gaps.spec.ts:386` Test 5 (`[data-testid="bulk-margin-warning"]` not visible).
+  - Diagnosed root cause: An unreferenced manual draft leftover in `nava_gateb_test` (`name: "demo set"`, `slug: "hello"`, `pricePaise: 10000`, `costPricePaise: 500`, 95% margin, created during earlier manual testing without `zz-test-` prefix) elevated `avgProductMarginPct` to `67.5%`, preventing `58%` bulk discount from triggering the warning.
+- **Performance & Query Baseline (Part 2C):**
+  - **200-request warm PDP benchmark** (`/products/ruby-jadau-bridal-chuda` under `next start`):
+    - Cold MISS: `52.79 ms` (`X-Catalog-Guard-DB-Queries: 1`)
+    - Warm HIT (200 requests): `avgMs = 2.51 ms`, `p95Ms = 3.74 ms`, `p99Ms = 5.61 ms`, `minMs = 1.64 ms`, `maxMs = 6.88 ms`, **0 middleware DB queries** across all 200 warm requests.
+  - **3-run Mobile Lighthouse Baseline** (`scripts/run-lighthouse-mobile.js`):
+    - Home (`/`): Median Perf **99**, A11y **98**, BP **100**, SEO **100**, FCP **961 ms**, LCP **961 ms**, TBT **98 ms**, CLS **0**.
+    - Product (`/products/ruby-jadau-bridal-chuda`): Median Perf **98**, A11y **100**, BP **100**, SEO **100**, FCP **991 ms**, LCP **2430 ms**, TBT **28 ms**, CLS **0**.
+
+### Photo Upload Diagnosis (Stage 0 Observation)
+Inspected `apps/web/lib/image-storage.ts`, `apps/web/app/api/admin/media/upload/route.ts`, `apps/web/components/admin/product-form.tsx`, and `scripts/start-test-server.js`:
+1. `image-storage.ts` currently only supports S3/R2 OR an in-memory `TestMockImageStorageAdapter` gated on `NODE_ENV !== 'development' && isIsolatedTestGate() && ALLOW_TEST_MOCK_STORAGE === 'true'`.
+2. In standard local development (`pnpm dev` or `start-test-server.js`) without Cloudflare R2 credentials, `getImageStorageAdapter()` throws `StorageNotConfiguredError` (HTTP 503), and `TestMockImageStorageAdapter` returns non-resolvable `https://media.test-gate.navacreations.local/...` URLs rather than serving real processed WebP images on disk.
+3. This will be resolved in Stage 2 with a dedicated non-production `.local-media/` filesystem adapter, validated `/api/media/[...key]` serving route, mapped S3/R2 error messages, `SUPER_ADMIN` Test Storage Connection check, and Bridal Lookbook PDF studio management.
