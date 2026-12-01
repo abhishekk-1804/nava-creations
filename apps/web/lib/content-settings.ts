@@ -148,6 +148,27 @@ export function isAnnouncementActiveAt(
   return true;
 }
 
+export function isPromoBannerActiveAt(
+  content: Pick<
+    StorefrontContentSettings,
+    'promoBannerEnabled' | 'promoBannerStartsAt' | 'promoBannerEndsAt' | 'promoBannerTitle'
+  >,
+  nowMs = Date.now()
+): boolean {
+  if (!content.promoBannerEnabled) return false;
+  if (!content.promoBannerTitle || content.promoBannerTitle.trim() === '') return false;
+
+  if (content.promoBannerStartsAt) {
+    const startMs = new Date(content.promoBannerStartsAt).getTime();
+    if (Number.isFinite(startMs) && nowMs < startMs) return false;
+  }
+  if (content.promoBannerEndsAt) {
+    const endMs = new Date(content.promoBannerEndsAt).getTime();
+    if (Number.isFinite(endMs) && nowMs > endMs) return false;
+  }
+  return true;
+}
+
 export function resolveContentTokens(
   text: string,
   values: {

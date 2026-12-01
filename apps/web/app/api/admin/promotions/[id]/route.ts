@@ -19,13 +19,30 @@ export async function PATCH(
     const body = await request.json();
 
     const updated = await PromotionService.updateCoupon(id, {
+      campaignId: body.campaignId,
+      title: body.title,
       isActive: body.isActive,
       description: body.description,
       type: body.type,
+      promoKind: body.promoKind,
       value: body.value,
       minOrderPaise: body.minOrderPaise,
       maxDiscountPaise: body.maxDiscountPaise,
       usageLimit: body.usageLimit,
+      perCustomerLimit: body.perCustomerLimit,
+      stackingMode: body.stackingMode,
+      priority: body.priority,
+      autoApply: body.autoApply,
+      firstOrderOnly: body.firstOrderOnly,
+      eligiblePaymentMethods: body.eligiblePaymentMethods,
+      eligibleCategoryIds: body.eligibleCategoryIds,
+      eligibleCollectionIds: body.eligibleCollectionIds,
+      eligibleProductIds: body.eligibleProductIds,
+      rulesConfig: body.rulesConfig,
+      marginFloorPct: body.marginFloorPct,
+      marginOverrideApprovedBy: body.marginOverrideReason ? session.userId : undefined,
+      marginOverrideReason: body.marginOverrideReason,
+      actorRole: session.role,
       validFrom:
         body.validFrom === undefined
           ? undefined
@@ -44,10 +61,15 @@ export async function PATCH(
       .create({
         data: {
           userId: session.userId,
-          action: 'COUPON_UPDATED',
+          action: body.marginOverrideReason ? 'PROMOTION_MARGIN_OVERRIDE' : 'COUPON_UPDATED',
           entity: 'Coupon',
           entityId: updated.id,
-          newValues: { code: updated.code, isActive: updated.isActive, actorRole: session.role },
+          newValues: {
+            code: updated.code,
+            isActive: updated.isActive,
+            marginOverrideReason: body.marginOverrideReason || null,
+            actorRole: session.role,
+          },
         },
       })
       .catch(() => {});

@@ -527,6 +527,16 @@ export class OrderService {
 
     // 1. Server-authoritative price validation & variant lookup
     const resolvedItems: OrderItemDto[] = [];
+    const promoCartItems: Array<{
+      productId: string;
+      variantId: string;
+      sku: string;
+      title: string;
+      categoryId?: string | null;
+      collectionIds?: string[];
+      quantity: number;
+      unitPricePaise: number;
+    }> = [];
     let subtotalPaise = 0;
     let bulkDiscountPaise = 0;
 
@@ -567,22 +577,64 @@ export class OrderService {
         unitPricePaise,
         totalPaise,
       });
+
+      promoCartItems.push({
+        productId: product.id,
+        variantId: variant.id,
+        sku: variant.sku,
+        title: product.name,
+        categoryId: product.categoryId ?? null,
+        collectionIds: product.collections?.map((c) => c.id) ?? [],
+        quantity: item.quantity,
+        unitPricePaise,
+      });
     }
 
     // 2. Promotional discounts & coupon validation
     let couponDiscountPaise = 0;
     let appliedCouponCode: string | null = null;
+    let appliedCouponId: string | null = null;
+    let appliedCampaignId: string | null = null;
+    let couponShippingWaived = false;
+    let promotionSnapshot: Record<string, unknown> | null = null;
 
     if (input.couponCode && input.couponCode.trim() !== '') {
+      const postBulkSubtotal = Math.max(0, subtotalPaise - bulkDiscountPaise);
+      const preliminaryShipping = SettingsService.calculateShipping(postBulkSubtotal, settings);
       const discountCalc = await PromotionService.validateAndApply(
         input.couponCode,
-        Math.max(0, subtotalPaise - bulkDiscountPaise)
+        postBulkSubtotal,
+        undefined,
+        {
+          shippingPaise: preliminaryShipping,
+          paymentMethod: input.paymentMethod,
+          items: promoCartItems,
+          userId: input.userId || null,
+          customerPhone: input.shippingAddress.phone,
+          customerEmail: input.shippingAddress.email || null,
+        }
       );
       if (!discountCalc.isValid) {
         throw new ValidationError(discountCalc.rejectionReason || 'Invalid coupon code applied.');
       }
       couponDiscountPaise = discountCalc.discountPaise;
       appliedCouponCode = discountCalc.couponCode;
+      appliedCouponId = discountCalc.couponId || null;
+      couponShippingWaived = Boolean(discountCalc.shippingWaived);
+      const matchedCoupon = await PromotionService.getCouponByCode(appliedCouponCode);
+      appliedCampaignId = matchedCoupon?.campaignId || null;
+      promotionSnapshot = {
+        code: appliedCouponCode,
+        couponId: appliedCouponId,
+        campaignId: appliedCampaignId,
+        promoKind: discountCalc.promoKind || matchedCoupon?.promoKind || null,
+        discountPaise: couponDiscountPaise,
+        shippingWaived: couponShippingWaived,
+        shippingDiscountPaise: discountCalc.shippingDiscountPaise || 0,
+        freeGift: discountCalc.freeGift || null,
+        explanation: discountCalc.explanation || null,
+        evaluatedAt: new Date().toISOString(),
+      };
     }
 
     const discountPaise = bulkDiscountPaise + couponDiscountPaise;
@@ -597,7 +649,10 @@ export class OrderService {
         i.title?.includes('₹1')
     );
     const isOneRupeeOrder = netSubtotal === 100 || isTrialSku;
-    const shippingPaise = isOneRupeeOrder ? 0 : SettingsService.calculateShipping(netSubtotal, settings);
+    const shippingPaise =
+      isOneRupeeOrder || couponShippingWaived
+        ? 0
+        : SettingsService.calculateShipping(netSubtotal, settings);
     const totalPaise = netSubtotal + shippingPaise;
     const requestedWalletDeduction = Math.max(0, input.walletDeductionPaise || 0);
     const walletRedeemedPaise = Math.min(requestedWalletDeduction, totalPaise);
@@ -781,12 +836,7 @@ export class OrderService {
           reservationIds.push(res.id);
         }
 
-        // Step B: Atomic Coupon Usage Increment within Same Transaction (ARCH-01 Fix)
-        if (appliedCouponCode) {
-          await PromotionService.incrementUsage(appliedCouponCode, tx);
-        }
-
-        // Step B2: Mark as test order automatically if any ordered item is a DRAFT/test product or buyer is a test user
+        // Step B: Mark as test order automatically if any ordered item is a DRAFT/test product or buyer is a test user
         const [orderedVariants, buyerUser] = await Promise.all([
           tx.productVariant.findMany({
             where: { id: { in: sortedItems.map((i) => i.variantId) } },
@@ -813,6 +863,9 @@ export class OrderService {
             paymentMethod: orderDto.paymentMethod,
             paymentConfigVersionId: paymentSnapshot.versionId,
             paymentInstructionSnapshot: paymentSnapshot as unknown as object,
+            couponId: appliedCouponId,
+            campaignId: appliedCampaignId,
+            promotionSnapshot: promotionSnapshot ? (promotionSnapshot as unknown as object) : undefined,
             subtotalPaise: orderDto.subtotalPaise,
             shippingPaise: orderDto.shippingPaise,
             taxPaise: orderDto.taxPaise,
@@ -851,6 +904,18 @@ export class OrderService {
             },
           },
         });
+
+        // Step C2: Atomic Coupon Usage Increment & CouponRedemption Ledger within Same Transaction
+        if (appliedCouponCode) {
+          await PromotionService.incrementUsage(appliedCouponCode, tx, {
+            orderId: createdOrder.id,
+            userId: input.userId || null,
+            customerPhone: input.shippingAddress.phone,
+            customerEmail: input.shippingAddress.email || null,
+            discountPaise: couponDiscountPaise,
+            isTest: containsDraftTestProduct,
+          });
+        }
 
         // Step D: Link Reservations to the Newly Created Order
         await tx.inventoryReservation.updateMany({
@@ -1839,6 +1904,12 @@ export class OrderService {
         data: { status: 'RELEASED' },
       });
 
+      await PromotionService.releaseRedemptionsForOrder(
+        order.id,
+        `PAYMENT_REJECTED: ${cleanReason}`,
+        tx
+      );
+
       // Safe check for valid user foreign key in audit log
       let auditUserId: string | null = null;
       if (input.rejectedByUserId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.rejectedByUserId)) {
@@ -1943,7 +2014,7 @@ export class OrderService {
     }
     order.updatedAt = new Date();
 
-    // If order was cancelled, release stock safely
+    // If order was cancelled, release stock and coupon redemptions safely
     if (newStatus === 'CANCELLED') {
       try {
         await InventoryReservationService.cancelPreDispatchOrder(
@@ -1951,6 +2022,12 @@ export class OrderService {
           order.status,
           undefined,
           metadata?.reason || 'Order cancelled'
+        );
+      } catch (_e) {}
+      try {
+        await PromotionService.releaseRedemptionsForOrder(
+          order.id,
+          metadata?.reason || 'ORDER_CANCELLED'
         );
       } catch (_e) {}
     }

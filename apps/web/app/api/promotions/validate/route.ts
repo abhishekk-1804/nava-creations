@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { PromotionService } from '@/lib/promotion-service';
 import { MemoryRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
+import { verifyCustomerSession } from '@/lib/customer-auth';
 import { ValidationError } from '@nava/shared';
 
 const promoRateLimiter = new MemoryRateLimiter();
@@ -35,7 +36,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = await PromotionService.validateAndApply(code, subtotalPaise);
+    const session = await verifyCustomerSession(request).catch(() => null);
+    const rawItems = Array.isArray(body.items) ? body.items : undefined;
+
+    const result = await PromotionService.validateAndApply(code, subtotalPaise, undefined, {
+      shippingPaise: typeof body.shippingPaise === 'number' ? body.shippingPaise : undefined,
+      paymentMethod: typeof body.paymentMethod === 'string' ? body.paymentMethod : undefined,
+      userId: session?.userId || null,
+      customerPhone: typeof body.customerPhone === 'string' ? body.customerPhone : undefined,
+      customerEmail: typeof body.customerEmail === 'string' ? body.customerEmail : session?.email || undefined,
+      items: rawItems?.map((item: Record<string, unknown>) => ({
+        productId: typeof item.productId === 'string' ? item.productId : '',
+        variantId: typeof item.variantId === 'string' ? item.variantId : undefined,
+        quantity: Number(item.quantity) || 1,
+        unitPricePaise: Number(item.unitPricePaise) || 0,
+      })),
+    });
 
     if (!result.isValid) {
       const isNotFound = result.rejectionReason?.includes('does not exist');
@@ -57,8 +73,13 @@ export async function POST(request: NextRequest) {
         valid: true,
         coupon: {
           code: result.couponCode,
+          promoKind: result.promoKind,
         },
         discountPaise: result.discountPaise,
+        shippingDiscountPaise: result.shippingDiscountPaise || 0,
+        shippingWaived: Boolean(result.shippingWaived),
+        freeGift: result.freeGift || null,
+        explanation: result.explanation || null,
         discountRupees: result.discountRupees,
         newTotalPaise: result.discountedSubtotalPaise,
         result,

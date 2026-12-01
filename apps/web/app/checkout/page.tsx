@@ -148,6 +148,10 @@ export default function CheckoutPage() {
     couponCode: string;
     discountPaise: number;
     discountRupees: string;
+    shippingWaived?: boolean;
+    shippingDiscountPaise?: number;
+    explanation?: string | null;
+    freeGift?: { title: string; sku: string; valuePaise: number } | null;
   } | null>(null);
   const [isCheckingCoupon, setIsCheckingCoupon] = useState(false);
   const [couponMsg, setCouponMsg] = useState<string | null>(null);
@@ -429,7 +433,9 @@ export default function CheckoutPage() {
         item.pricePaise === 100
     ) || netSubtotalPaise === 100;
   const shippingPaise =
-    isTrialOrder || netSubtotalPaise >= shippingConfig.freeShippingThresholdPaise
+    isTrialOrder ||
+    appliedCoupon?.shippingWaived ||
+    netSubtotalPaise >= shippingConfig.freeShippingThresholdPaise
       ? 0
       : shippingConfig.standardShippingFeePaise;
   const codFeePaise =
@@ -558,7 +564,20 @@ export default function CheckoutPage() {
       const res = await fetch('/api/promotions/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: cleanCode, subtotalPaise }),
+        body: JSON.stringify({
+          code: cleanCode,
+          subtotalPaise,
+          paymentMethod: formData.paymentMethod,
+          shippingPaise: shippingConfig.standardShippingFeePaise,
+          customerPhone: formData.phone || undefined,
+          customerEmail: formData.email || undefined,
+          items: items.map((i) => ({
+            productId: i.productId,
+            variantId: i.variantId,
+            quantity: i.quantity,
+            unitPricePaise: i.pricePaise,
+          })),
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.result?.isValid) {
@@ -569,8 +588,16 @@ export default function CheckoutPage() {
           couponCode: data.result.couponCode,
           discountPaise: data.result.discountPaise,
           discountRupees: data.result.discountRupees,
+          shippingWaived: Boolean(data.result.shippingWaived),
+          shippingDiscountPaise: data.result.shippingDiscountPaise || 0,
+          explanation: data.result.explanation || null,
+          freeGift: data.result.freeGift || null,
         });
-        setCouponMsg(`Applied ${data.result.couponCode} — saved ₹${data.result.discountRupees}`);
+        const msgParts = [`Applied ${data.result.couponCode}`];
+        if (data.result.discountPaise > 0) msgParts.push(`saved ₹${data.result.discountRupees}`);
+        if (data.result.shippingWaived) msgParts.push('free insured shipping unlocked');
+        if (data.result.freeGift?.title) msgParts.push(`gift: ${data.result.freeGift.title}`);
+        setCouponMsg(msgParts.join(' — '));
         setCouponInput('');
       }
     } catch {
@@ -1622,9 +1649,25 @@ export default function CheckoutPage() {
               </div>
 
               {appliedCoupon && (
-                <div className="flex justify-between text-emerald-700 font-medium">
-                  <span>Coupon ({appliedCoupon.couponCode})</span>
-                  <span>-{formatPrice(appliedCoupon.discountPaise)}</span>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-emerald-700 font-medium">
+                    <span>
+                      Coupon ({appliedCoupon.couponCode})
+                      {appliedCoupon.shippingWaived ? ' + Free Shipping' : ''}
+                    </span>
+                    <span>
+                      {appliedCoupon.discountPaise > 0
+                        ? `-${formatPrice(appliedCoupon.discountPaise)}`
+                        : appliedCoupon.freeGift
+                        ? 'Gift Included'
+                        : 'Applied'}
+                    </span>
+                  </div>
+                  {appliedCoupon.explanation && (
+                    <p className="text-[11px] text-emerald-700/90" data-testid="applied-coupon-explanation">
+                      {appliedCoupon.explanation}
+                    </p>
+                  )}
                 </div>
               )}
 

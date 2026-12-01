@@ -11,11 +11,13 @@ import {
 import {
   resolveContentTokens,
   isAnnouncementActiveAt,
+  isPromoBannerActiveAt,
   validatePlainTextContent,
   validateContentLinkPath,
 } from '@/lib/content-settings';
 import { AnnouncementBar } from '@/components/announcement-bar';
 import { HeroShowcase } from '@/components/hero-showcase';
+import { PromoBannerSpotlight } from '@/components/promo-banner-spotlight';
 import { CheckIcon, AlertCircleIcon, RefreshCwIcon } from '@/components/admin-icons';
 import { SparklesIcon } from '@/components/icons';
 import { humanizeRole } from '@/lib/human-labels';
@@ -100,6 +102,8 @@ export default function AdminContentClient() {
   const [lookbookNotes, setLookbookNotes] = useState('');
   const [uploadingLookbook, setUploadingLookbook] = useState(false);
   const [restoringLookbookId, setRestoringLookbookId] = useState<string | null>(null);
+  const [uploadingBannerTarget, setUploadingBannerTarget] = useState<'desktop' | 'mobile' | null>(null);
+  const [bannerUploadFeedback, setBannerUploadFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [lookbookFeedback, setLookbookFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadLookbook = async () => {
@@ -133,6 +137,16 @@ export default function AdminContentClient() {
         heroPrimaryCtaPath: data.settings.heroPrimaryCtaPath,
         heroSecondaryCtaLabel: data.settings.heroSecondaryCtaLabel,
         heroSecondaryCtaPath: data.settings.heroSecondaryCtaPath,
+        promoBannerEnabled: Boolean(data.settings.promoBannerEnabled),
+        promoBannerEyebrow: data.settings.promoBannerEyebrow ?? DEFAULT_STOREFRONT_CONTENT.promoBannerEyebrow,
+        promoBannerTitle: data.settings.promoBannerTitle ?? DEFAULT_STOREFRONT_CONTENT.promoBannerTitle,
+        promoBannerSubtitle: data.settings.promoBannerSubtitle ?? DEFAULT_STOREFRONT_CONTENT.promoBannerSubtitle,
+        promoBannerDesktopImageUrl: data.settings.promoBannerDesktopImageUrl || '',
+        promoBannerMobileImageUrl: data.settings.promoBannerMobileImageUrl || '',
+        promoBannerCtaLabel: data.settings.promoBannerCtaLabel ?? DEFAULT_STOREFRONT_CONTENT.promoBannerCtaLabel,
+        promoBannerCtaPath: data.settings.promoBannerCtaPath ?? DEFAULT_STOREFRONT_CONTENT.promoBannerCtaPath,
+        promoBannerStartsAt: data.settings.promoBannerStartsAt || '',
+        promoBannerEndsAt: data.settings.promoBannerEndsAt || '',
         contentEditorRoles: data.settings.contentEditorRoles || ['SUPER_ADMIN', 'STORE_MANAGER'],
       };
       setCanEdit(Boolean(data.canEdit));
@@ -315,8 +329,71 @@ export default function AdminContentClient() {
         errs.announcementEndsAt = 'End date/time must be after start date/time.';
       }
     }
+
+    try {
+      validatePlainTextContent(form.promoBannerTitle, 'Promotional banner headline', CONTENT_FIELD_LIMITS.promoBannerTitle, defaults.promoBannerTitle);
+    } catch (e: unknown) {
+      errs.promoBannerTitle = e instanceof Error ? e.message : 'Invalid headline.';
+    }
+    try {
+      validatePlainTextContent(form.promoBannerSubtitle, 'Promotional banner subtitle', CONTENT_FIELD_LIMITS.promoBannerSubtitle, '');
+    } catch (e: unknown) {
+      errs.promoBannerSubtitle = e instanceof Error ? e.message : 'Invalid subtitle.';
+    }
+    try {
+      validateContentLinkPath(form.promoBannerCtaPath, 'Promotional banner CTA path', {
+        allowHttps: false,
+        allowEmpty: true,
+        fallbackValue: defaults.promoBannerCtaPath,
+      });
+    } catch (e: unknown) {
+      errs.promoBannerCtaPath = e instanceof Error ? e.message : 'Invalid CTA link.';
+    }
+    if (form.promoBannerStartsAt && form.promoBannerEndsAt) {
+      if (new Date(form.promoBannerEndsAt).getTime() <= new Date(form.promoBannerStartsAt).getTime()) {
+        errs.promoBannerEndsAt = 'Banner end date/time must be after start date/time.';
+      }
+    }
     return errs;
   }, [form, defaults]);
+
+  const handleUploadBannerImage = async (target: 'desktop' | 'mobile', file: File | undefined) => {
+    if (!file || !canEdit) return;
+    setUploadingBannerTarget(target);
+    setBannerUploadFeedback(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const uploadRes = await uploadMediaFormData('/api/admin/media/upload', fd);
+      if (!uploadRes.ok) {
+        setBannerUploadFeedback({ type: 'error', text: uploadRes.error });
+        return;
+      }
+      const imageObj = uploadRes.data.image as { url?: string } | undefined;
+      if (!imageObj?.url) {
+        setBannerUploadFeedback({ type: 'error', text: 'Upload succeeded but returned no image URL.' });
+        return;
+      }
+      const uploadedUrl = String(imageObj.url);
+      setForm((prev) => ({
+        ...prev,
+        ...(target === 'desktop'
+          ? { promoBannerDesktopImageUrl: uploadedUrl }
+          : { promoBannerMobileImageUrl: uploadedUrl }),
+      }));
+      setBannerUploadFeedback({
+        type: 'success',
+        text: `${target === 'desktop' ? 'Desktop' : 'Mobile'} banner image uploaded cleanly. Click Save & Publish Content to apply live.`,
+      });
+    } catch (err: unknown) {
+      setBannerUploadFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not upload banner image.',
+      });
+    } finally {
+      setUploadingBannerTarget(null);
+    }
+  };
 
   const hasValidationErrors = Object.keys(fieldErrors).length > 0;
 
@@ -843,7 +920,237 @@ export default function AdminContentClient() {
           </div>
         </section>
 
-        {/* Card 3: Trust Pointers */}
+        {/* Card 3: Promotional Banner Studio */}
+        <section
+          data-testid="promo-banner-studio-card"
+          className="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 space-y-5 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-4">
+            <div>
+              <h2 className="font-serif text-lg font-bold text-stone-900">Promotional Banner Studio</h2>
+              <p className="text-xs text-stone-600">
+                Schedule seasonal spotlight banners with optional desktop/mobile photography and direct campaign CTAs.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2.5 min-h-[44px] cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="promo-banner-enabled"
+                disabled={!canEdit}
+                checked={form.promoBannerEnabled}
+                onChange={(e) => setForm({ ...form, promoBannerEnabled: e.target.checked })}
+                className="w-5 h-5 accent-brand-maroon rounded"
+              />
+              <span className="text-xs font-semibold text-stone-800">Show Promotional Banner</span>
+            </label>
+          </div>
+
+          {bannerUploadFeedback && (
+            <div
+              role="status"
+              className={`p-3 rounded-lg border text-xs font-medium ${
+                bannerUploadFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}
+            >
+              {bannerUploadFeedback.text}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <label htmlFor="promoBannerEyebrow" className="text-xs font-semibold text-stone-800 block">
+                Eyebrow Tag
+              </label>
+              <input
+                id="promoBannerEyebrow"
+                type="text"
+                disabled={!canEdit}
+                maxLength={CONTENT_FIELD_LIMITS.promoBannerEyebrow}
+                value={form.promoBannerEyebrow}
+                onChange={(e) => setForm({ ...form, promoBannerEyebrow: e.target.value })}
+                data-testid="promo-banner-eyebrow-input"
+                className="w-full px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm border border-stone-300 rounded-lg bg-white text-stone-900"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="promoBannerCtaLabel" className="text-xs font-semibold text-stone-800 block">
+                CTA Button Label
+              </label>
+              <input
+                id="promoBannerCtaLabel"
+                type="text"
+                disabled={!canEdit}
+                maxLength={CONTENT_FIELD_LIMITS.promoBannerCtaLabel}
+                value={form.promoBannerCtaLabel}
+                onChange={(e) => setForm({ ...form, promoBannerCtaLabel: e.target.value })}
+                data-testid="promo-banner-cta-label-input"
+                className="w-full px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm border border-stone-300 rounded-lg bg-white text-stone-900"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="promoBannerTitle" className="text-xs font-semibold text-stone-800 block">
+              Banner Headline
+            </label>
+            <input
+              id="promoBannerTitle"
+              type="text"
+              disabled={!canEdit}
+              maxLength={CONTENT_FIELD_LIMITS.promoBannerTitle}
+              value={form.promoBannerTitle}
+              onChange={(e) => setForm({ ...form, promoBannerTitle: e.target.value })}
+              data-testid="promo-banner-title-input"
+              className="w-full px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm border border-stone-300 rounded-lg bg-white text-stone-900"
+            />
+            {fieldErrors.promoBannerTitle && (
+              <p role="alert" className="text-xs text-red-700 font-medium">{fieldErrors.promoBannerTitle}</p>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="promoBannerSubtitle" className="text-xs font-semibold text-stone-800 block">
+              Banner Subtitle (supports dynamic tokens)
+            </label>
+            <textarea
+              id="promoBannerSubtitle"
+              rows={2}
+              disabled={!canEdit}
+              maxLength={CONTENT_FIELD_LIMITS.promoBannerSubtitle}
+              value={form.promoBannerSubtitle}
+              onChange={(e) => setForm({ ...form, promoBannerSubtitle: e.target.value })}
+              data-testid="promo-banner-subtitle-input"
+              className="w-full px-3.5 py-2.5 text-base sm:text-sm border border-stone-300 rounded-lg bg-white text-stone-900"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="space-y-1">
+              <label htmlFor="promoBannerCtaPath" className="text-xs font-semibold text-stone-800 block">
+                CTA Destination Path
+              </label>
+              <input
+                id="promoBannerCtaPath"
+                type="text"
+                disabled={!canEdit}
+                value={form.promoBannerCtaPath}
+                onChange={(e) => setForm({ ...form, promoBannerCtaPath: e.target.value })}
+                data-testid="promo-banner-cta-path-input"
+                className="w-full px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm border border-stone-300 rounded-lg bg-white text-stone-900"
+              />
+              {fieldErrors.promoBannerCtaPath && (
+                <p role="alert" className="text-xs text-red-700 font-medium">{fieldErrors.promoBannerCtaPath}</p>
+              )}
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="promoBannerStartsAt" className="text-xs font-semibold text-stone-800 block">
+                Schedule Start (IST)
+              </label>
+              <input
+                id="promoBannerStartsAt"
+                type="datetime-local"
+                disabled={!canEdit}
+                value={isoToIstLocalInput(form.promoBannerStartsAt)}
+                onChange={(e) => setForm({ ...form, promoBannerStartsAt: istLocalInputToIso(e.target.value) })}
+                className="w-full px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm border border-stone-300 rounded-lg bg-white text-stone-900"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="promoBannerEndsAt" className="text-xs font-semibold text-stone-800 block">
+                Schedule End (IST)
+              </label>
+              <input
+                id="promoBannerEndsAt"
+                type="datetime-local"
+                disabled={!canEdit}
+                value={isoToIstLocalInput(form.promoBannerEndsAt)}
+                onChange={(e) => setForm({ ...form, promoBannerEndsAt: istLocalInputToIso(e.target.value) })}
+                className="w-full px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm border border-stone-300 rounded-lg bg-white text-stone-900"
+              />
+              {fieldErrors.promoBannerEndsAt && (
+                <p role="alert" className="text-xs text-red-700 font-medium">{fieldErrors.promoBannerEndsAt}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-stone-800">Desktop Banner Image (Optional)</span>
+                {form.promoBannerDesktopImageUrl && canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, promoBannerDesktopImageUrl: '' })}
+                    className="text-xs text-rose-700 font-semibold hover:underline"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <input
+                type="text"
+                disabled={!canEdit}
+                value={form.promoBannerDesktopImageUrl}
+                onChange={(e) => setForm({ ...form, promoBannerDesktopImageUrl: e.target.value })}
+                placeholder="/api/media/... or /images/..."
+                data-testid="promo-banner-desktop-url-input"
+                className="w-full px-3 py-2 text-xs font-mono border border-stone-300 rounded bg-white"
+              />
+              {canEdit && (
+                <label className="inline-flex items-center justify-center min-h-[40px] px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-800 text-xs font-semibold hover:bg-brand-cream cursor-pointer">
+                  <span>{uploadingBannerTarget === 'desktop' ? 'Uploading...' : 'Upload Desktop Image'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    data-testid="promo-banner-desktop-file-input"
+                    onChange={(e) => handleUploadBannerImage('desktop', e.target.files?.[0])}
+                  />
+                </label>
+              )}
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-stone-800">Mobile Banner Image (Optional)</span>
+                {form.promoBannerMobileImageUrl && canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, promoBannerMobileImageUrl: '' })}
+                    className="text-xs text-rose-700 font-semibold hover:underline"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <input
+                type="text"
+                disabled={!canEdit}
+                value={form.promoBannerMobileImageUrl}
+                onChange={(e) => setForm({ ...form, promoBannerMobileImageUrl: e.target.value })}
+                placeholder="/api/media/... or /images/..."
+                data-testid="promo-banner-mobile-url-input"
+                className="w-full px-3 py-2 text-xs font-mono border border-stone-300 rounded bg-white"
+              />
+              {canEdit && (
+                <label className="inline-flex items-center justify-center min-h-[40px] px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-800 text-xs font-semibold hover:bg-brand-cream cursor-pointer">
+                  <span>{uploadingBannerTarget === 'mobile' ? 'Uploading...' : 'Upload Mobile Image'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    data-testid="promo-banner-mobile-file-input"
+                    onChange={(e) => handleUploadBannerImage('mobile', e.target.files?.[0])}
+                  />
+                </label>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Card 4: Trust Pointers */}
         <section className="bg-stone-50 rounded-2xl border border-stone-200 p-5 space-y-2">
           <h2 className="font-serif text-base font-bold text-stone-900">
             Trust Pillars &amp; Dispatch Promises
@@ -1092,6 +1399,18 @@ export default function AdminContentClient() {
               secondaryCtaPath: form.heroSecondaryCtaPath || defaults.heroSecondaryCtaPath,
             }}
           />
+          {isPromoBannerActiveAt(form) && (
+            <PromoBannerSpotlight
+              eyebrow={resolveContentTokens(form.promoBannerEyebrow, tokenValues)}
+              title={resolveContentTokens(form.promoBannerTitle, tokenValues)}
+              subtitle={resolveContentTokens(form.promoBannerSubtitle, tokenValues)}
+              desktopImageUrl={form.promoBannerDesktopImageUrl}
+              mobileImageUrl={form.promoBannerMobileImageUrl}
+              ctaLabel={resolveContentTokens(form.promoBannerCtaLabel, tokenValues)}
+              ctaPath={form.promoBannerCtaPath}
+              compactPreview={true}
+            />
+          )}
         </div>
       </section>
 

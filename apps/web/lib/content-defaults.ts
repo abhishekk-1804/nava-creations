@@ -10,6 +10,16 @@ export interface StorefrontContentSettings {
   heroPrimaryCtaPath: string;
   heroSecondaryCtaLabel: string;
   heroSecondaryCtaPath: string;
+  promoBannerEnabled: boolean;
+  promoBannerEyebrow: string;
+  promoBannerTitle: string;
+  promoBannerSubtitle: string;
+  promoBannerDesktopImageUrl: string;
+  promoBannerMobileImageUrl: string;
+  promoBannerCtaLabel: string;
+  promoBannerCtaPath: string;
+  promoBannerStartsAt: string;
+  promoBannerEndsAt: string;
   contentEditorRoles: string[];
 }
 
@@ -22,6 +32,11 @@ export const CONTENT_FIELD_LIMITS = {
   heroPrimaryCtaPath: 140,
   heroSecondaryCtaLabel: 30,
   heroSecondaryCtaPath: 140,
+  promoBannerEyebrow: 50,
+  promoBannerTitle: 100,
+  promoBannerSubtitle: 220,
+  promoBannerCtaLabel: 36,
+  promoBannerCtaPath: 140,
 } as const;
 
 export const ALLOWED_CONTENT_TOKENS = [
@@ -49,6 +64,17 @@ export const DEFAULT_STOREFRONT_CONTENT: StorefrontContentSettings = {
   heroPrimaryCtaPath: '/shop',
   heroSecondaryCtaLabel: 'Bridal Edit 2026',
   heroSecondaryCtaPath: '/collections/bridal-edit-2026',
+  promoBannerEnabled: false,
+  promoBannerEyebrow: 'Seasonal Atelier Spotlight',
+  promoBannerTitle: 'Handcrafted Bridal Chuda & Kundan Sets — Custom Fitted to Size 2.2–2.10',
+  promoBannerSubtitle:
+    'Insured Pan-India delivery from our Bengaluru studio with free shipping above {freeShippingThreshold}.',
+  promoBannerDesktopImageUrl: '',
+  promoBannerMobileImageUrl: '',
+  promoBannerCtaLabel: 'Shop Bridal Collection',
+  promoBannerCtaPath: '/collections/bridal-edit-2026',
+  promoBannerStartsAt: '',
+  promoBannerEndsAt: '',
   contentEditorRoles: ['SUPER_ADMIN', 'STORE_MANAGER'],
 };
 

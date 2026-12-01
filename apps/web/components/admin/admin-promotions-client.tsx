@@ -7,21 +7,58 @@ import {
   type ResponsiveColumn,
 } from '@/components/admin/admin-responsive-table';
 
+import type { PromoKind, PromoRulesConfig, StackingMode } from '@nava/domain';
+import type { CampaignDto } from '@/lib/campaign-service';
+import { AdminCampaignsTab } from '@/components/admin/admin-campaigns-tab';
+import { AdminCouponSimulatorTab } from '@/components/admin/admin-coupon-simulator-tab';
+
 interface CouponRow {
   id: string;
+  campaignId?: string | null;
   code: string;
+  title?: string | null;
   description: string;
   type: 'PERCENTAGE' | 'FLAT_AMOUNT';
+  promoKind?: PromoKind;
   value: number;
   minOrderPaise: number;
   maxDiscountPaise?: number | null;
   isActive: boolean;
   usageCount: number;
   usageLimit?: number | null;
+  perCustomerLimit?: number | null;
+  stackingMode?: StackingMode;
+  autoApply?: boolean;
+  firstOrderOnly?: boolean;
+  eligiblePaymentMethods?: string[];
+  rulesConfig?: PromoRulesConfig | null;
+  marginFloorPct?: number;
+  marginOverrideReason?: string | null;
   validFrom?: string | null;
   validUntil?: string | null;
   computedStatus: CouponComputedStatus;
 }
+
+const PROMO_KIND_OPTIONS: Array<{ value: PromoKind; label: string }> = [
+  { value: 'PERCENTAGE', label: 'Percentage Off (%)' },
+  { value: 'FLAT_AMOUNT', label: 'Flat Rupee Off (₹)' },
+  { value: 'CAPPED_PERCENTAGE', label: 'Capped % Off' },
+  { value: 'TIERED_SPEND', label: 'Tiered Spend Offer' },
+  { value: 'FIRST_ORDER', label: 'First-Order Welcome' },
+  { value: 'VIP_SEGMENT', label: 'VIP / Repeat Segment' },
+  { value: 'CATEGORY_DISCOUNT', label: 'Category Specific' },
+  { value: 'COLLECTION_DISCOUNT', label: 'Collection Specific' },
+  { value: 'PRODUCT_DISCOUNT', label: 'Product / SKU Specific' },
+  { value: 'BOGO', label: 'Buy X Get Y (BOGO)' },
+  { value: 'BUNDLE_DISCOUNT', label: 'Bundle Multi-Piece Offer' },
+  { value: 'FREE_GIFT_THRESHOLD', label: 'Free Gift on Threshold' },
+  { value: 'FREE_SHIPPING', label: 'Free Insured Shipping' },
+  { value: 'PREPAID_UPI_INCENTIVE', label: 'UPI Prepaid Only Incentive' },
+  { value: 'GIFT_VOUCHER', label: 'Store Gift Voucher' },
+  { value: 'REFERRAL_COUPON', label: 'Friend Referral Code' },
+  { value: 'AUTO_CART', label: 'Auto-Apply Cart Offer' },
+  { value: 'BULK_EXTRA', label: 'Extra Trade/Bulk Tier' },
+];
 
 const FILTER_TABS: { value: 'ALL' | CouponComputedStatus; label: string }[] = [
   { value: 'ALL', label: 'All' },
@@ -70,7 +107,9 @@ function formatIstShort(iso?: string | null): string {
 }
 
 export default function AdminPromotionsPage() {
+  const [activeTab, setActiveTab] = useState<'coupons' | 'campaigns' | 'simulator'>('coupons');
   const [coupons, setCoupons] = useState<CouponRow[]>([]);
+  const [campaigns, setCampaigns] = useState<CampaignDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'ALL' | CouponComputedStatus>('ALL');
   const [search, setSearch] = useState('');
@@ -82,16 +121,44 @@ export default function AdminPromotionsPage() {
   const [modalMode, setModalMode] = useState<'create' | 'edit' | 'duplicate' | null>(null);
   const [editingCouponId, setEditingCouponId] = useState<string | null>(null);
   const [code, setCode] = useState('');
+  const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [campaignId, setCampaignId] = useState('');
   const [type, setType] = useState<'PERCENTAGE' | 'FLAT_AMOUNT'>('PERCENTAGE');
+  const [promoKind, setPromoKind] = useState<PromoKind>('PERCENTAGE');
   const [valueInput, setValueInput] = useState('');
   const [minOrderRupees, setMinOrderRupees] = useState('');
   const [maxDiscountRupees, setMaxDiscountRupees] = useState('');
   const [usageLimit, setUsageLimit] = useState('');
+  const [perCustomerLimit, setPerCustomerLimit] = useState('');
+  const [stackingMode, setStackingMode] = useState<StackingMode>('EXCLUSIVE');
+  const [autoApply, setAutoApply] = useState(false);
+  const [firstOrderOnly, setFirstOrderOnly] = useState(false);
+  const [upiOnly, setUpiOnly] = useState(false);
+  const [marginFloorPct, setMarginFloorPct] = useState('15');
+  const [marginOverrideReason, setMarginOverrideReason] = useState('');
+  const [bogoBuyQty, setBogoBuyQty] = useState('2');
+  const [bogoGetQty, setBogoGetQty] = useState('1');
+  const [bogoDiscountPct, setBogoDiscountPct] = useState('100');
+  const [freeGiftTitle, setFreeGiftTitle] = useState('');
   const [validFrom, setValidFrom] = useState('');
   const [validUntil, setValidUntil] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const fetchCampaigns = useCallback(async () => {
+    try {
+      const sp = new URLSearchParams();
+      if (includeTestData) sp.set('includeTestData', 'true');
+      const res = await fetch(`/api/admin/campaigns?${sp.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        setCampaigns(data.campaigns || []);
+      }
+    } catch {
+      // handled gracefully
+    }
+  }, [includeTestData]);
 
   const fetchCoupons = useCallback(async () => {
     setLoading(true);
@@ -122,18 +189,33 @@ export default function AdminPromotionsPage() {
 
   useEffect(() => {
     fetchCoupons();
-  }, [fetchCoupons]);
+    fetchCampaigns();
+  }, [fetchCoupons, fetchCampaigns]);
 
   const openCreateModal = () => {
     setModalMode('create');
     setEditingCouponId(null);
     setCode('');
+    setTitle('');
     setDescription('');
+    setCampaignId('');
     setType('PERCENTAGE');
+    setPromoKind('PERCENTAGE');
     setValueInput('');
     setMinOrderRupees('');
     setMaxDiscountRupees('');
     setUsageLimit('');
+    setPerCustomerLimit('');
+    setStackingMode('EXCLUSIVE');
+    setAutoApply(false);
+    setFirstOrderOnly(false);
+    setUpiOnly(false);
+    setMarginFloorPct('15');
+    setMarginOverrideReason('');
+    setBogoBuyQty('2');
+    setBogoGetQty('1');
+    setBogoDiscountPct('100');
+    setFreeGiftTitle('');
     setValidFrom('');
     setValidUntil('');
   };
@@ -142,14 +224,28 @@ export default function AdminPromotionsPage() {
     setModalMode(mode);
     setEditingCouponId(mode === 'edit' ? c.id : null);
     setCode(mode === 'duplicate' ? `${c.code}_COPY` : c.code);
+    setTitle(c.title || '');
     setDescription(c.description || '');
+    setCampaignId(c.campaignId || '');
     setType(c.type);
+    setPromoKind(c.promoKind || c.type);
     setValueInput(c.type === 'PERCENTAGE' ? String(c.value) : String(Math.round(c.value / 100)));
     setMinOrderRupees(c.minOrderPaise ? String(Math.round(c.minOrderPaise / 100)) : '0');
     setMaxDiscountRupees(
       c.maxDiscountPaise ? String(Math.round(c.maxDiscountPaise / 100)) : ''
     );
     setUsageLimit(c.usageLimit ? String(c.usageLimit) : '');
+    setPerCustomerLimit(c.perCustomerLimit ? String(c.perCustomerLimit) : '');
+    setStackingMode(c.stackingMode || 'EXCLUSIVE');
+    setAutoApply(Boolean(c.autoApply));
+    setFirstOrderOnly(Boolean(c.firstOrderOnly));
+    setUpiOnly(Boolean(c.eligiblePaymentMethods?.includes('UPI_MERCHANT_QR')));
+    setMarginFloorPct(String(c.marginFloorPct ?? 15));
+    setMarginOverrideReason(c.marginOverrideReason || '');
+    setBogoBuyQty(String(c.rulesConfig?.buyQty ?? 2));
+    setBogoGetQty(String(c.rulesConfig?.getQty ?? 1));
+    setBogoDiscountPct(String(c.rulesConfig?.getDiscountPct ?? 100));
+    setFreeGiftTitle(c.rulesConfig?.freeGiftTitle || '');
     setValidFrom(toDateTimeLocal(c.validFrom));
     setValidUntil(toDateTimeLocal(c.validUntil));
   };
@@ -160,7 +256,7 @@ export default function AdminPromotionsPage() {
     setMessage(null);
 
     try {
-      const numericValue = Number(valueInput);
+      const numericValue = Number(valueInput || (promoKind === 'FREE_SHIPPING' || promoKind === 'FREE_GIFT_THRESHOLD' ? 0 : 10));
       const value =
         type === 'PERCENTAGE' ? Math.round(numericValue) : Math.round(numericValue * 100);
       const minOrderPaise = minOrderRupees ? Math.round(Number(minOrderRupees) * 100) : 0;
@@ -168,21 +264,46 @@ export default function AdminPromotionsPage() {
         ? Math.round(Number(maxDiscountRupees) * 100)
         : null;
       const limit = usageLimit ? Math.round(Number(usageLimit)) : null;
+      const customerCap = perCustomerLimit ? Math.round(Number(perCustomerLimit)) : null;
+
+      const rulesConfig: PromoRulesConfig | null =
+        promoKind === 'BOGO'
+          ? {
+              buyQty: Math.max(1, Number(bogoBuyQty || 2)),
+              getQty: Math.max(1, Number(bogoGetQty || 1)),
+              getDiscountPct: Math.min(100, Math.max(1, Number(bogoDiscountPct || 100))),
+            }
+          : promoKind === 'FREE_GIFT_THRESHOLD'
+          ? { freeGiftTitle: freeGiftTitle.trim() || 'Complimentary Bangle Care Pouch', freeGiftSku: 'NAVA-GIFT-CARE' }
+          : null;
+
+      const commonPayload = {
+        campaignId: campaignId || null,
+        title: title.trim() || null,
+        description: description.trim(),
+        type,
+        promoKind,
+        value,
+        minOrderPaise,
+        maxDiscountPaise,
+        usageLimit: limit,
+        perCustomerLimit: customerCap,
+        stackingMode,
+        autoApply,
+        firstOrderOnly: firstOrderOnly || promoKind === 'FIRST_ORDER',
+        eligiblePaymentMethods: upiOnly || promoKind === 'PREPAID_UPI_INCENTIVE' ? ['UPI_MERCHANT_QR'] : [],
+        rulesConfig,
+        marginFloorPct: Number(marginFloorPct || 15),
+        marginOverrideReason: marginOverrideReason.trim() || null,
+        validFrom: istDateTimeLocalToIso(validFrom),
+        validUntil: istDateTimeLocalToIso(validUntil),
+      };
 
       if (modalMode === 'edit' && editingCouponId) {
         const res = await fetch(`/api/admin/promotions/${editingCouponId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            description: description.trim(),
-            type,
-            value,
-            minOrderPaise,
-            maxDiscountPaise,
-            usageLimit: limit,
-            validFrom: istDateTimeLocalToIso(validFrom),
-            validUntil: istDateTimeLocalToIso(validUntil),
-          }),
+          body: JSON.stringify(commonPayload),
         });
         const data = await res.json();
         if (!res.ok) {
@@ -197,15 +318,8 @@ export default function AdminPromotionsPage() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            ...commonPayload,
             code: code.trim().toUpperCase(),
-            description: description.trim(),
-            type,
-            value,
-            minOrderPaise,
-            maxDiscountPaise,
-            usageLimit: limit,
-            validFrom: istDateTimeLocalToIso(validFrom),
-            validUntil: istDateTimeLocalToIso(validUntil),
           }),
         });
         const data = await res.json();
@@ -367,9 +481,9 @@ export default function AdminPromotionsPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl font-bold text-stone-900">Promotions &amp; Coupons</h1>
+          <h1 className="font-serif text-2xl font-bold text-stone-900">Promotions, Campaigns &amp; Coupons</h1>
           <p className="text-[13px] text-stone-600 mt-1">
-            Create timed festival offers, track redemption limits, edit active codes, and duplicate seasonal campaigns.
+            Create timed festival offers, manage tracked marketing campaigns, test rules safely in the simulator, and enforce COGS margin floors.
           </p>
         </div>
         <button
@@ -381,6 +495,59 @@ export default function AdminPromotionsPage() {
           + Create Coupon
         </button>
       </div>
+
+      {/* Workspace Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 pb-3">
+        <button
+          type="button"
+          data-testid="tab-promotions-coupons"
+          onClick={() => setActiveTab('coupons')}
+          className={`min-h-[40px] px-4 py-2 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
+            activeTab === 'coupons'
+              ? 'bg-brand-maroon text-white'
+              : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
+          }`}
+        >
+          Coupons &amp; Rules ({totalCount})
+        </button>
+        <button
+          type="button"
+          data-testid="tab-promotions-campaigns"
+          onClick={() => setActiveTab('campaigns')}
+          className={`min-h-[40px] px-4 py-2 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
+            activeTab === 'campaigns'
+              ? 'bg-brand-maroon text-white'
+              : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
+          }`}
+        >
+          Campaigns Hub ({campaigns.length})
+        </button>
+        <button
+          type="button"
+          data-testid="tab-promotions-simulator"
+          onClick={() => setActiveTab('simulator')}
+          className={`min-h-[40px] px-4 py-2 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer ${
+            activeTab === 'simulator'
+              ? 'bg-brand-maroon text-white'
+              : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
+          }`}
+        >
+          Coupon Simulator
+        </button>
+      </div>
+
+      {activeTab === 'campaigns' && (
+        <AdminCampaignsTab
+          campaigns={campaigns}
+          includeTestData={includeTestData}
+          onRefresh={fetchCampaigns}
+        />
+      )}
+
+      {activeTab === 'simulator' && <AdminCouponSimulatorTab coupons={coupons} />}
+
+      {activeTab === 'coupons' && (
+        <>
 
       {message && (
         <div
@@ -536,13 +703,15 @@ export default function AdminPromotionsPage() {
           </button>
         </div>
       </div>
+        </>
+      )}
 
       {/* Create / Edit / Duplicate Modal */}
       {modalMode && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div
             data-testid="coupon-editor-modal"
-            className="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden border border-stone-200 my-auto"
+            className="bg-white rounded-xl shadow-2xl max-w-2xl w-full overflow-hidden border border-stone-200 my-auto max-h-[90vh] overflow-y-auto"
           >
             <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between">
               <h3 className="font-serif text-lg font-bold text-stone-900">
@@ -681,6 +850,136 @@ export default function AdminPromotionsPage() {
                     onChange={(e) => setValidUntil(e.target.value)}
                     data-testid="coupon-valid-until-input"
                     className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-lg bg-stone-50 border border-stone-200 space-y-3">
+                <div className="font-semibold text-stone-900">Advanced Rules, Campaign Link &amp; Margin Guardrail</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-stone-800 mb-1">Promotion Archetype</label>
+                    <select
+                      value={promoKind}
+                      onChange={(e) => setPromoKind(e.target.value as PromoKind)}
+                      data-testid="coupon-promo-kind-select"
+                      className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white min-h-[42px]"
+                    >
+                      {PROMO_KIND_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-stone-800 mb-1">Campaign Link</label>
+                    <select
+                      value={campaignId}
+                      onChange={(e) => setCampaignId(e.target.value)}
+                      data-testid="coupon-campaign-select"
+                      className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white min-h-[42px]"
+                    >
+                      <option value="">Standalone (No Campaign)</option>
+                      {campaigns.map((camp) => (
+                        <option key={camp.id} value={camp.id}>{camp.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold text-stone-800 mb-1">Per-Customer Cap</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={perCustomerLimit}
+                      onChange={(e) => setPerCustomerLimit(e.target.value)}
+                      placeholder="Unlimited"
+                      data-testid="coupon-per-customer-limit-input"
+                      className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-stone-800 mb-1">Stacking Mode</label>
+                    <select
+                      value={stackingMode}
+                      onChange={(e) => setStackingMode(e.target.value as StackingMode)}
+                      className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white min-h-[42px]"
+                    >
+                      <option value="EXCLUSIVE">Exclusive (1 per order)</option>
+                      <option value="STACKABLE">Stackable</option>
+                      <option value="PRIORITY_HIGHEST">Priority Highest</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-stone-800 mb-1">Margin Floor (%)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="80"
+                      value={marginFloorPct}
+                      onChange={(e) => setMarginFloorPct(e.target.value)}
+                      className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
+                    />
+                  </div>
+                </div>
+
+                {promoKind === 'BOGO' && (
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <div>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">Buy Qty</label>
+                      <input type="number" min="1" value={bogoBuyQty} onChange={(e) => setBogoBuyQty(e.target.value)} className="w-full border border-stone-300 rounded px-2 py-1.5 bg-white" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">Get Qty</label>
+                      <input type="number" min="1" value={bogoGetQty} onChange={(e) => setBogoGetQty(e.target.value)} className="w-full border border-stone-300 rounded px-2 py-1.5 bg-white" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">Get Off (%)</label>
+                      <input type="number" min="1" max="100" value={bogoDiscountPct} onChange={(e) => setBogoDiscountPct(e.target.value)} className="w-full border border-stone-300 rounded px-2 py-1.5 bg-white" />
+                    </div>
+                  </div>
+                )}
+
+                {promoKind === 'FREE_GIFT_THRESHOLD' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Free Gift Title</label>
+                    <input
+                      type="text"
+                      value={freeGiftTitle}
+                      onChange={(e) => setFreeGiftTitle(e.target.value)}
+                      placeholder="Complimentary Silk Bangle Pouch"
+                      className="w-full border border-stone-300 rounded px-3 py-1.5 bg-white"
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-4 pt-1">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={firstOrderOnly} onChange={(e) => setFirstOrderOnly(e.target.checked)} className="h-4 w-4 accent-brand-maroon" />
+                    <span>First-Order Only</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={upiOnly} onChange={(e) => setUpiOnly(e.target.checked)} className="h-4 w-4 accent-brand-maroon" />
+                    <span>UPI Prepaid Only</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={autoApply} onChange={(e) => setAutoApply(e.target.checked)} className="h-4 w-4 accent-brand-maroon" />
+                    <span>Auto-Apply Candidate</span>
+                  </label>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Super Admin Margin Override Reason (only needed if discount goes below floor %)
+                  </label>
+                  <input
+                    type="text"
+                    value={marginOverrideReason}
+                    onChange={(e) => setMarginOverrideReason(e.target.value)}
+                    placeholder="Optional override justification"
+                    data-testid="coupon-margin-override-reason"
+                    className="w-full text-xs border border-stone-300 rounded px-3 py-1.5 bg-white"
                   />
                 </div>
               </div>

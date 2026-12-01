@@ -3,10 +3,11 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { CatalogService } from '@/lib/catalog-service';
 import { SettingsService } from '@/lib/settings-service';
-import { DEFAULT_STOREFRONT_CONTENT, resolveContentTokens } from '@/lib/content-settings';
+import { DEFAULT_STOREFRONT_CONTENT, isPromoBannerActiveAt, resolveContentTokens } from '@/lib/content-settings';
 import { isActiveLookbookAvailable } from '@/lib/lookbook-utils';
 import { ProductCard } from '@/components/product-card';
 import { HeroShowcase } from '@/components/hero-showcase';
+import { PromoBannerSpotlight } from '@/components/promo-banner-spotlight';
 import { HomeBangleSizingStrip } from '@/components/home-bangle-sizing-strip';
 import { BridalEditBanner } from '@/components/bridal-edit-banner';
 import { CraftsmanshipSection } from '@/components/craftsmanship-section';
@@ -92,6 +93,19 @@ export default async function HomePage() {
     <div className="space-y-14 sm:space-y-20 pb-0">
       {/* Elevated Editorial Hero with Arched Luxury Showcase Card */}
       <HeroShowcase content={heroContent} />
+
+      {/* Scheduled Promotional Banner Spotlight */}
+      {isPromoBannerActiveAt(settings) && (
+        <PromoBannerSpotlight
+          eyebrow={resolveContentTokens(settings.promoBannerEyebrow, settings)}
+          title={resolveContentTokens(settings.promoBannerTitle, settings)}
+          subtitle={resolveContentTokens(settings.promoBannerSubtitle, settings)}
+          desktopImageUrl={settings.promoBannerDesktopImageUrl}
+          mobileImageUrl={settings.promoBannerMobileImageUrl}
+          ctaLabel={resolveContentTokens(settings.promoBannerCtaLabel, settings)}
+          ctaPath={settings.promoBannerCtaPath}
+        />
+      )}
 
       {/* Interactive 30-Second Wrist Sizing Strip */}
       <HomeBangleSizingStrip />

@@ -446,24 +446,29 @@ model Order {
   companyName            String?       @map("company_name")
   gstin                  String?
   quoteId                    String?       @map("quote_id")
+  campaignId                 String?       @map("campaign_id")
   paymentConfigVersionId     String?       @map("payment_config_version_id")
   paymentInstructionSnapshot Json?         @map("payment_instruction_snapshot")
+  promotionSnapshot          Json?         @map("promotion_snapshot")
   isTestOrder                Boolean       @default(false) @map("is_test_order")
   createdAt              DateTime      @default(now()) @map("created_at")
   updatedAt              DateTime      @updatedAt @map("updated_at")
 
-  user           User?                  @relation(fields: [userId], references: [id], onDelete: SetNull)
-  coupon         Coupon?                @relation(fields: [couponId], references: [id], onDelete: SetNull)
-  items          OrderItem[]
-  payments       Payment[]
-  refunds        Refund[]
-  reservations   InventoryReservation[]
-  returnRequests ReturnRequest[]
+  user              User?                  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  coupon            Coupon?                @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  campaign          Campaign?              @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  items             OrderItem[]
+  payments          Payment[]
+  refunds           Refund[]
+  reservations      InventoryReservation[]
+  returnRequests    ReturnRequest[]
+  couponRedemptions CouponRedemption[]
 
   @@index([userId])
   @@index([status])
   @@index([paymentMethod])
   @@index([couponId])
+  @@index([campaignId])
   @@index([quoteId])
   @@index([isTestOrder])
   @@map("orders")
@@ -837,27 +842,110 @@ enum PromotionType {
   FLAT_AMOUNT
 }
 
-model Coupon {
-  id               String        @id @default(uuid())
-  code             String        @unique
-  description      String
-  type             PromotionType
-  value            Int // Percentage (e.g. 10 = 10%) or Flat Amount in Paise (e.g. 20000 = ₹200)
-  minOrderPaise    Int           @default(0) @map("min_order_paise")
-  maxDiscountPaise Int?          @map("max_discount_paise")
-  usageLimit       Int?          @map("usage_limit")
-  usageCount       Int           @default(0) @map("usage_count")
-  isActive         Boolean       @default(true) @map("is_active")
-  isTest           Boolean       @default(false) @map("is_test")
-  validFrom        DateTime?     @map("valid_from")
-  validUntil       DateTime?     @map("valid_until")
-  createdAt        DateTime      @default(now()) @map("created_at")
-  updatedAt        DateTime      @updatedAt @map("updated_at")
+// -----------------------------------------------------------------------------
+// Marketing Campaigns & Promotions Engine
+// -----------------------------------------------------------------------------
 
-  orders Order[]
+model Campaign {
+  id                    String    @id @default(uuid())
+  name                  String
+  slug                  String    @unique
+  description           String?
+  status                String    @default("DRAFT")
+  objective             String    @default("CONVERSIONS")
+  channelTags           String[]  @default([]) @map("channel_tags")
+  utmSource             String?   @map("utm_source")
+  utmMedium             String?   @map("utm_medium")
+  utmCampaign           String?   @map("utm_campaign")
+  landingUrl            String?   @map("landing_url")
+  bannerTitle           String?   @map("banner_title")
+  bannerSubtitle        String?   @map("banner_subtitle")
+  bannerDesktopImageUrl String?   @map("banner_desktop_image_url")
+  bannerMobileImageUrl  String?   @map("banner_mobile_image_url")
+  bannerCtaLabel        String?   @map("banner_cta_label")
+  bannerCtaHref         String?   @map("banner_cta_href")
+  budgetPaise           Int?      @map("budget_paise")
+  isTest                Boolean   @default(false) @map("is_test")
+  startsAt              DateTime? @map("starts_at")
+  endsAt                DateTime? @map("ends_at")
+  createdByUserId       String?   @map("created_by_user_id")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  coupons Coupon[]
+  orders  Order[]
+
+  @@index([status])
+  @@index([isTest])
+  @@map("campaigns")
+}
+
+model Coupon {
+  id                       String        @id @default(uuid())
+  campaignId               String?       @map("campaign_id")
+  code                     String        @unique
+  title                    String?
+  description              String
+  type                     PromotionType
+  promoKind                String        @default("PERCENTAGE") @map("promo_kind")
+  value                    Int // Percentage (e.g. 10 = 10%) or Flat Amount in Paise (e.g. 20000 = ₹200)
+  minOrderPaise            Int           @default(0) @map("min_order_paise")
+  maxDiscountPaise         Int?          @map("max_discount_paise")
+  usageLimit               Int?          @map("usage_limit")
+  usageCount               Int           @default(0) @map("usage_count")
+  perCustomerLimit         Int?          @map("per_customer_limit")
+  stackingMode             String        @default("EXCLUSIVE") @map("stacking_mode")
+  priority                 Int           @default(100)
+  autoApply                Boolean       @default(false) @map("auto_apply")
+  firstOrderOnly           Boolean       @default(false) @map("first_order_only")
+  eligiblePaymentMethods   String[]      @default([]) @map("eligible_payment_methods")
+  eligibleCategoryIds      String[]      @default([]) @map("eligible_category_ids")
+  eligibleCollectionIds    String[]      @default([]) @map("eligible_collection_ids")
+  eligibleProductIds       String[]      @default([]) @map("eligible_product_ids")
+  rulesConfig              Json?         @map("rules_config")
+  marginFloorPct           Int           @default(15) @map("margin_floor_pct")
+  marginOverrideApprovedBy String?       @map("margin_override_approved_by")
+  marginOverrideReason     String?       @map("margin_override_reason")
+  isActive                 Boolean       @default(true) @map("is_active")
+  isTest                   Boolean       @default(false) @map("is_test")
+  validFrom                DateTime?     @map("valid_from")
+  validUntil               DateTime?     @map("valid_until")
+  createdAt                DateTime      @default(now()) @map("created_at")
+  updatedAt                DateTime      @updatedAt @map("updated_at")
+
+  campaign    Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  orders      Order[]
+  redemptions CouponRedemption[]
 
   @@index([isTest])
+  @@index([campaignId])
+  @@index([autoApply, isActive])
   @@map("coupons")
+}
+
+model CouponRedemption {
+  id            String    @id @default(uuid())
+  couponId      String    @map("coupon_id")
+  orderId       String    @map("order_id")
+  userId        String?   @map("user_id")
+  customerPhone String?   @map("customer_phone")
+  customerEmail String?   @map("customer_email")
+  discountPaise Int       @map("discount_paise")
+  status        String    @default("APPLIED")
+  isTest        Boolean   @default(false) @map("is_test")
+  appliedAt     DateTime  @default(now()) @map("applied_at")
+  releasedAt    DateTime? @map("released_at")
+  releaseReason String?   @map("release_reason")
+
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([couponId, orderId])
+  @@index([couponId, status])
+  @@index([userId, status])
+  @@index([customerPhone, status])
+  @@index([orderId])
+  @@map("coupon_redemptions")
 }
 
 // -----------------------------------------------------------------------------

@@ -950,6 +950,83 @@ export class SettingsService {
         }
       );
     }
+    if (updates.promoBannerEnabled !== undefined) {
+      draft.promoBannerEnabled = Boolean(updates.promoBannerEnabled);
+    }
+    if (updates.promoBannerEyebrow !== undefined) {
+      draft.promoBannerEyebrow = validatePlainTextContent(
+        updates.promoBannerEyebrow,
+        'Promotional banner eyebrow',
+        CONTENT_FIELD_LIMITS.promoBannerEyebrow,
+        ''
+      );
+    }
+    if (updates.promoBannerTitle !== undefined) {
+      draft.promoBannerTitle = validatePlainTextContent(
+        updates.promoBannerTitle,
+        'Promotional banner headline',
+        CONTENT_FIELD_LIMITS.promoBannerTitle,
+        DEFAULT_STOREFRONT_CONTENT.promoBannerTitle
+      );
+    }
+    if (updates.promoBannerSubtitle !== undefined) {
+      draft.promoBannerSubtitle = validatePlainTextContent(
+        updates.promoBannerSubtitle,
+        'Promotional banner subtitle',
+        CONTENT_FIELD_LIMITS.promoBannerSubtitle,
+        ''
+      );
+    }
+    if (updates.promoBannerDesktopImageUrl !== undefined) {
+      draft.promoBannerDesktopImageUrl = validateContentLinkPath(
+        updates.promoBannerDesktopImageUrl,
+        'Promotional banner desktop image URL',
+        { allowHttps: true, allowEmpty: true, fallbackValue: '' }
+      );
+    }
+    if (updates.promoBannerMobileImageUrl !== undefined) {
+      draft.promoBannerMobileImageUrl = validateContentLinkPath(
+        updates.promoBannerMobileImageUrl,
+        'Promotional banner mobile image URL',
+        { allowHttps: true, allowEmpty: true, fallbackValue: '' }
+      );
+    }
+    if (updates.promoBannerCtaLabel !== undefined) {
+      draft.promoBannerCtaLabel = validatePlainTextContent(
+        updates.promoBannerCtaLabel,
+        'Promotional banner CTA label',
+        CONTENT_FIELD_LIMITS.promoBannerCtaLabel,
+        DEFAULT_STOREFRONT_CONTENT.promoBannerCtaLabel
+      );
+    }
+    if (updates.promoBannerCtaPath !== undefined) {
+      draft.promoBannerCtaPath = validateContentLinkPath(
+        updates.promoBannerCtaPath,
+        'Promotional banner CTA link',
+        {
+          allowHttps: false,
+          allowEmpty: true,
+          fallbackValue: DEFAULT_STOREFRONT_CONTENT.promoBannerCtaPath,
+        }
+      );
+    }
+    if (updates.promoBannerStartsAt !== undefined) {
+      draft.promoBannerStartsAt = validateOptionalIsoDate(
+        updates.promoBannerStartsAt,
+        'Promotional banner start time'
+      );
+    }
+    if (updates.promoBannerEndsAt !== undefined) {
+      draft.promoBannerEndsAt = validateOptionalIsoDate(
+        updates.promoBannerEndsAt,
+        'Promotional banner end time'
+      );
+    }
+    if (draft.promoBannerStartsAt && draft.promoBannerEndsAt) {
+      if (new Date(draft.promoBannerEndsAt).getTime() <= new Date(draft.promoBannerStartsAt).getTime()) {
+        throw new ValidationError('Promotional banner end date/time must be after start date/time.');
+      }
+    }
     if (updates.contentEditorRoles !== undefined) {
       const allowedCandidates = ['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR', 'CATALOG_EDITOR'];
       const cleaned = Array.isArray(updates.contentEditorRoles)
@@ -1055,6 +1132,16 @@ export class SettingsService {
       'heroPrimaryCtaPath',
       'heroSecondaryCtaLabel',
       'heroSecondaryCtaPath',
+      'promoBannerEnabled',
+      'promoBannerEyebrow',
+      'promoBannerTitle',
+      'promoBannerSubtitle',
+      'promoBannerDesktopImageUrl',
+      'promoBannerMobileImageUrl',
+      'promoBannerCtaLabel',
+      'promoBannerCtaPath',
+      'promoBannerStartsAt',
+      'promoBannerEndsAt',
       'contentEditorRoles',
     ];
 
