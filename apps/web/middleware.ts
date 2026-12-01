@@ -9,6 +9,7 @@ import {
   buildCatalogUnavailableResponse,
 } from './lib/catalog-status-html';
 import {
+  checkPreviewEndpointRateLimit,
   resolveCollectionGuardStatus,
   resolveProductGuardStatus,
 } from './lib/catalog-guard-cache';
@@ -81,6 +82,17 @@ export async function middleware(request: NextRequest) {
   // 0.5 Catalog Pre-Render HTTP Status Guard (true 404 / 410 / 308 + isolated ?testToken preview)
   if (process.env.DATABASE_URL && pathname.startsWith('/products/')) {
     const rest = pathname.slice('/products/'.length);
+    const guardOpts = getGuardOptions();
+    const isPreviewRequest =
+      rest === 'preview' ||
+      rest.startsWith('preview/') ||
+      Boolean(request.nextUrl.searchParams.get('testToken'));
+    if (isPreviewRequest) {
+      const previewLimit = await checkPreviewEndpointRateLimit(guardOpts.clientIpKey);
+      if (!previewLimit.allowed) {
+        return buildCatalogRateLimitedResponse(previewLimit.retryAfterSeconds);
+      }
+    }
     if (rest === 'preview' || rest.startsWith('preview/')) {
       const rawPreviewSeg = rest.startsWith('preview/') ? rest.slice('preview/'.length).split('/')[0] || '' : '';
       const previewSlug = safeDecodeSlugSegment(rawPreviewSeg);
@@ -90,7 +102,7 @@ export async function middleware(request: NextRequest) {
       const testToken = request.nextUrl.searchParams.get('testToken');
       let guard;
       try {
-        guard = await resolveProductGuardStatus(previewSlug, getGuardOptions());
+        guard = await resolveProductGuardStatus(previewSlug, guardOpts);
       } catch {
         return attachGuardDebugHeaders(buildCatalogUnavailableResponse(30));
       }
@@ -130,7 +142,7 @@ export async function middleware(request: NextRequest) {
         const testToken = request.nextUrl.searchParams.get('testToken');
         let guard;
         try {
-          guard = await resolveProductGuardStatus(slug, getGuardOptions());
+          guard = await resolveProductGuardStatus(slug, guardOpts);
         } catch {
           return attachGuardDebugHeaders(buildCatalogUnavailableResponse(30));
         }
@@ -203,6 +215,11 @@ export async function middleware(request: NextRequest) {
       if (!isLive) {
         return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
       }
+    }
+  } else if (pathname.startsWith('/categories/')) {
+    const rawCatSeg = pathname.slice('/categories/'.length).split('/')[0] || '';
+    if (rawCatSeg && safeDecodeSlugSegment(rawCatSeg) === null) {
+      return attachGuardDebugHeaders(buildCatalogStatusResponse(404));
     }
   }
 

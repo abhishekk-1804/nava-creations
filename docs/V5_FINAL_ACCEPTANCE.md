@@ -4,8 +4,8 @@ Every requirement below requires code verification, automated test coverage (Pla
 
 | Stage | Part(s) | Requirement Summary | Verification Evidence | Commit |
 |---|---|---|---|---|
-| **0** | Part 1–2 | Codebase audit, `V5_MASTER_EXECUTION_PLAN.md`, baseline static/RLS/build/E2E/Lighthouse/200-req benchmarks | `tsc`, `lint`, `pnpm test`, `verify-gateb-roles-and-rls.js`, `audit`, 419/420 baseline + orphan `hello` diagnosis, Lighthouse & 200-req metrics | *(pending Stage 0 commit)* |
-| **1** | Part 2 | Core stability, caching, `/products/preview` guard + rate limiting, `/categories/%E0%A4%A` 404, session-status isolated gate & benchmarks | Pending Stage 1 verification | — |
+| **0** | Part 1–2 | Codebase audit, `V5_MASTER_EXECUTION_PLAN.md`, baseline static/RLS/build/E2E/Lighthouse/200-req benchmarks | `tsc`, `lint`, `pnpm test`, `verify-gateb-roles-and-rls.js`, `audit`, 419/420 baseline + `hello` cleanup -> 5/5 `step8-gaps`, Lighthouse & 200-req metrics | `33d7598` |
+| **1** | Part 2 | Core stability, caching, `/products/preview` guard + rate limiting, `/categories/%E0%A4%A` 404, session-status isolated gate & benchmarks | `catalog-guard-cache.ts`, `middleware.ts`, `products/preview/[slug]/page.tsx`; `tsc`, `lint`, build, bypass check, 8/8 `v5-item10` + `step7` + `item8` pass | *(Stage 1 commit)* |
 | **2** | Part 3 | `.local-media/` dev/test adapter, `/api/media/*`, R2 error mapping, `SUPER_ADMIN` Test Storage Connection, Lookbook PDF upload/versioning/restore, 4MB+ JPEG & PDF Playwright tests | Pending Stage 2 verification | — |
 | **3** | Part 4 | Shared `%`-helper (`-0%` fixed), IST coupon dates, `Product.isTest` & test-order server flags, bank readiness, placeholder contact validation, reorder session audit, Go-Live checks | Pending Stage 3 verification | — |
 | **4** | Part 5 | WhatsAppierge + templates, clickable COGS link + Cost Prices quick-entry, ProductForm sticky actions + copy/preview links, transactional Inventory + 409, ARIA Global Search | Pending Stage 4 verification | — |

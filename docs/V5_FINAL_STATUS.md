@@ -11,9 +11,9 @@
 
 | Stage | Scope | Status | Commit | Verification Summary |
 |---|---|---|---|---|
-| **Stage 0** | Codebase audit, execution plan, baseline checks & benchmarks | **DONE** | *(recording)* | `tsc` 0 err, `lint` 0 err, `domain/shared` 76/76 pass, RLS 36/36 pass, `audit` 0 vulns, build 104 routes pass, Lighthouse Home 99 / PDP 98 (LCP 2430ms), 200 warm PDP reqs avg 2.51ms / p95 3.74ms / 0 DB queries, Playwright baseline 419/420 (1 fail on orphan manual row `slug="hello"`, verified root cause) |
-| **Stage 1** | Core stability, caching, preview & security hardening | **IN PROGRESS** | — | — |
-| **Stage 2** | Image storage (`.local-media/` + R2 diagnostics), upload error UX & Bridal Lookbook PDF studio | **PENDING** | — | — |
+| **Stage 0** | Codebase audit, execution plan, baseline checks & benchmarks | **DONE** | `33d7598` | `tsc` 0 err, `lint` 0 err, `domain/shared` 76/76 pass, RLS 36/36 pass, `audit` 0 vulns, build 104 routes pass, Lighthouse Home 99 / PDP 98 (LCP 2430ms), 200 warm PDP reqs avg 2.51ms / p95 3.74ms / 0 DB queries, Playwright baseline 419/420 (1 fail on orphan manual row `slug="hello"`, verified root cause; `5/5` on `v5-finish-step8-gaps.spec.ts` after cleanup) |
+| **Stage 1** | Core stability, caching, preview & security hardening | **DONE** | *(committing Stage 1)* | Added preview/token IP rate-limiting (`30/60s` -> `429 + Retry-After + no-store`), `/categories/%E0%A4%A` malformed-URL 404 guard, and direct `/products/preview/[slug]` live-product isolation; `tsc`, `lint`, `build-with-test-db.js`, `verify-no-test-bypass-in-build.js`, and 8/8 Stage 1 E2E tests pass |
+| **Stage 2** | Image storage (`.local-media/` + R2 diagnostics), upload error UX & Bridal Lookbook PDF studio | **IN PROGRESS** | — | — |
 | **Stage 3** | Business logic fixes (funnel %-helper, IST coupons, `Product.isTest`, bank readiness, placeholder contacts, reorder audit, Go-Live) | **PENDING** | — | — |
 | **Stage 4** | Owner daily UX (WhatsAppierge + templates, COGS quick-entry, sticky ProductForm + copy links, transactional Inventory + 409 lock, ARIA Global Search) | **PENDING** | — | — |
 | **Stage 5** | Versioned Payment & UPI Management Centre (Methods Manager, UPI lifecycle, snapshots, Reissue, Bank & COD enforcement) | **PENDING** | — | — |

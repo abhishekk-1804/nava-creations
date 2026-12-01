@@ -223,7 +223,12 @@ test.describe('Item 10 — HTTP Catalog Guard, Cache Invalidation, Fail-Closed 5
       );
 
       // F. Malformed percent encoding -> true 404 (never 500) + no-store
-      for (const badPath of ['/products/%E0%A4%A', '/collections/%ZZ', '/products/preview/%E0%A4%A']) {
+      for (const badPath of [
+        '/products/%E0%A4%A',
+        '/collections/%ZZ',
+        '/products/preview/%E0%A4%A',
+        '/categories/%E0%A4%A',
+      ]) {
         const badRes = await rawHttpGet(badPath, { 'x-forwarded-for': '198.51.100.203' });
         expect(badRes.status).toBe(404);
         expect(String(badRes.headers['cache-control'] || '')).toContain('no-store');
@@ -251,6 +256,23 @@ test.describe('Item 10 — HTTP Catalog Guard, Cache Invalidation, Fail-Closed 5
       const draftPreviewUnauth = await rawHttpGet(`/products/preview/${encodeURIComponent(draftSlug)}`);
       expect(draftPreviewUnauth.status).toBe(404);
       expect(String(draftPreviewUnauth.headers['cache-control'] || '')).toContain('no-store');
+
+      // H. Preview endpoint rate-limiting even when draft slug is already warm-cached in guard
+      const previewFloodIp = `198.51.100.${190 + ((crypto.randomBytes(1)[0] ?? 1) % 50)}`;
+      let sawPreviewRateLimit = false;
+      for (let i = 0; i < 34; i++) {
+        const r = await rawHttpGet(`/products/preview/${encodeURIComponent(draftSlug)}?testToken=bad-${i}`, {
+          'x-forwarded-for': previewFloodIp,
+        });
+        if (r.status === 429) {
+          sawPreviewRateLimit = true;
+          expect(String(r.headers['cache-control'] || '')).toContain('no-store');
+          expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
+          break;
+        }
+        expect(r.status).toBe(404);
+      }
+      expect(sawPreviewRateLimit).toBe(true);
     } finally {
       await cleanupTestProducts(createdProductIds);
       if (draftColId) {

@@ -20,6 +20,8 @@ const MAX_PRODUCT_ENTRIES = 2000;
 const MAX_COLLECTION_ENTRIES = 500;
 const CATALOG_GUARD_MISS_LIMIT = 60;
 const CATALOG_GUARD_WINDOW_SECONDS = 60;
+const PREVIEW_RATE_LIMIT = 30;
+const PREVIEW_RATE_WINDOW_SECONDS = 60;
 
 export type ProductGuardResolution =
   | { entry: ProductGuardEntry; rateLimited?: false; cacheStatus: 'HIT' | 'MISS'; dbQueries: number }
@@ -46,6 +48,25 @@ async function checkCatalogMissRateLimit(
     return { allowed: false, retryAfterSeconds: Math.max(1, status.resetInSeconds) };
   }
   await authRateLimiter.recordFailure(rateKey, CATALOG_GUARD_WINDOW_SECONDS);
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
+export async function checkPreviewEndpointRateLimit(
+  clientIpKey?: string
+): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+  if (!clientIpKey) {
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+  const rateKey = `catalog-preview:${clientIpKey}`;
+  const status = await authRateLimiter.checkDistributed(
+    rateKey,
+    PREVIEW_RATE_LIMIT,
+    PREVIEW_RATE_WINDOW_SECONDS
+  );
+  if (!status.allowed) {
+    return { allowed: false, retryAfterSeconds: Math.max(1, status.resetInSeconds) };
+  }
+  await authRateLimiter.recordFailure(rateKey, PREVIEW_RATE_WINDOW_SECONDS);
   return { allowed: true, retryAfterSeconds: 0 };
 }
 
