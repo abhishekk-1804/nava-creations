@@ -37,6 +37,7 @@ interface ExecutiveAnalyticsProps {
 type PeriodType = '7D' | '30D' | '90D' | 'All Time';
 
 export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
+  const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodType>('30D');
   const [activeTrendTab, setActiveTrendTab] = useState<'financial' | 'volume'>('financial');
 
@@ -146,7 +147,44 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
   };
 
   return (
-    <div className="space-y-8" data-testid="executive-analytics-root">
+    <section
+      aria-labelledby="analytics-margins-heading"
+      data-testid="analytics-margins-section"
+      className="bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden"
+    >
+      <button
+        type="button"
+        id="analytics-margins-toggle-btn"
+        aria-expanded={isAnalyticsOpen}
+        aria-controls="analytics-margins-panel"
+        data-testid="analytics-margins-toggle"
+        onClick={() => setIsAnalyticsOpen((prev) => !prev)}
+        className="w-full px-5 sm:px-6 py-4 min-h-[56px] flex flex-wrap items-center justify-between gap-4 text-left bg-brand-cream/40 hover:bg-brand-cream/70 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-maroon focus-visible:ring-inset"
+      >
+        <div>
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-darkGold block mb-0.5">
+            Financial Deep Dive &amp; Attribution
+          </span>
+          <h2 id="analytics-margins-heading" className="font-serif text-lg font-bold text-stone-900">
+            Analytics &amp; Margins
+          </h2>
+          <p className="text-xs text-stone-600 mt-0.5">
+            D2C contribution margin waterfall, What-If margin simulator, conversion funnel, marketing attribution, and financial charts.
+          </p>
+        </div>
+        <span className="px-3.5 py-2 min-h-[40px] inline-flex items-center rounded-lg border border-stone-300 bg-white text-xs font-semibold text-brand-maroon shadow-2xs whitespace-nowrap">
+          {isAnalyticsOpen ? 'Hide Analytics' : 'Open Analytics'}
+        </span>
+      </button>
+
+      {isAnalyticsOpen && (
+        <div
+          id="analytics-margins-panel"
+          role="region"
+          aria-labelledby="analytics-margins-toggle-btn"
+          className="space-y-8 p-5 sm:p-6 border-t border-stone-200/80"
+          data-testid="executive-analytics-root"
+        >
       {/* Interactive Period Filter & One-Click Multi-Format Export Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 bg-stone-50 border border-stone-200/80 rounded-2xl">
         {/* Period Filter Pills */}
@@ -1197,6 +1235,8 @@ export function ExecutiveAnalytics({ analytics }: ExecutiveAnalyticsProps) {
           </div>
         </div>
       </div>
-    </div>
+        </div>
+      )}
+    </section>
   );
 }

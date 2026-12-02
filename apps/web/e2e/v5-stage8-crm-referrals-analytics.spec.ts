@@ -187,6 +187,7 @@ test.describe('Stage 8 — Customer Segments, Enquiries, Referral Reversal & UTM
       createdSpendIds.push(spendBody.entry.id);
 
       await page.goto(`${BASE}/admin`, { waitUntil: 'domcontentloaded' });
+      await page.getByTestId('analytics-margins-toggle').first().click();
       const attrPanel = page.getByTestId('utm-attribution-and-ad-spend').first();
       await expect(attrPanel).toBeVisible({ timeout: 10000 });
       await expect(attrPanel).toContainText(lastCampaign);

@@ -35,6 +35,10 @@
   --nava-transition-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+html {
+  scroll-padding-top: 5rem;
+}
+
 html,
 body {
   color: var(--foreground);

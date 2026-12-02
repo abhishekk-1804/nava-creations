@@ -210,7 +210,8 @@ test.describe('CRO, JSON-LD SCHEMA, CONVERSION FUNNEL & REFERRALS CERTIFICATION'
     await page.click('button:has-text("Authenticate Studio Session")');
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
 
-    // Verify Conversion Funnel Card
+    // Expand Analytics & Margins then verify Conversion Funnel Card
+    await page.locator('[data-testid="analytics-margins-toggle"]').first().click();
     const funnelCard = page.locator('[data-testid="conversion-funnel-card"]').first();
     await expect(funnelCard).toBeVisible();
     await expect(funnelCard).toContainText('Storefront Conversion Funnel & Drop-Off Analysis');

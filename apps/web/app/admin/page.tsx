@@ -102,23 +102,23 @@ export default async function AdminDashboardPage({
             Studio Overview — Owner Dashboard
           </h1>
           <p className="text-xs text-stone-600 mt-1">
-            Real-time queue counts, today&apos;s verified orders, and atelier operations.
+            Orders needing action, enquiries and quotes, low-stock alerts, packing queue, and recent studio activity.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
           {canViewFinancials && (
-            <Link
+            <a
               href={includeTestOrders ? '/admin' : '/admin?includeTestOrders=1'}
               data-testid="dashboard-toggle-test-orders"
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] border rounded-lg text-xs font-semibold transition-colors shadow-xs ${
+              className={`scroll-mt-24 inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] border rounded-lg text-xs font-semibold transition-colors shadow-xs ${
                 includeTestOrders
                   ? 'border-amber-400 bg-amber-50 text-amber-900'
                   : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
               }`}
             >
               <span>{includeTestOrders ? 'Showing Test Orders' : 'Include Test Orders'}</span>
-            </Link>
+            </a>
           )}
           {canEditContent && (
             <Link
@@ -131,10 +131,11 @@ export default async function AdminDashboardPage({
           {canViewCatalog && (
             <Link
               href="/admin/products/new"
-              className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] bg-brand-maroon text-white rounded-lg text-xs font-semibold hover:bg-brand-deepMaroon transition-colors shadow-xs"
+              data-testid="dashboard-add-product-btn"
+              className="scroll-mt-24 inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] bg-brand-maroon text-white rounded-lg text-xs font-semibold hover:bg-brand-deepMaroon transition-colors shadow-xs"
             >
               <PlusIcon className="w-3.5 h-3.5" />
-              <span>Add New Piece</span>
+              <span>Add New Product</span>
             </Link>
           )}
         </div>
@@ -156,7 +157,7 @@ export default async function AdminDashboardPage({
               className="bg-white p-5 rounded-xl border border-stone-200 hover:border-brand-maroon shadow-xs transition-all flex items-center justify-between min-h-[88px]"
             >
               <div>
-                <span className="text-xs font-semibold text-stone-600 block">Payments Awaiting Review</span>
+                <span className="text-xs font-semibold text-stone-600 block">Orders Needing Payment Review</span>
                 <span className="text-2xl font-bold text-stone-900 mt-1 block">
                   {needsAttention.paymentsPendingReview}
                 </span>
@@ -167,6 +168,23 @@ export default async function AdminDashboardPage({
                 )}
               </div>
               <span className="text-xs font-semibold text-brand-maroon">Review &rarr;</span>
+            </Link>
+          )}
+
+          {canViewOrdersAndPayments && (
+            <Link
+              href="/admin/orders"
+              data-testid="attention-orders-card"
+              className="bg-white p-5 rounded-xl border border-stone-200 hover:border-brand-maroon shadow-xs transition-all flex items-center justify-between min-h-[88px]"
+            >
+              <div>
+                <span className="text-xs font-semibold text-stone-600 block">Ready to Pack &amp; Ship</span>
+                <span className="text-2xl font-bold text-stone-900 mt-1 block">
+                  {needsAttention.readyToPackOrShip}
+                </span>
+                <span className="text-xs text-stone-600 mt-0.5 block">Verified &amp; COD orders</span>
+              </div>
+              <span className="text-xs font-semibold text-brand-maroon">Fulfil &rarr;</span>
             </Link>
           )}
 
@@ -189,23 +207,6 @@ export default async function AdminDashboardPage({
             </Link>
           )}
 
-          {canViewOrdersAndPayments && (
-            <Link
-              href="/admin/orders"
-              data-testid="attention-orders-card"
-              className="bg-white p-5 rounded-xl border border-stone-200 hover:border-brand-maroon shadow-xs transition-all flex items-center justify-between min-h-[88px]"
-            >
-              <div>
-                <span className="text-xs font-semibold text-stone-600 block">Ready to Pack or Ship</span>
-                <span className="text-2xl font-bold text-stone-900 mt-1 block">
-                  {needsAttention.readyToPackOrShip}
-                </span>
-                <span className="text-xs text-stone-600 mt-0.5 block">Verified &amp; COD orders</span>
-              </div>
-              <span className="text-xs font-semibold text-brand-maroon">Fulfil &rarr;</span>
-            </Link>
-          )}
-
           {canViewCatalog && (
             <Link
               href="/admin/inventory"
@@ -213,7 +214,7 @@ export default async function AdminDashboardPage({
               className="bg-white p-5 rounded-xl border border-stone-200 hover:border-brand-maroon shadow-xs transition-all flex items-center justify-between min-h-[88px]"
             >
               <div>
-                <span className="text-xs font-semibold text-stone-600 block">Low-Stock Variants</span>
+                <span className="text-xs font-semibold text-stone-600 block">Low-Stock Alerts</span>
                 <span className="text-2xl font-bold text-stone-900 mt-1 block">
                   {needsAttention.lowStockVariants}
                 </span>
@@ -282,10 +283,19 @@ export default async function AdminDashboardPage({
           data-testid="dashboard-quick-actions"
           className="flex flex-wrap gap-2.5"
         >
+          {canViewCatalog && (
+            <Link
+              href="/admin/products/new"
+              className="px-4 py-2.5 min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-brand-maroon text-white text-xs font-semibold hover:bg-brand-deepMaroon transition-colors shadow-2xs"
+            >
+              <PlusIcon className="w-3.5 h-3.5" />
+              <span>Add New Product</span>
+            </Link>
+          )}
           {canViewOrdersAndPayments && (
             <Link
               href="/admin/payments"
-              className="px-4 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-brand-maroon text-white text-xs font-semibold hover:bg-brand-deepMaroon transition-colors"
+              className="px-4 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-white border border-stone-300 text-stone-800 text-xs font-semibold hover:border-brand-maroon transition-colors"
             >
               Review payments
             </Link>
@@ -296,14 +306,6 @@ export default async function AdminDashboardPage({
               className="px-4 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-white border border-stone-300 text-stone-800 text-xs font-semibold hover:border-brand-maroon transition-colors"
             >
               Open enquiries
-            </Link>
-          )}
-          {canViewCatalog && (
-            <Link
-              href="/admin/products/new"
-              className="px-4 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-white border border-stone-300 text-stone-800 text-xs font-semibold hover:border-brand-maroon transition-colors"
-            >
-              Add product
             </Link>
           )}
           {canEditContent && (

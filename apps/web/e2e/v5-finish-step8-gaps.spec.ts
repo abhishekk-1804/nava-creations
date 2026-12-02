@@ -106,6 +106,7 @@ test.describe('V5 Finish Step 8 — Browser Coverage for All Remaining V5 Workfl
 
       // Archive from ProductForm -> true HTTP 410 -> Restore -> true HTTP 200
       await page.goto(`${BASE}/admin/products/${prodId}`, { waitUntil: 'networkidle' });
+      await page.click('[data-testid="product-advanced-details-toggle"]');
       await page.selectOption('[data-testid="product-form-status"]', 'ARCHIVED');
       await page.click('[data-testid="product-form-submit"]');
       await expect(page.locator('text=Product updated successfully!')).toBeVisible({ timeout: 10000 });

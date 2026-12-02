@@ -16,8 +16,9 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
     await page.waitForLoadState('networkidle');
 
-    // 2. Verify Executive Metric Cards
+    // 2. Verify Executive Metric Cards (after expanding Analytics & Margins)
     await expect(page.locator('h1').first()).toContainText('Studio Overview');
+    await page.locator('main [data-testid="analytics-margins-toggle"]').click();
     await expect(page.locator('text=Gross Revenue').first()).toBeVisible();
     await expect(page.locator('text=Estimated Net Margin').first()).toBeVisible();
     await expect(page.locator('text=Total Orders Placed').first()).toBeVisible();
@@ -120,6 +121,9 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
     await page.waitForLoadState('networkidle');
 
+    // Expand Analytics & Margins accordion (collapsed by default)
+    await page.locator('main [data-testid="analytics-margins-toggle"]').click();
+
     // 2. Verify Period Filter Group & Toggle to 7D
     const periodGroup = page.locator('main [data-testid="period-filter-group"]');
     await expect(periodGroup).toBeVisible();
@@ -183,6 +187,9 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
     await page.click('button:has-text("Authenticate Studio Session")');
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
     await page.waitForLoadState('networkidle');
+
+    // Expand Analytics & Margins accordion before checking Export CSV/PDF toolbar
+    await page.locator('main [data-testid="analytics-margins-toggle"]').click();
 
     // 2. Verify Export Buttons on /admin (Word export removed in V5 Part 4)
     await expect(page.locator('main [data-testid="export-csv-btn"]')).toBeVisible();

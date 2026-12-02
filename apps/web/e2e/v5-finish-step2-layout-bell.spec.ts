@@ -199,7 +199,8 @@ test.describe('V5 Finish Step 2 — Top-Header Notification Bell, Alert Hygiene 
         data: { createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
       });
 
-      await page.reload({ waitUntil: 'networkidle' });
+      await page.reload({ waitUntil: 'load' });
+      await expect(page.getByTestId('admin-notification-badge')).not.toHaveText('99+', { timeout: 10000 });
       const badgeBefore = Number(await page.getByTestId('admin-notification-badge').textContent());
       expect(badgeBefore).toBeGreaterThanOrEqual(18);
 

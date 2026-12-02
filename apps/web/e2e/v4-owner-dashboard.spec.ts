@@ -35,6 +35,7 @@ test.describe('NAVA V4 Section 6 — Owner Dashboard Command Centre', () => {
       const main = page.locator('main');
       await expect(main.locator('[data-testid="dashboard-needs-attention"]')).toBeVisible();
       await expect(main.locator('[data-testid="dashboard-quick-actions"]')).toBeVisible();
+      await expect(main.locator('[data-testid="dashboard-add-product-btn"]')).toBeVisible();
       await expect(main.locator('[data-testid="dashboard-today-snapshot"]')).toBeVisible();
       await expect(main.locator('[data-testid="dashboard-recent-activity"]')).toBeVisible();
 
@@ -65,6 +66,24 @@ test.describe('NAVA V4 Section 6 — Owner Dashboard Command Centre', () => {
         'href',
         '/admin/orders'
       );
+
+      // Verify Analytics & Margins is collapsed by default and reveals heavy charts/waterfall/simulator when expanded
+      const analyticsToggle = main.locator('[data-testid="analytics-margins-toggle"]');
+      await expect(analyticsToggle).toBeVisible();
+      await expect(analyticsToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(main.locator('[data-testid="what-if-margin-simulator"]')).toHaveCount(0);
+      await expect(main.locator('[data-testid="unit-economics-waterfall-section"]')).toHaveCount(0);
+      await analyticsToggle.focus();
+      await page.keyboard.press('Enter');
+      await expect(analyticsToggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(main.locator('[data-testid="unit-economics-waterfall-section"]')).toBeVisible();
+      await expect(main.locator('[data-testid="what-if-margin-simulator"]')).toBeVisible();
+      await expect(main.locator('[data-testid="conversion-funnel-card"]')).toBeVisible();
+      await analyticsToggle.click();
+      await expect(analyticsToggle).toHaveAttribute('aria-expanded', 'false');
+
+      // Return to top of dashboard before clicking header-area test toggle on mobile 360px
+      await page.evaluate(() => window.scrollTo(0, 0));
 
       // Toggle includeTestOrders
       const toggle = main.locator('[data-testid="dashboard-toggle-test-orders"]');
@@ -116,19 +135,21 @@ test.describe('NAVA V4 Section 6 — Owner Dashboard Command Centre', () => {
         if (role === 'ORDER_OPERATOR') {
           await expect(main.locator('[data-testid="attention-payments-card"]')).toBeVisible();
           await expect(main.locator('[data-testid="attention-orders-card"]')).toBeVisible();
-          // Must NOT see content editing or reviews
+          // Must NOT see content editing, reviews, or financial analytics
           await expect(main.locator('[data-testid="dashboard-quick-actions"]')).not.toContainText(
             'Edit storefront content'
           );
           await expect(main.locator('[data-testid="attention-reviews-card"]')).toHaveCount(0);
+          await expect(main.locator('[data-testid="analytics-margins-toggle"]')).toHaveCount(0);
         } else {
-          // CATALOG_EDITOR sees low stock & reviews, NOT payments or packing slips
+          // CATALOG_EDITOR sees low stock & reviews, NOT payments, packing slips, or financial analytics
           await expect(main.locator('[data-testid="attention-lowstock-card"]')).toBeVisible();
           await expect(main.locator('[data-testid="attention-reviews-card"]')).toBeVisible();
           await expect(main.locator('[data-testid="attention-payments-card"]')).toHaveCount(0);
           await expect(main.locator('[data-testid="dashboard-quick-actions"]')).not.toContainText(
             'Review payments'
           );
+          await expect(main.locator('[data-testid="analytics-margins-toggle"]')).toHaveCount(0);
         }
         await ctx.close();
       }

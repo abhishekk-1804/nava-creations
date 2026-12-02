@@ -154,6 +154,7 @@ test.describe('NAVA V3 Section 8 — Sharing, OpenGraph, SEO, Consent Funnel & T
 
     // Check baseline count of existing test orders (e.g. from DRAFT ₹1 test-product orders)
     await page.goto('/admin', { waitUntil: 'load' });
+    await page.locator('[data-testid="analytics-margins-toggle"]').first().click();
     const baselineBtn = page.locator('[data-testid="toggle-include-test-orders"]');
     await expect(baselineBtn).toBeVisible({ timeout: 10000 });
     let baselineCount = 0;
@@ -183,10 +184,12 @@ test.describe('NAVA V3 Section 8 — Sharing, OpenGraph, SEO, Consent Funnel & T
     try {
       // Executive analytics excludes the test order by default and reveals toggle
       await page.goto('/admin');
+      await page.locator('[data-testid="analytics-margins-toggle"]').first().click();
       const toggleBtn = page.locator('[data-testid="toggle-include-test-orders"]');
       await expect(toggleBtn).toContainText(`Test Orders Excluded (${baselineCount + 1})`);
       await toggleBtn.click();
       await page.waitForURL('**/admin?includeTestOrders=1');
+      await page.locator('[data-testid="analytics-margins-toggle"]').first().click();
       await expect(page.locator('[data-testid="toggle-include-test-orders"]')).toContainText(
         `Showing Test Orders (${baselineCount + 1})`
       );

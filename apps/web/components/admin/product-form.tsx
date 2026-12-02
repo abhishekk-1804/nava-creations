@@ -268,7 +268,8 @@ export function ProductForm({
   );
   const [publishAt, setPublishAt] = useState(initialProduct?.publishAt || '');
 
-  // Lifecycle & Feedback
+  // Accordion & Feedback
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -820,7 +821,7 @@ export function ProductForm({
             {isEdit ? `Edit Jewellery Piece: ${name || 'Draft Piece'}` : 'Add New Jewellery Piece'}
           </h1>
           <p className="text-[13px] text-stone-600 mt-1">
-            Manage product copy, multi-angle photography, size variants, workshop inventory, and publishing controls.
+            Add piece name, category, photos, selling price, bangle sizes, and save or publish. Open Advanced Details only when needed.
           </p>
         </div>
         <Link href="/admin/products" className="text-xs font-semibold text-stone-700 hover:text-brand-maroon">
@@ -887,10 +888,10 @@ export function ProductForm({
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* 1. Basics & Taxonomy */}
+        {/* 1. Name, Category & Summary */}
         <section className="bg-white rounded-xl border border-stone-200 shadow-sm p-5 sm:p-6 space-y-4">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-800 border-b border-stone-100 pb-2">
-            1. Basics &amp; Collections
+            1. Name &amp; Category
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -906,6 +907,25 @@ export function ProductForm({
                 placeholder="e.g. Royal Kundan Velvet Bridal Chuda"
                 className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg focus:border-brand-maroon focus:outline-none min-h-[44px]"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Category *</label>
+              <select
+                value={categoryId}
+                onChange={(e) => {
+                  setCategoryId(e.target.value);
+                  setIsDirty(true);
+                }}
+                data-testid="product-form-category"
+                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white min-h-[44px]"
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -972,177 +992,16 @@ export function ProductForm({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Category *</label>
-              <select
-                value={categoryId}
-                onChange={(e) => {
-                  setCategoryId(e.target.value);
-                  setIsDirty(true);
-                }}
-                data-testid="product-form-category"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white min-h-[44px]"
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center pt-5">
-              <label className="inline-flex items-center gap-2 text-xs text-stone-800 font-medium cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isFeatured}
-                  onChange={(e) => {
-                    setIsFeatured(e.target.checked);
-                    setIsDirty(true);
-                  }}
-                  className="rounded text-brand-maroon"
-                />
-                <span>Feature on Storefront Homepage Showcase</span>
-              </label>
-            </div>
-          </div>
-
-          {collections.length > 0 && (
-            <div>
-              <span className="block text-xs font-semibold text-stone-700 mb-2">
-                Curated Collections
-              </span>
-              <div className="max-h-36 overflow-y-auto p-2.5 rounded-lg border border-stone-200 bg-stone-50/50 flex flex-wrap gap-2">
-                {collections.map((col) => {
-                  const selected = collectionIds.includes(col.id);
-                  return (
-                    <button
-                      key={col.id}
-                      type="button"
-                      title={col.slug}
-                      data-testid={`product-form-collection-${col.id}`}
-                      onClick={() => {
-                        setIsDirty(true);
-                        setCollectionIds((prev) =>
-                          prev.includes(col.id) ? prev.filter((x) => x !== col.id) : [...prev, col.id]
-                        );
-                      }}
-                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors min-h-[36px] ${
-                        selected
-                          ? 'bg-brand-maroon text-white border-brand-maroon'
-                          : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-100'
-                      }`}
-                    >
-                      {col.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-stone-700 mb-1">Short Summary</label>
-            <input
-              type="text"
-              value={shortDescription}
-              onChange={(e) => {
-                setShortDescription(e.target.value);
-                setIsDirty(true);
-              }}
-              placeholder="One-line highlight shown beneath title"
-              className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg mb-3 min-h-[44px]"
-            />
-            <label className="block text-xs font-semibold text-stone-700 mb-1">Full Story &amp; Craft Description</label>
-            <textarea
-              rows={4}
-              value={description}
-              onChange={(e) => {
-                setDescription(e.target.value);
-                setIsDirty(true);
-              }}
-              placeholder="Describe the craftsmanship, motifs, wrist feel, and bridal styling..."
-              className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Materials &amp; Finish</label>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Short Summary</label>
               <input
                 type="text"
-                value={materialsFinish}
+                data-testid="product-form-short-description"
+                value={shortDescription}
                 onChange={(e) => {
-                  setMaterialsFinish(e.target.value);
+                  setShortDescription(e.target.value);
                   setIsDirty(true);
                 }}
-                placeholder="e.g. Uncut Kundan stones, 22K antique gold tone, velvet base"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Highlights (comma or newline separated)
-              </label>
-              <input
-                type="text"
-                value={highlightsText}
-                onChange={(e) => {
-                  setHighlightsText(e.target.value);
-                  setIsDirty(true);
-                }}
-                placeholder="Handcrafted in Jaipur, Tarnish-resistant plating, Velvet keep-safe box"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Care Instructions</label>
-              <input
-                type="text"
-                value={careInstructions}
-                onChange={(e) => {
-                  setCareInstructions(e.target.value);
-                  setIsDirty(true);
-                }}
-                placeholder="Store dry in airtight pouch away from perfume"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">What&apos;s in the Box</label>
-              <input
-                type="text"
-                value={boxContents}
-                onChange={(e) => {
-                  setBoxContents(e.target.value);
-                  setIsDirty(true);
-                }}
-                placeholder="Set of 4 bangles, velvet storage pouch, care card"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Occasion Tags</label>
-              <input
-                type="text"
-                value={tagsText}
-                onChange={(e) => {
-                  setTagsText(e.target.value);
-                  setIsDirty(true);
-                }}
-                placeholder="bridal, festive, reception, gifting"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Colour Palette Tags</label>
-              <input
-                type="text"
-                value={colourTagsText}
-                onChange={(e) => {
-                  setColourTagsText(e.target.value);
-                  setIsDirty(true);
-                }}
-                placeholder="maroon, gold, emerald"
+                placeholder="One-line highlight shown beneath title"
                 className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
               />
             </div>
@@ -1358,10 +1217,10 @@ export function ProductForm({
           )}
         </section>
 
-        {/* 3. Pricing (INR) */}
+        {/* 3. Selling Price (INR) */}
         <section className="bg-white rounded-xl border border-stone-200 shadow-sm p-5 sm:p-6 space-y-4">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-800 border-b border-stone-100 pb-2">
-            3. Pricing (INR)
+            3. Selling Price (INR)
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1639,242 +1498,443 @@ export function ProductForm({
           </button>
         </section>
 
-        {/* 5. Fulfilment & Policies */}
-        <section className="bg-white rounded-xl border border-stone-200 shadow-sm p-5 sm:p-6 space-y-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-800 border-b border-stone-100 pb-2">
-            5. Fulfilment, Weight &amp; Order Options
-          </h2>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <label className="flex items-center gap-2 text-xs font-medium text-stone-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isMadeToOrder}
-                  onChange={(e) => {
-                    setIsMadeToOrder(e.target.checked);
-                    setIsDirty(true);
-                  }}
-                />
-                <span>Made to Order</span>
-              </label>
-              {isMadeToOrder && (
-                <div>
-                  <label className="block text-[11px] font-semibold text-stone-700 mb-1">Lead Time (Days)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="60"
-                    value={leadTimeDays}
-                    onChange={(e) => {
-                      setLeadTimeDays(e.target.value);
-                      setIsDirty(true);
-                    }}
-                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg"
-                  />
-                </div>
-              )}
-            </div>
-
+        {/* Advanced Details Accordion (Closed by default; kept mounted to preserve all field state) */}
+        <section className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+          <button
+            type="button"
+            id="product-advanced-details-btn"
+            aria-expanded={advancedOpen}
+            aria-controls="product-advanced-details-panel"
+            data-testid="product-advanced-details-toggle"
+            onClick={() => setAdvancedOpen((prev) => !prev)}
+            className="w-full px-5 sm:px-6 py-4 min-h-[56px] flex items-center justify-between gap-4 text-left bg-brand-cream/40 hover:bg-brand-cream/70 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-maroon focus-visible:ring-inset"
+          >
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Weight (grams)</label>
-              <input
-                type="number"
-                min="0"
-                value={weightGrams}
-                onChange={(e) => {
-                  setWeightGrams(e.target.value);
-                  setIsDirty(true);
-                }}
-                placeholder="e.g. 120"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
-              />
+              <span className="text-sm font-semibold uppercase tracking-wider text-stone-900 block">
+                Advanced Details
+              </span>
+              <span className="text-xs text-stone-600 block mt-0.5">
+                Collections, craft notes, materials, tags, gifting, weight, COD rules, SEO, and scheduling (optional)
+              </span>
             </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Package Size</label>
-              <select
-                value={packageSize}
-                onChange={(e) => {
-                  setPackageSize(e.target.value);
-                  setIsDirty(true);
-                }}
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white min-h-[44px]"
-              >
-                <option value="Single Velvet Box">Single Velvet Box</option>
-                <option value="Double Bangle Case">Double Bangle Case</option>
-                <option value="Bridal Keep-Safe Trunk">Bridal Keep-Safe Trunk</option>
-                <option value="B2B Hamper Box">B2B Hamper Box</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Cash on Delivery Rule</label>
-              <select
-                value={codEligibility}
-                onChange={(e) => {
-                  setCodEligibility(e.target.value as 'INHERIT' | 'ALLOWED' | 'BLOCKED');
-                  setIsDirty(true);
-                }}
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white min-h-[44px]"
-              >
-                <option value="INHERIT">Inherit store rules</option>
-                <option value="ALLOWED">Always allow (within store cap)</option>
-                <option value="BLOCKED">Block COD for this piece</option>
-              </select>
-            </div>
-
-            <div className="sm:col-span-2 flex flex-wrap items-center gap-5 pt-2">
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isCustomisable}
-                  onChange={(e) => {
-                    setIsCustomisable(e.target.checked);
-                    setIsDirty(true);
-                  }}
-                />
-                <span>Accepts Customer Customisation Notes</span>
-              </label>
-
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={giftEligible}
-                  onChange={(e) => {
-                    setGiftEligible(e.target.checked);
-                    setIsDirty(true);
-                  }}
-                />
-                <span>Gift Wrap Eligible</span>
-              </label>
-
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={bulkEligible}
-                  onChange={(e) => {
-                    setBulkEligible(e.target.checked);
-                    setIsDirty(true);
-                  }}
-                />
-                <span>Eligible for Bulk / Corporate Gifting</span>
-              </label>
-            </div>
-          </div>
-        </section>
-
-        {/* 6. SEO & Publication Readiness */}
-        <section className="bg-white rounded-xl border border-stone-200 shadow-sm p-5 sm:p-6 space-y-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-800 border-b border-stone-100 pb-2">
-            6. Search Engine Listing &amp; Publication
-          </h2>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">SEO Title</label>
-              <input
-                type="text"
-                value={seoTitle}
-                onChange={(e) => {
-                  setSeoTitle(e.target.value);
-                  setIsDirty(true);
-                }}
-                placeholder={name || 'Handcrafted Bridal Bangles | NAVA Creations'}
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">SEO Description</label>
-              <input
-                type="text"
-                value={seoDescription}
-                onChange={(e) => {
-                  setSeoDescription(e.target.value);
-                  setIsDirty(true);
-                }}
-                placeholder="Shop handcrafted Indian bangles and bridal chudas from NAVA Creations."
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
-              />
-            </div>
-          </div>
-
-          {/* Search Snippet Preview */}
-          <div className="p-3.5 rounded-lg bg-stone-50 border border-stone-200 space-y-1">
-            <span className="text-[11px] uppercase tracking-wider text-stone-500 font-semibold block">
-              Search Preview
+            <span className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-brand-maroon whitespace-nowrap">
+              {advancedOpen ? 'Hide' : 'Show'}
             </span>
-            <p className="text-sm font-medium text-blue-800 truncate">
-              {seoTitle.trim() || name.trim() || 'Untitled Jewellery Piece'} &mdash; NAVA Creations
-            </p>
-            <p className="text-xs text-emerald-800 font-mono truncate">
-              https://navacreations.com/products/{slug || 'piece-slug'}
-            </p>
-            <p className="text-xs text-stone-600 line-clamp-2">
-              {seoDescription.trim() || shortDescription.trim() || description.trim() || 'Handcrafted studio bangles from Bengaluru.'}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-stone-100">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Publication Status</label>
-              <select
-                value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED');
-                  setIsDirty(true);
-                }}
-                data-testid="product-form-status"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white min-h-[44px]"
-              >
-                <option value="DRAFT">Draft (Hidden from Storefront)</option>
-                <option value="PUBLISHED">Published (Live / Scheduled)</option>
-                <option value="ARCHIVED">Archived (Retired)</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Scheduled Go-Live Date &amp; Time (optional)
-              </label>
-              <input
-                type="datetime-local"
-                value={publishAt}
-                onChange={(e) => {
-                  setPublishAt(e.target.value);
-                  setIsDirty(true);
-                }}
-                data-testid="admin-product-publish-at"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
-              />
-            </div>
-          </div>
+          </button>
 
           <div
-            data-testid="publish-readiness-guard"
-            className={`p-3.5 rounded-lg border text-xs ${
-              publishBlockers.length === 0
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-amber-50 border-amber-200 text-amber-950'
-            }`}
+            id="product-advanced-details-panel"
+            aria-labelledby="product-advanced-details-btn"
+            aria-hidden={!advancedOpen}
+            hidden={!advancedOpen}
+            data-testid="product-advanced-details-panel"
+            className="p-5 sm:p-6 space-y-6 border-t border-stone-200"
           >
-            {publishBlockers.length === 0 ? (
-              <span className="font-semibold">
-                Publish readiness passed — photo, price, and size SKU checks complete.
-              </span>
-            ) : (
-              <div>
-                <span className="font-semibold block">Before publishing live, finish:</span>
-                <ul className="list-disc list-inside mt-1 space-y-0.5">
-                  {publishBlockers.map((b) => (
-                    <li key={b}>{b}</li>
-                  ))}
-                </ul>
+            {/* Craft Story, Collections & Attributes */}
+            <div className="space-y-4">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-800 border-b border-stone-100 pb-2">
+                Collections, Craft Notes &amp; Tags
+              </h2>
+
+              <div className="flex items-center">
+                <label className="inline-flex items-center gap-2 text-xs text-stone-800 font-medium cursor-pointer min-h-[44px]">
+                  <input
+                    type="checkbox"
+                    checked={isFeatured}
+                    data-testid="product-form-featured"
+                    onChange={(e) => {
+                      setIsFeatured(e.target.checked);
+                      setIsDirty(true);
+                    }}
+                    className="rounded text-brand-maroon"
+                  />
+                  <span>Feature on Storefront Homepage Showcase</span>
+                </label>
               </div>
-            )}
+
+              {collections.length > 0 && (
+                <div>
+                  <span className="block text-xs font-semibold text-stone-700 mb-2">
+                    Curated Collections
+                  </span>
+                  <div className="max-h-36 overflow-y-auto p-2.5 rounded-lg border border-stone-200 bg-stone-50/50 flex flex-wrap gap-2">
+                    {collections.map((col) => {
+                      const selected = collectionIds.includes(col.id);
+                      return (
+                        <button
+                          key={col.id}
+                          type="button"
+                          title={col.slug}
+                          data-testid={`product-form-collection-${col.id}`}
+                          onClick={() => {
+                            setIsDirty(true);
+                            setCollectionIds((prev) =>
+                              prev.includes(col.id) ? prev.filter((x) => x !== col.id) : [...prev, col.id]
+                            );
+                          }}
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors min-h-[36px] ${
+                            selected
+                              ? 'bg-brand-maroon text-white border-brand-maroon'
+                              : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-100'
+                          }`}
+                        >
+                          {col.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">Full Story &amp; Craft Description</label>
+                <textarea
+                  rows={4}
+                  data-testid="product-form-description"
+                  value={description}
+                  onChange={(e) => {
+                    setDescription(e.target.value);
+                    setIsDirty(true);
+                  }}
+                  placeholder="Describe the craftsmanship, motifs, wrist feel, and bridal styling..."
+                  className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Materials &amp; Finish</label>
+                  <input
+                    type="text"
+                    data-testid="product-form-materials"
+                    value={materialsFinish}
+                    onChange={(e) => {
+                      setMaterialsFinish(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    placeholder="e.g. Uncut Kundan stones, 22K antique gold tone, velvet base"
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Highlights (comma or newline separated)
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="product-form-highlights"
+                    value={highlightsText}
+                    onChange={(e) => {
+                      setHighlightsText(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    placeholder="Handcrafted in Jaipur, Tarnish-resistant plating, Velvet keep-safe box"
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Care Instructions</label>
+                  <input
+                    type="text"
+                    data-testid="product-form-care"
+                    value={careInstructions}
+                    onChange={(e) => {
+                      setCareInstructions(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    placeholder="Store dry in airtight pouch away from perfume"
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">What&apos;s in the Box</label>
+                  <input
+                    type="text"
+                    data-testid="product-form-box-contents"
+                    value={boxContents}
+                    onChange={(e) => {
+                      setBoxContents(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    placeholder="Set of 4 bangles, velvet storage pouch, care card"
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Occasion Tags</label>
+                  <input
+                    type="text"
+                    data-testid="product-form-occasion-tags"
+                    value={tagsText}
+                    onChange={(e) => {
+                      setTagsText(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    placeholder="bridal, festive, reception, gifting"
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Colour Palette Tags</label>
+                  <input
+                    type="text"
+                    data-testid="product-form-colour-tags"
+                    value={colourTagsText}
+                    onChange={(e) => {
+                      setColourTagsText(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    placeholder="maroon, gold, emerald"
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Fulfilment, Weight & Order Policies */}
+            <div className="space-y-4 pt-4 border-t border-stone-100">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-800 border-b border-stone-100 pb-2">
+                Fulfilment, Weight &amp; Order Options
+              </h2>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2 text-xs font-medium text-stone-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isMadeToOrder}
+                      onChange={(e) => {
+                        setIsMadeToOrder(e.target.checked);
+                        setIsDirty(true);
+                      }}
+                    />
+                    <span>Made to Order</span>
+                  </label>
+                  {isMadeToOrder && (
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-700 mb-1">Lead Time (Days)</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="60"
+                        value={leadTimeDays}
+                        onChange={(e) => {
+                          setLeadTimeDays(e.target.value);
+                          setIsDirty(true);
+                        }}
+                        className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Weight (grams)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    data-testid="product-form-weight"
+                    value={weightGrams}
+                    onChange={(e) => {
+                      setWeightGrams(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    placeholder="e.g. 120"
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Package Size</label>
+                  <select
+                    value={packageSize}
+                    data-testid="product-form-package-size"
+                    onChange={(e) => {
+                      setPackageSize(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white min-h-[44px]"
+                  >
+                    <option value="Single Velvet Box">Single Velvet Box</option>
+                    <option value="Double Bangle Case">Double Bangle Case</option>
+                    <option value="Bridal Keep-Safe Trunk">Bridal Keep-Safe Trunk</option>
+                    <option value="B2B Hamper Box">B2B Hamper Box</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Cash on Delivery Rule</label>
+                  <select
+                    value={codEligibility}
+                    data-testid="product-form-cod"
+                    onChange={(e) => {
+                      setCodEligibility(e.target.value as 'INHERIT' | 'ALLOWED' | 'BLOCKED');
+                      setIsDirty(true);
+                    }}
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white min-h-[44px]"
+                  >
+                    <option value="INHERIT">Inherit store rules</option>
+                    <option value="ALLOWED">Always allow (within store cap)</option>
+                    <option value="BLOCKED">Block COD for this piece</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-5 pt-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isCustomisable}
+                      onChange={(e) => {
+                        setIsCustomisable(e.target.checked);
+                        setIsDirty(true);
+                      }}
+                    />
+                    <span>Accepts Customer Customisation Notes</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={giftEligible}
+                      onChange={(e) => {
+                        setGiftEligible(e.target.checked);
+                        setIsDirty(true);
+                      }}
+                    />
+                    <span>Gift Wrap Eligible</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bulkEligible}
+                      onChange={(e) => {
+                        setBulkEligible(e.target.checked);
+                        setIsDirty(true);
+                      }}
+                    />
+                    <span>Eligible for Bulk / Corporate Gifting</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* Search Engine Listing & Publication Scheduling */}
+            <div className="space-y-4 pt-4 border-t border-stone-100">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-800 border-b border-stone-100 pb-2">
+                Search Engine Listing &amp; Publication Scheduling
+              </h2>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">SEO Title</label>
+                  <input
+                    type="text"
+                    data-testid="product-form-seo-title"
+                    value={seoTitle}
+                    onChange={(e) => {
+                      setSeoTitle(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    placeholder={name || 'Handcrafted Bridal Bangles | NAVA Creations'}
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">SEO Description</label>
+                  <input
+                    type="text"
+                    data-testid="product-form-seo-description"
+                    value={seoDescription}
+                    onChange={(e) => {
+                      setSeoDescription(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    placeholder="Shop handcrafted Indian bangles and bridal chudas from NAVA Creations."
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
+                  />
+                </div>
+              </div>
+
+              {/* Search Snippet Preview */}
+              <div className="p-3.5 rounded-lg bg-stone-50 border border-stone-200 space-y-1">
+                <span className="text-[11px] uppercase tracking-wider text-stone-500 font-semibold block">
+                  Search Preview
+                </span>
+                <p className="text-sm font-medium text-blue-800 truncate">
+                  {seoTitle.trim() || name.trim() || 'Untitled Jewellery Piece'} &mdash; NAVA Creations
+                </p>
+                <p className="text-xs text-emerald-800 font-mono truncate">
+                  https://navacreations.com/products/{slug || 'piece-slug'}
+                </p>
+                <p className="text-xs text-stone-600 line-clamp-2">
+                  {seoDescription.trim() || shortDescription.trim() || description.trim() || 'Handcrafted studio bangles from Bengaluru.'}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-stone-100">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Publication Status</label>
+                  <select
+                    value={status}
+                    onChange={(e) => {
+                      setStatus(e.target.value as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED');
+                      setIsDirty(true);
+                    }}
+                    data-testid="product-form-status"
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white min-h-[44px]"
+                  >
+                    <option value="DRAFT">Draft (Hidden from Storefront)</option>
+                    <option value="PUBLISHED">Published (Live / Scheduled)</option>
+                    <option value="ARCHIVED">Archived (Retired)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Scheduled Go-Live Date &amp; Time (optional)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={publishAt}
+                    onChange={(e) => {
+                      setPublishAt(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    data-testid="admin-product-publish-at"
+                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         </section>
+
+        {/* Publish Readiness Check (always visible above Sticky Action Bar) */}
+        <div
+          data-testid="publish-readiness-guard"
+          className={`p-3.5 rounded-xl border text-xs ${
+            publishBlockers.length === 0
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-950'
+          }`}
+        >
+          {publishBlockers.length === 0 ? (
+            <span className="font-semibold">
+              Publish readiness passed — photo, price, and size SKU checks complete.
+            </span>
+          ) : (
+            <div>
+              <span className="font-semibold block">Before publishing live, finish:</span>
+              <ul className="list-disc list-inside mt-1 space-y-0.5">
+                {publishBlockers.map((b) => (
+                  <li key={b}>{b}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
 
         {/* Sticky Form Action Bar */}
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-white/95 backdrop-blur border border-stone-300 rounded-xl shadow-lg">

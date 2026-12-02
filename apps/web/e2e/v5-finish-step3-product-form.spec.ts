@@ -57,6 +57,35 @@ test.describe('V5 Finish Step 3 — Unified Shared ProductForm, Photos (x/6), Va
       await expect(page.getByTestId('product-photos-checklist')).toContainText('Photos 0/6');
       await expect(page.getByTestId('publish-readiness-guard')).toBeVisible();
 
+      // Verify 4 daily sections are visible by default and Advanced Details is collapsed initially
+      await expect(page.getByTestId('product-form-name')).toBeVisible();
+      await expect(page.getByTestId('product-form-category')).toBeVisible();
+      await expect(page.getByTestId('product-form-price')).toBeVisible();
+      await expect(page.getByTestId('size-chip-2.4')).toBeVisible();
+      const advToggle = page.getByTestId('product-advanced-details-toggle');
+      await expect(advToggle).toBeVisible();
+      await expect(advToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.getByTestId('product-form-materials')).toBeHidden();
+      await expect(page.getByTestId('product-form-seo-title')).toBeHidden();
+      await expect(page.getByTestId('product-form-status')).toBeHidden();
+
+      // Expand Advanced Details via keyboard Enter, fill fields, collapse & reopen -> values MUST survive!
+      await advToggle.focus();
+      await page.keyboard.press('Enter');
+      await expect(advToggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.getByTestId('product-form-materials')).toBeVisible();
+      await expect(page.getByTestId('product-form-seo-title')).toBeVisible();
+      await expect(page.getByTestId('product-form-status')).toBeVisible();
+      await page.getByTestId('product-form-materials').fill('Uncut Kundan & antique gold finish');
+      await page.getByTestId('product-form-seo-title').fill(`Royal Step3 Chuda ${uniqueSuffix}`);
+      await advToggle.click();
+      await expect(advToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.getByTestId('product-form-materials')).toBeHidden();
+      await advToggle.click();
+      await expect(page.getByTestId('product-form-materials')).toHaveValue('Uncut Kundan & antique gold finish');
+      await expect(page.getByTestId('product-form-seo-title')).toHaveValue(`Royal Step3 Chuda ${uniqueSuffix}`);
+      await advToggle.click();
+
       // Client-side validation rejects SVG & > 8MB immediately without creating product
       await page.setInputFiles('[data-testid="product-photo-upload-input"]', {
         name: 'evil.svg',
@@ -82,6 +111,13 @@ test.describe('V5 Finish Step 3 — Unified Shared ProductForm, Photos (x/6), Va
       // Fill basics + pricing + toggle size chips + verify empty stock input works cleanly
       await page.getByTestId('product-form-name').fill(prodName);
       await expect(page.getByTestId('admin-product-slug')).toHaveValue(expectedSlug);
+      // Manual slug override stays intact even if name updates afterwards, and re-enabling auto restores auto-slug
+      const manualSlug = `${expectedSlug}-custom`;
+      await page.getByTestId('admin-product-slug').fill(manualSlug);
+      await page.getByTestId('product-form-name').fill(`${prodName} Edited`);
+      await expect(page.getByTestId('admin-product-slug')).toHaveValue(manualSlug);
+      await page.getByTestId('product-form-name').fill(prodName);
+      await page.getByTestId('admin-product-slug').fill(expectedSlug);
       await expect(page.getByTestId('product-unsaved-badge')).toBeVisible();
 
       // Test localStorage autosave on reload before saving
@@ -90,11 +126,13 @@ test.describe('V5 Finish Step 3 — Unified Shared ProductForm, Photos (x/6), Va
       await expect(page.getByTestId('product-draft-restored-banner')).toBeVisible();
       await expect(page.getByTestId('product-form-name')).toHaveValue(prodName);
 
-      // Select Published -> verify readiness guard prevents publishing with 0 photos
+      // Expand Advanced Details -> select Published -> verify readiness guard prevents publishing with 0 photos
+      await page.getByTestId('product-advanced-details-toggle').click();
       await page.getByTestId('product-form-status').selectOption('PUBLISHED');
       await expect(page.getByTestId('product-form-submit')).toBeDisabled();
       await expect(page.getByTestId('publish-readiness-guard')).toContainText('Upload at least 1 product photo');
       await page.getByTestId('product-form-status').selectOption('DRAFT');
+      await page.getByTestId('product-advanced-details-toggle').click();
 
       // Capture /admin/products/new screenshots at 1440 & 1280 before draft upload
       await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'admin_products_new_1440.png') });
@@ -158,16 +196,20 @@ test.describe('V5 Finish Step 3 — Unified Shared ProductForm, Photos (x/6), Va
       await page.waitForTimeout(400);
 
       // Now publish is ready! Publish and save via unified form
+      await page.getByTestId('product-advanced-details-toggle').click();
       await page.getByTestId('product-form-status').selectOption('PUBLISHED');
       await expect(page.getByTestId('product-form-submit')).toBeEnabled();
       await page.getByTestId('product-form-submit').click();
       await expect(page.locator('text=Product updated successfully')).toBeVisible({ timeout: 10000 });
 
-      // Reload /admin/products/[id] cleanly and verify persisted values + capture 1440 / 390 screenshots
+      // Reload /admin/products/[id] cleanly and verify persisted values + Advanced Details starts collapsed again
       await page.goto(`/admin/products/${createdProductId}`, { waitUntil: 'networkidle' });
       await expect(page.getByTestId('product-photos-checklist')).toContainText('Photos 2/6');
       await expect(page.getByTestId('product-form-price')).toHaveValue('3299');
+      await expect(page.getByTestId('product-advanced-details-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await page.getByTestId('product-advanced-details-toggle').click();
       await expect(page.getByTestId('product-form-status')).toHaveValue('PUBLISHED');
+      await page.getByTestId('product-advanced-details-toggle').click();
       await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'admin_products_edit_1440.png') });
 
       await page.setViewportSize({ width: 390, height: 844 });

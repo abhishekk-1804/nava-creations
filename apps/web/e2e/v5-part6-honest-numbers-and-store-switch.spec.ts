@@ -44,6 +44,7 @@ test.describe('NAVA V5 Part 6: Honest Numbers, Store Switch & Hidden ₹1 Produc
     await page.click('button:has-text("Authenticate Studio Session")');
     await expect(page).toHaveURL(/\/admin$/, { timeout: 15000 });
 
+    await page.getByTestId('analytics-margins-toggle').first().click();
     const root = page.getByTestId('executive-analytics-root').first();
     await expect(root).toBeVisible();
     const text = await root.innerText();
