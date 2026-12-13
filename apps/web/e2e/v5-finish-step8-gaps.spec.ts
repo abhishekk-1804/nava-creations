@@ -8,6 +8,18 @@ import { cleanupTestOrders } from './helpers/cleanup';
 const BASE = 'http://127.0.0.1:3000';
 const SCREENSHOT_DIR = path.resolve(__dirname, '../../../docs/screenshots/v5-finish/step8');
 
+async function saveShotSafely(
+  page: import('@playwright/test').Page,
+  destPath: string,
+  options?: { animations?: 'disabled' | 'allow' }
+) {
+  await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
+  const tmpPath = `${destPath}.tmp-${process.pid}-${Date.now()}.png`;
+  await page.screenshot({ path: tmpPath, animations: options?.animations });
+  await fs.promises.unlink(destPath).catch(() => {});
+  await fs.promises.rename(tmpPath, destPath);
+}
+
 async function adminLogin(page: import('@playwright/test').Page, contextOpts?: { ua?: string }) {
   if (contextOpts?.ua) {
     await page.setExtraHTTPHeaders({ 'user-agent': contextOpts.ua });
@@ -81,7 +93,7 @@ test.describe('V5 Finish Step 8 — Browser Coverage for All Remaining V5 Workfl
         await page.waitForTimeout(350);
         const fitsWidth = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
         expect(fitsWidth).toBe(true);
-        await page.screenshot({ path: path.join(SCREENSHOT_DIR, `products-list-${w}.png`), animations: 'disabled' });
+        await saveShotSafely(page, path.join(SCREENSHOT_DIR, `products-list-${w}.png`), { animations: 'disabled' });
       }
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForTimeout(350);
@@ -256,7 +268,7 @@ test.describe('V5 Finish Step 8 — Browser Coverage for All Remaining V5 Workfl
         await page.waitForTimeout(350);
         const fitsWidth = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
         expect(fitsWidth).toBe(true);
-        await page.screenshot({ path: path.join(SCREENSHOT_DIR, `orders-ops-${w}.png`), animations: 'disabled' });
+        await saveShotSafely(page, path.join(SCREENSHOT_DIR, `orders-ops-${w}.png`), { animations: 'disabled' });
       }
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForTimeout(350);
@@ -438,11 +450,11 @@ test.describe('V5 Finish Step 8 — Browser Coverage for All Remaining V5 Workfl
       const marginWarning = adminPage.locator('[data-testid="bulk-margin-warning"]');
       await expect(marginWarning).toBeVisible({ timeout: 5000 });
       await marginWarning.scrollIntoViewIfNeeded();
-      await adminPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'settings-margin-warning-1440.png') });
+      await saveShotSafely(adminPage, path.join(SCREENSHOT_DIR, 'settings-margin-warning-1440.png'));
       await adminPage.click('[data-testid="settings-reset-btn"]');
 
-      // Switch to All Sections and pause the store via UI
-      await adminPage.click('[data-testid="settings-tab-all"]');
+      // Switch to Store & Contact tab and pause the store via UI
+      await adminPage.click('[data-testid="settings-tab-contact"]');
       await adminPage.selectOption('[data-testid="settings-store-status"]', 'PAUSED');
       await adminPage.click('button:has-text("Save Configuration")');
       await expect(adminPage.locator('text=Studio configuration updated successfully.')).toBeVisible({ timeout: 10000 });

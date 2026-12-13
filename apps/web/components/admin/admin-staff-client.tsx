@@ -349,7 +349,7 @@ export function AdminStaffClient({ currentUserId }: { currentUserId: string }) {
           </div>
           <div className="p-3 bg-stone-50 rounded-lg border border-stone-200">
             <strong className="text-stone-900 block">Store Manager</strong>
-            <span>Approves payments, edits storefront content &amp; promotions, manages orders, catalogue, and inventory. Cannot edit bank/VPA or staff.</span>
+            <span>Approves payments, edits storefront content &amp; promotions, manages orders, catalogue, and inventory. Cannot edit UPI or bank details, or staff.</span>
           </div>
           <div className="p-3 bg-stone-50 rounded-lg border border-stone-200">
             <strong className="text-stone-900 block">Order Operator</strong>

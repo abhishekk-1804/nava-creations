@@ -61,11 +61,11 @@ test.describe('NAVA CREATIONS — Phase 4 Admin Analytics & Dynamic Settings Sui
     await page.goto('http://localhost:3000/admin/settings');
     await expect(page.locator('h1').first()).toContainText('Studio Settings & Policies');
 
-    // 3. Verify Core Dynamic Fields
+    // 3. Verify Core Dynamic Fields on default Payments & UPI tab, then Shipping & COD tab
     const upiInput = page.locator('[data-testid="admin-upi-vpa-input"]');
     await expect(upiInput).toBeVisible();
 
-    // Check COD option
+    await page.click('[data-testid="settings-tab-shipping"]');
     await expect(page.locator('text=Enable Cash on Delivery (COD) Checkout Option')).toBeVisible();
   });
 

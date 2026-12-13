@@ -28,9 +28,11 @@ test.describe('NAVA V5 Part 7: Admin Back-Office UX Overhaul', () => {
     // Tabbed settings + unsaved warning + reset + fixed swatch wording
     await page.goto(`${BASE}/admin/settings`);
     await expect(page.getByTestId('settings-tab-bar')).toBeVisible();
+    await page.getByTestId('settings-tab-gifting').click();
     await expect(page.locator('body')).toContainText('Customer Saree Swatch Photo Retention (Days)');
     await expect(page.locator('body')).not.toContainText('Private Swatch Retention');
 
+    await page.getByTestId('settings-tab-contact').click();
     const storeSelect = page.getByTestId('settings-store-status');
     await storeSelect.selectOption('PAUSED');
     await expect(page.getByTestId('settings-unsaved-badge')).toBeVisible();

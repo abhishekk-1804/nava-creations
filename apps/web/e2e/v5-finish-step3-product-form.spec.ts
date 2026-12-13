@@ -110,6 +110,8 @@ test.describe('V5 Finish Step 3 — Unified Shared ProductForm, Photos (x/6), Va
 
       // Fill basics + pricing + toggle size chips + verify empty stock input works cleanly
       await page.getByTestId('product-form-name').fill(prodName);
+      // URL slug auto-generates silently from Piece Name inside Advanced Details
+      await page.getByTestId('product-advanced-details-toggle').click();
       await expect(page.getByTestId('admin-product-slug')).toHaveValue(expectedSlug);
       // Manual slug override stays intact even if name updates afterwards, and re-enabling auto restores auto-slug
       const manualSlug = `${expectedSlug}-custom`;
@@ -118,6 +120,7 @@ test.describe('V5 Finish Step 3 — Unified Shared ProductForm, Photos (x/6), Va
       await expect(page.getByTestId('admin-product-slug')).toHaveValue(manualSlug);
       await page.getByTestId('product-form-name').fill(prodName);
       await page.getByTestId('admin-product-slug').fill(expectedSlug);
+      await page.getByTestId('product-advanced-details-toggle').click();
       await expect(page.getByTestId('product-unsaved-badge')).toBeVisible();
 
       // Test localStorage autosave on reload before saving

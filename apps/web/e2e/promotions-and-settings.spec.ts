@@ -291,9 +291,11 @@ test.describe('Work Packages E2E: Promotions, Studio Settings, Taxonomy & Fulfil
     const upiVpaInput = page.locator('[data-testid="admin-upi-vpa-input"]');
     await expect(upiVpaInput).toBeVisible();
     await expect(upiVpaInput).toHaveValue(/@/);
+    await page.getByTestId('settings-tab-contact').click();
     await expect(page.locator('text=Atelier Identity & Dispatch Origin')).toBeVisible();
     await expect(page.locator('text=Customer Concierge & Social Channels')).toBeVisible();
-    await expect(page.locator('text=Shipping Rates & Cash on Delivery (COD) Rules')).toBeVisible();
+    await page.getByTestId('settings-tab-shipping').click();
+    await expect(page.locator('text=Cash on Delivery (COD) Rules')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Save Configuration' })).toBeVisible();
   });
 });

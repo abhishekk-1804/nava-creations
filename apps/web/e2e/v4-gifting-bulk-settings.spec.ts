@@ -60,6 +60,7 @@ test.describe('NAVA V4 Section 5 — Gifting & Bulk Programme Controls in Admin'
 
       // Update via /admin/settings UI card
       await page.goto('/admin/settings');
+      await page.click('[data-testid="settings-tab-gifting"]');
       await expect(page.locator('[data-testid="admin-gifting-bulk-card"]')).toBeVisible();
       await page.fill('[data-testid="settings-bulk-min-qty-input"]', '12');
       await page.fill('[data-testid="settings-gifting-min-order-input"]', '7500');

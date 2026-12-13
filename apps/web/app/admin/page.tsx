@@ -302,6 +302,14 @@ export default async function AdminDashboardPage({
           )}
           {canViewOrdersAndPayments && (
             <Link
+              href="/admin/orders"
+              className="px-4 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-white border border-stone-300 text-stone-800 text-xs font-semibold hover:border-brand-maroon transition-colors"
+            >
+              Orders Queue
+            </Link>
+          )}
+          {canViewOrdersAndPayments && (
+            <Link
               href="/admin/enquiries"
               className="px-4 py-2.5 min-h-[44px] inline-flex items-center rounded-xl bg-white border border-stone-300 text-stone-800 text-xs font-semibold hover:border-brand-maroon transition-colors"
             >

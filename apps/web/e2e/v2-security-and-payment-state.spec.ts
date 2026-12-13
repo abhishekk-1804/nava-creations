@@ -1207,18 +1207,22 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
       await prisma.user.delete({ where: { id: opUser.id } }).catch(() => {});
     }
 
-    // 18e. /admin/settings full settings controls
+    // 18e. /admin/settings full settings controls across focused tabs
     await page.goto('/admin/settings');
+    await expect(page.locator('[data-testid="settings-under-review-eta-input"]')).toBeVisible({ timeout: 10000 });
+    await page.click('[data-testid="settings-tab-contact"]');
+    await expect(page.locator('[data-testid="settings-gst-status-select"]')).toBeVisible();
+    await page.click('[data-testid="settings-tab-gifting"]');
+    await expect(page.locator('[data-testid="settings-consent-toggle"]')).toBeVisible();
+    await page.click('[data-testid="settings-tab-shipping"]');
     await expect(page.locator('[data-testid="settings-lead-time-input"]')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('[data-testid="settings-cod-otp-threshold-input"]')).toBeVisible();
     await expect(page.locator('[data-testid="settings-return-window-input"]')).toBeVisible();
-    await expect(page.locator('[data-testid="settings-under-review-eta-input"]')).toBeVisible();
-    await expect(page.locator('[data-testid="settings-gst-status-select"]')).toBeVisible();
-    await expect(page.locator('[data-testid="settings-consent-toggle"]')).toBeVisible();
     await page.fill('[data-testid="settings-lead-time-input"]', '5');
     await page.click('button:has-text("Save Configuration")');
     await expect(page.locator('text=Studio configuration updated successfully.')).toBeVisible({ timeout: 10000 });
     await page.reload();
+    await page.click('[data-testid="settings-tab-shipping"]');
     await expect(page.locator('[data-testid="settings-lead-time-input"]')).toHaveValue('5', { timeout: 10000 });
     // Restore lead time to 4
     await page.fill('[data-testid="settings-lead-time-input"]', '4');

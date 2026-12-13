@@ -42,6 +42,10 @@ test.describe('Stage 5 — Versioned Payment & UPI Management Centre, QR Decode,
     const vpa2 = `nava.rotated${hex}@okhdfcbank`;
     let orderNumber = '';
     let createdVersionId = '';
+    const prevActiveRow = await prisma.paymentConfigVersion.findFirst({
+      where: { verificationStatus: 'ACTIVE' },
+      orderBy: { versionNumber: 'desc' },
+    });
 
     const variant = await prisma.productVariant.findFirst({
       where: { id: { not: 'var-1-26' }, isActive: true, product: { status: 'PUBLISHED', isTest: false } },
@@ -183,19 +187,21 @@ test.describe('Stage 5 — Versioned Payment & UPI Management Centre, QR Decode,
       }
       if (createdVersionId) {
         await prisma.paymentConfigVersion.deleteMany({ where: { id: createdVersionId } }).catch(() => {});
-        const v1 = await prisma.paymentConfigVersion
-          .findFirst({ where: { versionNumber: 1 } })
-          .catch(() => null);
-        if (v1) {
+        const restoreRow =
+          (prevActiveRow
+            ? await prisma.paymentConfigVersion.findUnique({ where: { id: prevActiveRow.id } }).catch(() => null)
+            : null) ||
+          (await prisma.paymentConfigVersion.findFirst({ where: { versionNumber: 1 } }).catch(() => null));
+        if (restoreRow) {
           await prisma.paymentConfigVersion
-            .update({ where: { id: v1.id }, data: { verificationStatus: 'ACTIVE' } })
+            .update({ where: { id: restoreRow.id }, data: { verificationStatus: 'ACTIVE' } })
             .catch(() => {});
           await page.request
             .post(`${BASE}/api/admin/reauth`, { data: { password: 'Admin@Nava2026!' } })
             .catch(() => {});
           await page.request
             .patch(`${BASE}/api/admin/settings`, {
-              data: { upiVpa: v1.upiVpa, isMerchantConfirmed: true },
+              data: { upiVpa: restoreRow.upiVpa, isMerchantConfirmed: true },
             })
             .catch(() => {});
         }

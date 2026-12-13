@@ -8,8 +8,22 @@ import {
 } from '@/components/admin-icons';
 import { CheckIcon } from '@/components/icons';
 import type { StudioSettingsDto } from '@/lib/settings-service';
-import { humanizeRole } from '@/lib/human-labels';
+import { humanizeRole, humanizePaymentStatus } from '@/lib/human-labels';
 import { DEFAULT_WHATSAPP_TEMPLATES } from '@/lib/whatsapp-concierge';
+
+type SettingsTabKey = 'payments' | 'contact' | 'shipping' | 'alerts' | 'gifting' | 'security';
+
+interface PaymentVersionSummary {
+  id: string;
+  versionNumber: number;
+  upiVpa: string;
+  upiMode: string;
+  merchantCategoryCode: string | null;
+  merchantName: string;
+  status: string;
+  changeReason: string | null;
+  createdAt: string;
+}
 
 function maskSensitiveAccountDigits(val: string): string {
   const clean = String(val || '').replace(/\s+/g, '');
@@ -76,9 +90,16 @@ export default function AdminSettingsPage() {
   const [instagramHandle, setInstagramHandle] = useState('');
 
   const [upiVpa, setUpiVpa] = useState('');
+  const [upiMode, setUpiMode] = useState<'STANDARD_VPA' | 'VERIFIED_MERCHANT'>('STANDARD_VPA');
+  const [merchantCategoryCode, setMerchantCategoryCode] = useState('');
+  const [upiInstructions, setUpiInstructions] = useState(
+    'Pay using the UPI QR code or UPI ID below. After completing your payment, enter your 12-digit UPI reference. Our Bengaluru studio verifies payments against its bank records before packing.'
+  );
   const [merchantName, setMerchantName] = useState('');
   const [merchantQrUrl, setMerchantQrUrl] = useState('');
   const [isMerchantConfirmed, setIsMerchantConfirmed] = useState(false);
+  const [paymentVersions, setPaymentVersions] = useState<PaymentVersionSummary[]>([]);
+  const [paymentHistoryOpen, setPaymentHistoryOpen] = useState(false);
 
   const [upiEnabled, setUpiEnabled] = useState(true);
   const [bankTransferEnabled, setBankTransferEnabled] = useState(false);
@@ -141,9 +162,7 @@ export default function AdminSettingsPage() {
   const [assumptionShippingRupees, setAssumptionShippingRupees] = useState('120');
   const [assumptionReturnReservePct, setAssumptionReturnReservePct] = useState('2');
 
-  const [activeTab, setActiveTab] = useState<
-    'all' | 'payments' | 'shipping' | 'orders' | 'gifting' | 'contact' | 'privacy' | 'alerts' | 'security'
-  >('all');
+  const [activeTab, setActiveTab] = useState<SettingsTabKey>('payments');
   const [isDirty, setIsDirty] = useState(false);
 
   const [pendingHighRiskPayload, setPendingHighRiskPayload] = useState<Partial<StudioSettingsDto> | null>(null);
@@ -181,6 +200,12 @@ export default function AdminSettingsPage() {
     );
     setInstagramHandle(s.instagramHandle || '');
     setUpiVpa(s.upiVpa || '');
+    setUpiMode(s.upiMode === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA');
+    setMerchantCategoryCode(s.merchantCategoryCode || '');
+    setUpiInstructions(
+      s.upiInstructions ||
+        'Pay using the UPI QR code or UPI ID below. After completing your payment, enter your 12-digit UPI reference. Our Bengaluru studio verifies payments against its bank records before packing.'
+    );
     setMerchantName(s.merchantName || '');
     setMerchantQrUrl(s.merchantQrUrl || '');
     setIsMerchantConfirmed(Boolean(s.isMerchantConfirmed));
@@ -269,8 +294,36 @@ export default function AdminSettingsPage() {
     }
   }, [applySettingsToForm]);
 
+  const fetchPaymentVersions = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/payment-config', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.versions)) {
+          setPaymentVersions(data.versions);
+        }
+      }
+    } catch {
+      // Optional history list; ignore transient errors on mount
+    }
+  }, []);
+
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const param = new URLSearchParams(window.location.search).get('tab');
+      if (
+        param === 'payments' ||
+        param === 'contact' ||
+        param === 'shipping' ||
+        param === 'alerts' ||
+        param === 'gifting' ||
+        param === 'security'
+      ) {
+        setActiveTab(param);
+      }
+    }
     fetchSettings();
+    fetchPaymentVersions();
     fetch('/api/admin/catalog/categories')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -293,7 +346,7 @@ export default function AdminSettingsPage() {
         }
       })
       .catch(() => {});
-  }, [fetchSettings]);
+  }, [fetchSettings, fetchPaymentVersions]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -367,6 +420,7 @@ export default function AdminSettingsPage() {
         data.settings,
         data.activePaymentVersionNumber ?? data.settings?.activePaymentVersionNumber ?? null
       );
+      fetchPaymentVersions();
       setPendingHighRiskPayload(null);
       setHighRiskDiffs([]);
       setReauthPassword('');
@@ -484,6 +538,9 @@ export default function AdminSettingsPage() {
         supportPhone: whatsappDisplay.trim(),
         instagramHandle: instagramHandle.trim(),
         upiVpa: upiVpa.trim(),
+        upiMode,
+        merchantCategoryCode: upiMode === 'VERIFIED_MERCHANT' ? merchantCategoryCode.trim() : '',
+        upiInstructions: upiInstructions.trim(),
         merchantName: merchantName.trim(),
         merchantQrUrl: merchantQrUrl.trim(),
         isMerchantConfirmed,
@@ -676,28 +733,27 @@ export default function AdminSettingsPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-1.5 bg-white p-2 rounded-xl border border-stone-200" data-testid="settings-tab-bar">
+      <div className="flex flex-wrap gap-1.5 bg-white p-2 rounded-xl border border-stone-200" data-testid="settings-tab-bar" role="tablist" aria-label="Studio settings sections">
         {(
           [
-            ['all', 'All Sections'],
-            ['payments', 'Payments'],
+            ['payments', 'Payments & UPI'],
+            ['contact', 'Store & Contact'],
             ['shipping', 'Shipping & COD'],
-            ['orders', 'Orders & Returns'],
-            ['gifting', 'Gifting & Bulk'],
-            ['contact', 'Contact & Identity'],
-            ['privacy', 'Privacy & Data'],
-            ['alerts', 'Alerts'],
+            ['alerts', 'WhatsApp & Alerts'],
+            ['gifting', 'Gifting & Policies'],
             ['security', 'Security'],
           ] as const
         ).map(([key, label]) => (
           <button
             key={key}
             type="button"
+            role="tab"
+            aria-selected={activeTab === key}
             data-testid={`settings-tab-${key}`}
             onClick={() => setActiveTab(key)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors min-h-[36px] ${
+            className={`px-3.5 py-2 rounded-lg text-[13px] font-semibold transition-colors min-h-[44px] ${
               activeTab === key
-                ? 'bg-brand-maroon text-white'
+                ? 'bg-brand-maroon text-white shadow-sm'
                 : 'text-stone-700 hover:bg-stone-100'
             }`}
           >
@@ -711,560 +767,915 @@ export default function AdminSettingsPage() {
         onChange={() => setIsDirty(true)}
         className="space-y-6"
       >
-        {/* Store Switch, Cashback & Margin Assumptions */}
-        {(activeTab === 'all' || activeTab === 'orders' || activeTab === 'alerts') && (
-          <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-            <div className="px-6 py-4 bg-stone-50 border-b border-stone-200">
-              <h2 className="font-serif text-base font-semibold text-stone-900">
-                Store Status Switch, Cashback &amp; Margin Assumptions
-              </h2>
-              <p className="text-xs text-stone-600 mt-0.5">
-                Pause checkout/enquiries temporarily while keeping browsing open, and configure single-source cashback &amp; analytics assumptions.
-              </p>
+        {/* Tab 1: Payments & UPI */}
+        {activeTab === 'payments' && (
+          <div className="space-y-6" data-testid="settings-panel-payments">
+            <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-serif text-base font-semibold text-stone-900 flex items-center gap-2">
+                    <ShieldCheckIcon className="w-4 h-4 text-brand-maroon" />
+                    Direct UPI Payments
+                  </h2>
+                  <p className="text-[13px] text-stone-600 mt-0.5">
+                    Customers pay directly into your studio UPI account. Match credits against your bank statement before packing.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center px-2.5 py-1 rounded text-xs font-semibold border ${
+                      isMerchantConfirmed
+                        ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                        : 'bg-amber-50 text-amber-900 border-amber-300'
+                    }`}
+                  >
+                    {isMerchantConfirmed ? 'Live & Verified' : 'Awaiting ₹1 Test Verification'}
+                  </span>
+                  <span className="inline-flex items-center px-2.5 py-1 rounded text-xs font-semibold bg-amber-100 text-amber-900 border border-amber-300">
+                    Owner Sign-off Protected
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-6 space-y-5 text-[13px]">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="settings-upi-mode" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      Account Type
+                    </label>
+                    <select
+                      id="settings-upi-mode"
+                      data-testid="settings-upi-mode-select"
+                      value={upiMode}
+                      onChange={(e) =>
+                        setUpiMode(e.target.value === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA')
+                      }
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white focus:ring-1 focus:ring-brand-maroon outline-none"
+                    >
+                      <option value="STANDARD_VPA">Standard UPI ID</option>
+                      <option value="VERIFIED_MERCHANT">Verified Merchant / Acquirer</option>
+                    </select>
+                    <span className="text-[13px] text-stone-600 mt-1 block">
+                      Choose Standard UPI ID for regular bank or current-account handles, or Verified Merchant if your bank gave you an official merchant code.
+                    </span>
+                  </div>
+
+                  {upiMode === 'VERIFIED_MERCHANT' && (
+                    <div>
+                      <label htmlFor="settings-upi-mcc" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                        Merchant Category Code (4 digits)
+                      </label>
+                      <input
+                        id="settings-upi-mcc"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={merchantCategoryCode}
+                        onChange={(e) => setMerchantCategoryCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                        placeholder="5944"
+                        className="w-full min-h-[44px] text-base sm:text-[13px] font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                      />
+                      <span className="text-[13px] text-stone-600 mt-1 block">
+                        4-digit merchant classification code provided by your acquirer (optional).
+                      </span>
+                    </div>
+                  )}
+
+                  <div>
+                    <label htmlFor="settings-upi-id" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      UPI ID *
+                    </label>
+                    <input
+                      id="settings-upi-id"
+                      type="text"
+                      required
+                      value={upiVpa}
+                      onChange={(e) => setUpiVpa(e.target.value)}
+                      placeholder="studio@bankupi"
+                      data-testid="admin-upi-vpa-input"
+                      className="w-full min-h-[44px] text-base sm:text-[13px] font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                    />
+                    <span className="text-[13px] text-stone-600 mt-1 block">
+                      Customers pay directly into your studio UPI account. Order-locked QR codes generate automatically at checkout.
+                    </span>
+                  </div>
+
+                  <div>
+                    <label htmlFor="settings-merchant-name" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      Account Holder Name *
+                    </label>
+                    <input
+                      id="settings-merchant-name"
+                      type="text"
+                      required
+                      value={merchantName}
+                      onChange={(e) => setMerchantName(e.target.value)}
+                      placeholder="NAVA CREATIONS"
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                    />
+                    <span className="text-[13px] text-stone-600 mt-1 block">
+                      Business name customers see in GPay, PhonePe, or Paytm when paying.
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-upi-instructions" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Customer Payment Instructions
+                  </label>
+                  <textarea
+                    id="settings-upi-instructions"
+                    rows={2}
+                    value={upiInstructions}
+                    onChange={(e) => setUpiInstructions(e.target.value)}
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                  />
+                  <span className="text-[13px] text-stone-600 mt-1 block">
+                    Shown on the order payment page below the QR code and UPI ID copy buttons.
+                  </span>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-merchant-qr" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Static QR Backup Image Link (Optional)
+                  </label>
+                  <input
+                    id="settings-merchant-qr"
+                    type="text"
+                    value={merchantQrUrl}
+                    onChange={(e) => setMerchantQrUrl(e.target.value)}
+                    placeholder="Leave blank to use automatic order-locked QR codes"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                  />
+                  <span className="text-[13px] text-stone-600 mt-1 block">
+                    Checkout creates a fresh QR code with the exact order total and reference automatically. Only add a static image link if needed as a backup.
+                  </span>
+                  {merchantQrUrl.trim() && (
+                    <div className="mt-2 p-2.5 rounded border border-amber-300 bg-amber-50 text-amber-900 text-[13px]">
+                      Note: Static QR images do not pre-fill the order amount or reference. Keep this blank for everyday studio orders.
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    id="isMerchantConfirmed"
+                    checked={isMerchantConfirmed}
+                    onChange={(e) => setIsMerchantConfirmed(e.target.checked)}
+                    className="mt-0.5 h-5 w-5 rounded border-stone-300 text-brand-maroon focus:ring-brand-maroon cursor-pointer"
+                  />
+                  <div className="text-[13px]">
+                    <label htmlFor="isMerchantConfirmed" className="font-semibold text-stone-900 cursor-pointer block">
+                      Studio UPI Account Verified
+                    </label>
+                    <p className="text-stone-600 mt-0.5 leading-relaxed">
+                      Tick this after completing a ₹1 test transfer and confirming the credit appears in the studio bank statement.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t border-stone-100">
+                  <div>
+                    <label htmlFor="settings-payment-window" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      UPI Payment Hold Window (Min)
+                    </label>
+                    <input
+                      id="settings-payment-window"
+                      type="number"
+                      min="5"
+                      max="30"
+                      data-testid="settings-payment-window-input"
+                      value={paymentWindowMinutes}
+                      onChange={(e) => setPaymentWindowMinutes(e.target.value)}
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-already-paid-delay" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      Already-Paid Prompt Delay (Sec)
+                    </label>
+                    <input
+                      id="settings-already-paid-delay"
+                      type="number"
+                      min="0"
+                      max="600"
+                      data-testid="settings-already-paid-delay-input"
+                      value={alreadyPaidDelaySeconds}
+                      onChange={(e) => setAlreadyPaidDelaySeconds(e.target.value)}
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-upi-limit" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      UPI Limit Threshold (₹)
+                    </label>
+                    <input
+                      id="settings-upi-limit"
+                      data-testid="settings-upi-limit-input"
+                      type="number"
+                      min="1000"
+                      max="200000"
+                      step="1000"
+                      value={upiLimitThresholdRupees}
+                      onChange={(e) => setUpiLimitThresholdRupees(e.target.value)}
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-under-review-eta" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      Verification ETA Copy
+                    </label>
+                    <input
+                      id="settings-under-review-eta"
+                      type="text"
+                      data-testid="settings-under-review-eta-input"
+                      value={underReviewEtaText}
+                      onChange={(e) => setUnderReviewEtaText(e.target.value)}
+                      placeholder="2 to 4 business hours"
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                    />
+                  </div>
+                </div>
+
+                {/* Collapsible UPI Version History */}
+                <div className="border border-stone-200 rounded-lg overflow-hidden">
+                  <button
+                    type="button"
+                    data-testid="settings-payment-history-toggle"
+                    aria-expanded={paymentHistoryOpen}
+                    onClick={() => setPaymentHistoryOpen((v) => !v)}
+                    className="w-full min-h-[44px] px-4 py-2.5 bg-stone-50 hover:bg-stone-100 flex items-center justify-between text-left text-[13px] font-semibold text-stone-900 transition-colors"
+                  >
+                    <span>
+                      UPI Version History ({paymentVersions.length} {paymentVersions.length === 1 ? 'version' : 'versions'})
+                    </span>
+                    <span className="text-brand-maroon text-xs font-semibold">
+                      {paymentHistoryOpen ? 'Hide History' : 'View History'}
+                    </span>
+                  </button>
+                  {paymentHistoryOpen && (
+                    <div data-testid="payment-version-history-panel" className="p-4 bg-white border-t border-stone-200 space-y-2.5">
+                      <p className="text-[13px] text-stone-600">
+                        Previous studio orders keep the exact UPI snapshot created at checkout. Only new orders receive the latest active UPI ID.
+                      </p>
+                      {paymentVersions.length === 0 ? (
+                        <p className="text-[13px] text-stone-500">No historical payment versions recorded yet.</p>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-[13px] border-collapse">
+                            <thead>
+                              <tr className="border-b border-stone-200 text-stone-600">
+                                <th className="py-2 pr-3 font-semibold">Version</th>
+                                <th className="py-2 pr-3 font-semibold">UPI ID</th>
+                                <th className="py-2 pr-3 font-semibold">Account Type</th>
+                                <th className="py-2 pr-3 font-semibold">Status</th>
+                                <th className="py-2 font-semibold">Updated (IST)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {paymentVersions.map((v) => (
+                                <tr key={v.id} className="border-b border-stone-100 last:border-b-0">
+                                  <td className="py-2 pr-3 font-semibold text-stone-900">v{v.versionNumber}</td>
+                                  <td className="py-2 pr-3 font-mono text-stone-800">{v.upiVpa}</td>
+                                  <td className="py-2 pr-3 text-stone-700">
+                                    {v.upiMode === 'VERIFIED_MERCHANT' ? 'Verified Merchant' : 'Standard UPI ID'}
+                                  </td>
+                                  <td className="py-2 pr-3 text-stone-800">{humanizePaymentStatus(v.status)}</td>
+                                  <td className="py-2 text-stone-600">
+                                    {new Date(v.createdAt).toLocaleString('en-IN', {
+                                      timeZone: 'Asia/Kolkata',
+                                      dateStyle: 'medium',
+                                      timeStyle: 'short',
+                                    })}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-            <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-              <div>
-                <label className="block font-semibold text-stone-700 mb-1">Store Status</label>
-                <select
-                  data-testid="settings-store-status"
-                  value={storeStatus}
-                  onChange={(e) => {
-                    setStoreStatus(e.target.value as 'OPEN' | 'PAUSED');
-                    setIsDirty(true);
-                  }}
-                  className="w-full border border-stone-300 rounded px-3 py-2 bg-white"
-                >
-                  <option value="OPEN">OPEN (Accepting Orders)</option>
-                  <option value="PAUSED">PAUSED (Browsing Only)</option>
-                </select>
+
+            {/* Enabled Checkout Methods & Direct Bank Transfer */}
+            <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
+                <h2 className="font-serif text-base font-semibold text-stone-900">
+                  Enabled Payment Methods &amp; Direct Bank Transfer
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Choose which prepaid options appear at checkout. Manage Cash on Delivery rules in Shipping &amp; COD.
+                </p>
               </div>
-              <div>
-                <label className="block font-semibold text-stone-700 mb-1">Resume Date (optional)</label>
-                <input
-                  type="date"
-                  value={storeResumeDate}
-                  onChange={(e) => setStoreResumeDate(e.target.value)}
-                  className="w-full border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-stone-700 mb-1">Store Paused Banner Message</label>
-                <input
-                  type="text"
-                  value={storePausedMessage}
-                  onChange={(e) => setStorePausedMessage(e.target.value)}
-                  className="w-full border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-stone-700 mb-1">Cashback Rate (%)</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  value={cashbackRatePct}
-                  onChange={(e) => setCashbackRatePct(e.target.value)}
-                  className="w-full border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-stone-700 mb-1">Milestone Min Order (₹)</label>
-                <input
-                  type="number"
-                  value={cashbackMinOrderRupees}
-                  onChange={(e) => setCashbackMinOrderRupees(e.target.value)}
-                  className="w-full border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-stone-700 mb-1">Milestone Bonus / Cap (₹)</label>
-                <input
-                  type="number"
-                  value={cashbackMaxPerOrderRupees}
-                  onChange={(e) => setCashbackMaxPerOrderRupees(e.target.value)}
-                  className="w-full border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-stone-700 mb-1">Ad Spend (₹, for ROAS/CAC)</label>
-                <input
-                  type="number"
-                  value={adSpendRupees}
-                  onChange={(e) => setAdSpendRupees(e.target.value)}
-                  className="w-full border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-stone-700 mb-1">Assumed Packaging / Order (₹)</label>
-                <input
-                  type="number"
-                  value={assumptionPackagingRupees}
-                  onChange={(e) => setAssumptionPackagingRupees(e.target.value)}
-                  className="w-full border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-stone-700 mb-1">Assumed Shipping / Order (₹)</label>
-                <input
-                  type="number"
-                  value={assumptionShippingRupees}
-                  onChange={(e) => setAssumptionShippingRupees(e.target.value)}
-                  className="w-full border border-stone-300 rounded px-3 py-2"
-                />
+              <div className="p-4 sm:p-6 space-y-4 text-[13px]">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <label className="flex items-center gap-2.5 min-h-[44px] p-3 rounded-lg border border-stone-200 bg-stone-50 text-[13px] text-stone-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={upiEnabled}
+                      onChange={(e) => setUpiEnabled(e.target.checked)}
+                      className="h-4 w-4 rounded text-brand-maroon"
+                    />
+                    <span className="font-medium">Enable UPI QR Payment</span>
+                  </label>
+                  <div className="space-y-1.5">
+                    <label className="flex items-center gap-2.5 min-h-[44px] p-3 rounded-lg border border-stone-200 bg-stone-50 text-[13px] text-stone-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={bankTransferEnabled}
+                        data-testid="bank-transfer-enabled-checkbox"
+                        onChange={(e) => setBankTransferEnabled(e.target.checked)}
+                        className="h-4 w-4 rounded text-brand-maroon"
+                      />
+                      <span className="font-medium">Enable Direct Bank Transfer (NEFT / RTGS)</span>
+                    </label>
+                    {(!bankTransferBankName.trim() ||
+                      !bankTransferAccountNumber.trim() ||
+                      !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(bankTransferIfsc.trim())) && (
+                      <p
+                        data-testid="bank-transfer-incomplete-warning"
+                        className="text-[13px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-3 py-1.5"
+                      >
+                        Add Bank Name, Account Number, and valid IFSC below before enabling Bank Transfer.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-5 gap-3 p-4 bg-stone-50 rounded-lg border border-stone-200">
+                  <div>
+                    <label htmlFor="settings-bank-threshold" className="block text-xs font-semibold text-stone-700 uppercase mb-1">
+                      Threshold (₹)
+                    </label>
+                    <input
+                      id="settings-bank-threshold"
+                      type="number"
+                      min="0"
+                      step="500"
+                      data-testid="settings-bank-threshold-input"
+                      value={bankTransferThresholdRupees}
+                      onChange={(e) => setBankTransferThresholdRupees(e.target.value)}
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-2.5 py-2 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-bank-holder" className="block text-xs font-semibold text-stone-700 uppercase mb-1">
+                      Bank Account Name
+                    </label>
+                    <input
+                      id="settings-bank-holder"
+                      type="text"
+                      value={bankTransferAccountName}
+                      onChange={(e) => setBankTransferAccountName(e.target.value)}
+                      placeholder="NAVA CREATIONS"
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-2.5 py-2 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-bank-name" className="block text-xs font-semibold text-stone-700 uppercase mb-1">
+                      Bank Name
+                    </label>
+                    <input
+                      id="settings-bank-name"
+                      type="text"
+                      value={bankTransferBankName}
+                      onChange={(e) => setBankTransferBankName(e.target.value)}
+                      placeholder="Configured bank name"
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-2.5 py-2 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-bank-acc" className="block text-xs font-semibold text-stone-700 uppercase mb-1">
+                      Current Account No.
+                    </label>
+                    <input
+                      id="settings-bank-acc"
+                      type="text"
+                      value={bankTransferAccountNumber}
+                      onChange={(e) => setBankTransferAccountNumber(e.target.value)}
+                      placeholder="Set for NEFT quotes"
+                      className="w-full min-h-[44px] text-base sm:text-[13px] font-mono border border-stone-300 rounded px-2.5 py-2 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-bank-ifsc" className="block text-xs font-semibold text-stone-700 uppercase mb-1">
+                      IFSC Code
+                    </label>
+                    <input
+                      id="settings-bank-ifsc"
+                      type="text"
+                      value={bankTransferIfsc}
+                      onChange={(e) => setBankTransferIfsc(e.target.value.toUpperCase())}
+                      placeholder="HDFC000..."
+                      className="w-full min-h-[44px] text-base sm:text-[13px] font-mono border border-stone-300 rounded px-2.5 py-2 bg-white"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         )}
-        {/* Section 1: Direct UPI Payments */}
-        <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
-            <div>
-              <h2 className="font-serif text-base font-semibold text-stone-900 flex items-center gap-2">
-                <ShieldCheckIcon className="w-4 h-4 text-brand-maroon" />
-                Direct UPI Payments
-              </h2>
-              <p className="text-xs text-stone-600 mt-0.5">
-                Customers pay directly into your studio current account using any UPI app. Match credits against your bank statement before packing.
-              </p>
-            </div>
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300">
-              Owner Sign-off Protected
-            </span>
-          </div>
 
-          <div className="p-6 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  UPI ID *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={upiVpa}
-                  onChange={(e) => setUpiVpa(e.target.value)}
-                  placeholder="studio@bankupi"
-                  data-testid="admin-upi-vpa-input"
-                  className="w-full text-[13px] font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
-                />
-                <span className="text-[13px] text-stone-600 mt-1 block">
-                  Customers pay directly into your studio UPI account. Order-locked QR codes generate automatically at checkout.
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Account Holder Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={merchantName}
-                  onChange={(e) => setMerchantName(e.target.value)}
-                  placeholder="NAVA CREATIONS"
-                  className="w-full text-[13px] border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
-                />
-                <span className="text-[13px] text-stone-600 mt-1 block">
-                  Business name customers see in GPay, PhonePe, or Paytm when paying.
-                </span>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Static QR Backup Image Link (Optional)
-              </label>
-              <input
-                type="text"
-                value={merchantQrUrl}
-                onChange={(e) => setMerchantQrUrl(e.target.value)}
-                placeholder="Leave blank to use automatic order-locked QR codes"
-                className="w-full text-[13px] font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
-              />
-              <span className="text-[13px] text-stone-600 mt-1 block">
-                Checkout creates a fresh QR code with the exact order total and reference automatically. Only add a static image URL if needed as a backup.
-              </span>
-              {merchantQrUrl.trim() && (
-                <div className="mt-2 p-2.5 rounded border border-amber-300 bg-amber-50 text-amber-900 text-[13px]">
-                  Note: Static QR images do not pre-fill the order amount or reference. Keep this blank for everyday studio orders.
-                </div>
-              )}
-            </div>
-
-            {/* Merchant Confirmation Toggle */}
-            <div className="mt-4 p-4 rounded-lg bg-stone-50 border border-stone-200 flex items-start gap-3">
-              <input
-                type="checkbox"
-                id="isMerchantConfirmed"
-                checked={isMerchantConfirmed}
-                onChange={(e) => setIsMerchantConfirmed(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-stone-300 text-brand-maroon focus:ring-brand-maroon cursor-pointer"
-              />
-              <div className="text-[13px]">
-                <label htmlFor="isMerchantConfirmed" className="font-semibold text-stone-900 cursor-pointer block">
-                  Studio UPI Account Verified
-                </label>
-                <p className="text-stone-600 mt-0.5 leading-relaxed">
-                  Tick this after completing a ₹1 test transfer and confirming the credit appears in the studio bank statement.
+        {/* Tab 2: Store & Contact */}
+        {activeTab === 'contact' && (
+          <div className="space-y-6" data-testid="settings-panel-contact">
+            <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
+                <h2 className="font-serif text-base font-semibold text-stone-900">
+                  Store Status Switch
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Temporarily pause checkout and quote acceptance while keeping catalogue browsing and enquiries open.
                 </p>
               </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Section 2: Studio Identity & GST Logistics */}
-        <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 bg-stone-50 border-b border-stone-200">
-            <h2 className="font-serif text-base font-semibold text-stone-900">
-              Atelier Identity & Dispatch Origin
-            </h2>
-            <p className="text-xs text-stone-500 mt-0.5">
-              Legal studio details displayed on packing slips, invoices, and shipment manifests.
-            </p>
-          </div>
-
-          <div className="p-6 grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Studio Brand Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={studioName}
-                onChange={(e) => setStudioName(e.target.value)}
-                placeholder="NAVA CREATIONS"
-                className="w-full text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Origin City
-              </label>
-              <input
-                type="text"
-                value={studioCity}
-                onChange={(e) => setStudioCity(e.target.value)}
-                placeholder="Bengaluru"
-                className="w-full text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                State & Code
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={studioState}
-                  onChange={(e) => setStudioState(e.target.value)}
-                  placeholder="Karnataka"
-                  className="w-2/3 text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
-                />
-                <input
-                  type="text"
-                  value={originStateCode}
-                  onChange={(e) => setOriginStateCode(e.target.value)}
-                  placeholder="29"
-                  title="GST State Code"
-                  className="w-1/3 text-xs font-mono text-center border border-stone-300 rounded px-2 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Section 3: WhatsApp Concierge & Social Channels */}
-        <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 bg-stone-50 border-b border-stone-200">
-            <h2 className="font-serif text-base font-semibold text-stone-900">
-              Customer Concierge & Social Channels
-            </h2>
-            <p className="text-xs text-stone-500 mt-0.5">
-              Contact numbers used by the customer WhatsApp enquiry button and order confirmation messages.
-            </p>
-          </div>
-
-          <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                WhatsApp Digits (with country code) *
-              </label>
-              <input
-                type="text"
-                required
-                value={whatsappNumber}
-                onChange={(e) => setWhatsappNumber(e.target.value)}
-                placeholder="919876543210"
-                className="w-full text-xs font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
-              />
-              <span className="text-[10px] text-stone-400 mt-1 block">
-                Digits only, e.g. 919876543210 for +91 98765 43210.
-              </span>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                WhatsApp Display Format
-              </label>
-              <input
-                type="text"
-                value={whatsappDisplay}
-                onChange={(e) => setWhatsappDisplay(e.target.value)}
-                placeholder="+91 98765 43210"
-                className="w-full text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
-              />
-              <span className="text-[10px] text-stone-400 mt-1 block">
-                Formatted text shown in header and footer.
-              </span>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Instagram Handle
-              </label>
-              <input
-                type="text"
-                value={instagramHandle}
-                onChange={(e) => setInstagramHandle(e.target.value)}
-                placeholder="@navacreations"
-                className="w-full text-xs border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
-              />
-              <span className="text-[10px] text-stone-400 mt-1 block">
-                Handle for Instagram studio profile.
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Section 4: Shipping, Thresholds & Cash On Delivery */}
-        <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 bg-stone-50 border-b border-stone-200">
-            <h2 className="font-serif text-base font-semibold text-stone-900">
-              Shipping Rates & Cash on Delivery (COD) Rules
-            </h2>
-            <p className="text-xs text-stone-500 mt-0.5">
-              Control free courier delivery qualification and COD risk limits.
-            </p>
-          </div>
-
-          <div className="p-6 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Free Shipping Threshold (₹) *
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2 text-xs text-stone-400">₹</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    required
-                    value={freeShippingThresholdRupees}
-                    onChange={(e) => setFreeShippingThresholdRupees(e.target.value)}
-                    placeholder="1999"
-                    className="w-full text-xs pl-7 pr-3 py-2 border border-stone-300 rounded focus:ring-1 focus:ring-brand-maroon outline-none"
-                  />
-                </div>
-                <span className="text-[10px] text-stone-400 mt-1 block">
-                  Cart subtotals above this amount receive free standard shipping.
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Standard Shipping Fee (₹)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2 text-xs text-stone-400">₹</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    required
-                    value={standardShippingFeeRupees}
-                    onChange={(e) => setStandardShippingFeeRupees(e.target.value)}
-                    placeholder="150"
-                    className="w-full text-xs pl-7 pr-3 py-2 border border-stone-300 rounded focus:ring-1 focus:ring-brand-maroon outline-none"
-                  />
-                </div>
-                <span className="text-[10px] text-stone-400 mt-1 block">
-                  Flat delivery fee applied to orders below the free-shipping threshold.
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  COD Courier Surcharge (₹)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2 text-xs text-stone-400">₹</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={codCourierChargeRupees}
-                    onChange={(e) => setCodCourierChargeRupees(e.target.value)}
-                    placeholder="90"
-                    className="w-full text-xs pl-7 pr-3 py-2 border border-stone-300 rounded focus:ring-1 focus:ring-brand-maroon outline-none"
-                  />
-                </div>
-                <span className="text-[10px] text-stone-400 mt-1 block">
-                  Handling charge added when customer selects Cash on Delivery.
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  COD Maximum Order Ceiling (₹)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2 text-xs text-stone-400">₹</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={codMaxRupees}
-                    onChange={(e) => setCodMaxRupees(e.target.value)}
-                    placeholder="5000"
-                    className="w-full text-xs pl-7 pr-3 py-2 border border-stone-300 rounded focus:ring-1 focus:ring-brand-maroon outline-none"
-                  />
-                </div>
-                <span className="text-[10px] text-stone-400 mt-1 block">
-                  Orders above this value must be prepaid via UPI.
-                </span>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-4 text-[13px]">
                 <div>
-                  <span className="text-xs font-semibold text-stone-900 block">
-                    Enable Cash on Delivery (COD) Checkout Option
-                  </span>
-                  <span className="text-[11px] text-stone-500 block mt-0.5">
-                    When enabled, buyers can choose COD up to the ceiling limit with server-side pincode/product/risk rules.
+                  <label htmlFor="settings-store-status" className="block font-semibold text-stone-700 mb-1">
+                    Store Status
+                  </label>
+                  <select
+                    id="settings-store-status"
+                    data-testid="settings-store-status"
+                    value={storeStatus}
+                    onChange={(e) => {
+                      setStoreStatus(e.target.value as 'OPEN' | 'PAUSED');
+                      setIsDirty(true);
+                    }}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
+                  >
+                    <option value="OPEN">Open (Accepting Orders)</option>
+                    <option value="PAUSED">Paused (Browsing Only)</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="settings-resume-date" className="block font-semibold text-stone-700 mb-1">
+                    Resume Date (optional)
+                  </label>
+                  <input
+                    id="settings-resume-date"
+                    type="date"
+                    value={storeResumeDate}
+                    onChange={(e) => setStoreResumeDate(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-paused-message" className="block font-semibold text-stone-700 mb-1">
+                    Store Paused Banner Message
+                  </label>
+                  <input
+                    id="settings-paused-message"
+                    type="text"
+                    value={storePausedMessage}
+                    onChange={(e) => setStorePausedMessage(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
+                <h2 className="font-serif text-base font-semibold text-stone-900">
+                  Atelier Identity &amp; Dispatch Origin
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Legal studio details and GST registration status shown on packing slips and customer documents.
+                </p>
+              </div>
+              <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="md:col-span-2">
+                  <label htmlFor="settings-studio-name" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Studio Brand Name *
+                  </label>
+                  <input
+                    id="settings-studio-name"
+                    type="text"
+                    required
+                    value={studioName}
+                    onChange={(e) => setStudioName(e.target.value)}
+                    placeholder="NAVA CREATIONS"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-studio-city" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Origin City
+                  </label>
+                  <input
+                    id="settings-studio-city"
+                    type="text"
+                    value={studioCity}
+                    onChange={(e) => setStudioCity(e.target.value)}
+                    placeholder="Bengaluru"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    State &amp; Code
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      aria-label="Studio state"
+                      value={studioState}
+                      onChange={(e) => setStudioState(e.target.value)}
+                      placeholder="Karnataka"
+                      className="w-2/3 min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                    />
+                    <input
+                      type="text"
+                      aria-label="GST state code"
+                      value={originStateCode}
+                      onChange={(e) => setOriginStateCode(e.target.value)}
+                      placeholder="29"
+                      title="GST State Code"
+                      className="w-1/3 min-h-[44px] text-base sm:text-[13px] font-mono text-center border border-stone-300 rounded px-2 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="md:col-span-2">
+                  <label htmlFor="settings-gst-status" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    GST Registration Status
+                  </label>
+                  <select
+                    id="settings-gst-status"
+                    data-testid="settings-gst-status-select"
+                    value={gstStatus}
+                    onChange={(e) => setGstStatus(e.target.value as 'none' | 'composition' | 'regular')}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
+                  >
+                    <option value="none">Unregistered / Non-GST (Order Receipt Only)</option>
+                    <option value="composition">Composition Scheme (Bill of Supply)</option>
+                    <option value="regular">Regular GST Registered</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
+                <h2 className="font-serif text-base font-semibold text-stone-900">
+                  Customer Concierge &amp; Social Channels
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Single-source contact numbers used by WhatsApp enquiry links, storefront footers, and order updates.
+                </p>
+              </div>
+              <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label htmlFor="settings-wa-digits" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    WhatsApp Digits (with country code) *
+                  </label>
+                  <input
+                    id="settings-wa-digits"
+                    type="text"
+                    required
+                    value={whatsappNumber}
+                    onChange={(e) => setWhatsappNumber(e.target.value)}
+                    placeholder="919876543210"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] font-mono border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                  />
+                  <span className="text-[13px] text-stone-600 mt-1 block">
+                    Digits only, e.g. 919876543210.
                   </span>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer">
+                <div>
+                  <label htmlFor="settings-wa-display" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    WhatsApp Display Format
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={codEnabled}
-                    onChange={(e) => setCodEnabled(e.target.checked)}
-                    className="sr-only peer"
+                    id="settings-wa-display"
+                    type="text"
+                    value={whatsappDisplay}
+                    onChange={(e) => setWhatsappDisplay(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
                   />
-                  <div className="w-11 h-6 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
-                </label>
+                  <span className="text-[13px] text-stone-600 mt-1 block">
+                    Formatted text shown in header and footer.
+                  </span>
+                </div>
+                <div>
+                  <label htmlFor="settings-ig-handle" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Instagram Handle
+                  </label>
+                  <input
+                    id="settings-ig-handle"
+                    type="text"
+                    value={instagramHandle}
+                    onChange={(e) => setInstagramHandle(e.target.value)}
+                    placeholder="@navacreations"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 focus:ring-1 focus:ring-brand-maroon outline-none"
+                  />
+                </div>
+                <div className="md:col-span-3 pt-2 border-t border-stone-100">
+                  <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Secondary WhatsApp / Bridal Desk Number &amp; Display
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      aria-label="Secondary WhatsApp digits"
+                      value={whatsappSecondaryNumber}
+                      onChange={(e) => setWhatsappSecondaryNumber(e.target.value)}
+                      placeholder="916361200493"
+                      className="w-full min-h-[44px] px-3 py-2 text-base sm:text-[13px] font-mono border border-stone-300 rounded bg-white"
+                    />
+                    <input
+                      type="text"
+                      aria-label="Secondary WhatsApp display"
+                      value={whatsappSecondaryDisplay}
+                      onChange={(e) => setWhatsappSecondaryDisplay(e.target.value)}
+                      placeholder="+91 63612 00493"
+                      className="w-full min-h-[44px] px-3 py-2 text-base sm:text-[13px] border border-stone-300 rounded bg-white"
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-stone-200">
-                <label className="flex items-center gap-2 text-xs text-stone-800">
+            </div>
+          </div>
+        )}
+
+        {/* Tab 3: Shipping & COD */}
+        {activeTab === 'shipping' && (
+          <div className="space-y-6" data-testid="settings-panel-shipping">
+            <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
+                <h2 className="font-serif text-base font-semibold text-stone-900">
+                  Shipping Rates, Lead Time &amp; Order Caps
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Control courier fees, standard dispatch timelines, return window, and retail line caps.
+                </p>
+              </div>
+              <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-4 text-[13px]">
+                <div>
+                  <label htmlFor="settings-free-shipping" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Free Shipping Threshold (₹) *
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2.5 text-xs text-stone-500">₹</span>
+                    <input
+                      id="settings-free-shipping"
+                      type="number"
+                      min="0"
+                      step="1"
+                      required
+                      value={freeShippingThresholdRupees}
+                      onChange={(e) => setFreeShippingThresholdRupees(e.target.value)}
+                      placeholder="1999"
+                      className="w-full min-h-[44px] text-base sm:text-[13px] pl-7 pr-3 py-2 border border-stone-300 rounded focus:ring-1 focus:ring-brand-maroon outline-none"
+                    />
+                  </div>
+                  <span className="text-[13px] text-stone-600 mt-1 block">
+                    Orders above this subtotal receive free standard delivery.
+                  </span>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-standard-shipping" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Standard Shipping Fee (₹)
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2.5 text-xs text-stone-500">₹</span>
+                    <input
+                      id="settings-standard-shipping"
+                      type="number"
+                      min="0"
+                      step="1"
+                      required
+                      value={standardShippingFeeRupees}
+                      onChange={(e) => setStandardShippingFeeRupees(e.target.value)}
+                      placeholder="150"
+                      className="w-full min-h-[44px] text-base sm:text-[13px] pl-7 pr-3 py-2 border border-stone-300 rounded focus:ring-1 focus:ring-brand-maroon outline-none"
+                    />
+                  </div>
+                  <span className="text-[13px] text-stone-600 mt-1 block">
+                    Flat delivery fee below the free-shipping threshold.
+                  </span>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-lead-time" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Standard Dispatch Lead Time (Days)
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={upiEnabled}
-                    onChange={(e) => setUpiEnabled(e.target.checked)}
-                    className="rounded text-brand-maroon"
+                    id="settings-lead-time"
+                    type="number"
+                    min="1"
+                    max="30"
+                    data-testid="settings-lead-time-input"
+                    value={standardLeadTimeDays}
+                    onChange={(e) => setStandardLeadTimeDays(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
                   />
-                  Enable UPI QR Payment
-                </label>
-                <div className="space-y-1">
-                  <label className="flex items-center gap-2 text-xs text-stone-800">
+                </div>
+
+                <div>
+                  <label htmlFor="settings-return-window" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Size Exchange / Return Window (Days)
+                  </label>
+                  <input
+                    id="settings-return-window"
+                    type="number"
+                    min="0"
+                    max="30"
+                    data-testid="settings-return-window-input"
+                    value={returnWindowDays}
+                    onChange={(e) => setReturnWindowDays(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="settings-max-qty" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Max Direct Qty Per Line (Retail Cap)
+                  </label>
+                  <input
+                    id="settings-max-qty"
+                    type="number"
+                    min="1"
+                    max="100"
+                    data-testid="settings-max-qty-input"
+                    value={maxDirectQtyPerLine}
+                    onChange={(e) => setMaxDirectQtyPerLine(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
+                <h2 className="font-serif text-base font-semibold text-stone-900">
+                  Cash on Delivery (COD) Rules
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Control COD eligibility, courier charges, OTP checks, and pincode or category restrictions.
+                </p>
+              </div>
+              <div className="p-4 sm:p-6 space-y-5 text-[13px]">
+                <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 flex items-center justify-between gap-4">
+                  <div>
+                    <span className="font-semibold text-stone-900 block">
+                      Enable Cash on Delivery (COD) Checkout Option
+                    </span>
+                    <span className="text-[13px] text-stone-600 block mt-0.5">
+                      When enabled, eligible orders up to the COD limit can choose Cash on Delivery at checkout.
+                    </span>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer flex-shrink-0">
                     <input
                       type="checkbox"
-                      checked={bankTransferEnabled}
-                      data-testid="bank-transfer-enabled-checkbox"
-                      onChange={(e) => setBankTransferEnabled(e.target.checked)}
-                      className="rounded text-brand-maroon"
+                      aria-label="Enable Cash on Delivery"
+                      checked={codEnabled}
+                      onChange={(e) => setCodEnabled(e.target.checked)}
+                      className="sr-only peer"
                     />
-                    Enable Direct Bank Transfer (NEFT/RTGS)
+                    <div className="w-11 h-6 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
                   </label>
-                  {(!bankTransferBankName.trim() ||
-                    !bankTransferAccountNumber.trim() ||
-                    !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(bankTransferIfsc.trim())) && (
-                    <p
-                      data-testid="bank-transfer-incomplete-warning"
-                      className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1"
-                    >
-                      Add Bank Name, Account Number, and valid IFSC below before enabling Bank Transfer.
-                    </p>
-                  )}
                 </div>
-                <label className="flex items-center gap-2 text-xs text-stone-800 md:col-span-2">
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label htmlFor="settings-cod-surcharge" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      COD Courier Surcharge (₹)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-xs text-stone-500">₹</span>
+                      <input
+                        id="settings-cod-surcharge"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={codCourierChargeRupees}
+                        onChange={(e) => setCodCourierChargeRupees(e.target.value)}
+                        placeholder="90"
+                        className="w-full min-h-[44px] text-base sm:text-[13px] pl-7 pr-3 py-2 border border-stone-300 rounded focus:ring-1 focus:ring-brand-maroon outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="settings-cod-ceiling" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      COD Maximum Order Ceiling (₹)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-xs text-stone-500">₹</span>
+                      <input
+                        id="settings-cod-ceiling"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={codMaxRupees}
+                        onChange={(e) => setCodMaxRupees(e.target.value)}
+                        placeholder="5000"
+                        className="w-full min-h-[44px] text-base sm:text-[13px] pl-7 pr-3 py-2 border border-stone-300 rounded focus:ring-1 focus:ring-brand-maroon outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="settings-cod-otp-threshold" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      COD OTP Safeguard Threshold (₹)
+                    </label>
+                    <input
+                      id="settings-cod-otp-threshold"
+                      type="number"
+                      min="0"
+                      step="100"
+                      data-testid="settings-cod-otp-threshold-input"
+                      value={codOtpThresholdRupees}
+                      onChange={(e) => setCodOtpThresholdRupees(e.target.value)}
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2.5 min-h-[44px] text-[13px] text-stone-800 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={codBlockCustomised}
                     onChange={(e) => setCodBlockCustomised(e.target.checked)}
-                    className="rounded text-brand-maroon"
+                    className="h-4 w-4 rounded text-brand-maroon"
                   />
-                  Block COD for Made-to-Order / Customised items
+                  <span>Block COD for Made-to-Order / Customised items</span>
                 </label>
-                <div>
-                  <label className="block text-[11px] font-semibold text-stone-700 mb-1">
-                    COD Blocked Pincodes (comma-separated 6-digit)
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      data-testid="settings-cod-blocked-pincodes"
-                      value={codBlockedPincodesText}
-                      onChange={(e) => setCodBlockedPincodesText(e.target.value)}
-                      placeholder="560099, 110001"
-                      className="flex-1 px-3 py-1.5 text-xs border border-stone-300 rounded bg-white"
-                    />
-                    <label className="px-2.5 py-1.5 bg-stone-100 border border-stone-300 rounded text-[11px] font-semibold cursor-pointer">
-                      CSV
-                      <input
-                        type="file"
-                        accept=".csv,.txt"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const f = e.target.files?.[0];
-                          if (!f) return;
-                          const txt = await f.text();
-                          const pins = txt.match(/\b\d{6}\b/g) || [];
-                          setCodBlockedPincodesText(Array.from(new Set(pins)).join(', '));
-                          setIsDirty(true);
-                          e.target.value = '';
-                        }}
-                      />
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      COD Blocked Pincodes (comma-separated 6-digit)
                     </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        data-testid="settings-cod-blocked-pincodes"
+                        value={codBlockedPincodesText}
+                        onChange={(e) => setCodBlockedPincodesText(e.target.value)}
+                        placeholder="560099, 110001"
+                        className="flex-1 min-h-[44px] px-3 py-2 text-base sm:text-[13px] border border-stone-300 rounded bg-white"
+                      />
+                      <label className="min-h-[44px] px-3 py-2 inline-flex items-center bg-stone-100 border border-stone-300 rounded text-xs font-semibold cursor-pointer">
+                        CSV
+                        <input
+                          type="file"
+                          accept=".csv,.txt"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            const txt = await f.text();
+                            const pins = txt.match(/\b\d{6}\b/g) || [];
+                            setCodBlockedPincodesText(Array.from(new Set(pins)).join(', '));
+                            setIsDirty(true);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      COD Allowed Pincodes (optional allowlist, 6-digit)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        data-testid="settings-cod-allowed-pincodes"
+                        value={codAllowedPincodesText}
+                        onChange={(e) => setCodAllowedPincodesText(e.target.value)}
+                        placeholder="Leave empty to allow all non-blocked"
+                        className="flex-1 min-h-[44px] px-3 py-2 text-base sm:text-[13px] border border-stone-300 rounded bg-white"
+                      />
+                      <label className="min-h-[44px] px-3 py-2 inline-flex items-center bg-stone-100 border border-stone-300 rounded text-xs font-semibold cursor-pointer">
+                        CSV
+                        <input
+                          type="file"
+                          accept=".csv,.txt"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            const txt = await f.text();
+                            const pins = txt.match(/\b\d{6}\b/g) || [];
+                            setCodAllowedPincodesText(Array.from(new Set(pins)).join(', '));
+                            setIsDirty(true);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
                   </div>
                 </div>
+
                 <div>
-                  <label className="block text-[11px] font-semibold text-stone-700 mb-1">
-                    COD Allowed Pincodes (optional allowlist, 6-digit)
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      data-testid="settings-cod-allowed-pincodes"
-                      value={codAllowedPincodesText}
-                      onChange={(e) => setCodAllowedPincodesText(e.target.value)}
-                      placeholder="Leave empty to allow all non-blocked"
-                      className="flex-1 px-3 py-1.5 text-xs border border-stone-300 rounded bg-white"
-                    />
-                    <label className="px-2.5 py-1.5 bg-stone-100 border border-stone-300 rounded text-[11px] font-semibold cursor-pointer">
-                      CSV
-                      <input
-                        type="file"
-                        accept=".csv,.txt"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const f = e.target.files?.[0];
-                          if (!f) return;
-                          const txt = await f.text();
-                          const pins = txt.match(/\b\d{6}\b/g) || [];
-                          setCodAllowedPincodesText(Array.from(new Set(pins)).join(', '));
-                          setIsDirty(true);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                  </div>
-                </div>
-                <div className="md:col-span-2">
-                  <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
                     Block COD by Category
                   </label>
                   <div className="flex flex-wrap gap-2">
@@ -1273,7 +1684,7 @@ export default function AdminSettingsPage() {
                       return (
                         <label
                           key={cat.id}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-stone-50 border border-stone-200 rounded text-xs cursor-pointer"
+                          className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 bg-stone-50 border border-stone-200 rounded text-[13px] cursor-pointer"
                         >
                           <input
                             type="checkbox"
@@ -1291,270 +1702,164 @@ export default function AdminSettingsPage() {
                     })}
                   </div>
                 </div>
+
                 <div>
-                  <label className="block text-[11px] font-semibold text-stone-700 mb-1">
-                    Secondary WhatsApp / Bridal Desk Number &amp; Display
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={whatsappSecondaryNumber}
-                      onChange={(e) => setWhatsappSecondaryNumber(e.target.value)}
-                      placeholder="916361200493"
-                      className="w-1/2 px-3 py-1.5 text-xs border border-stone-300 rounded bg-white"
-                    />
-                    <input
-                      type="text"
-                      value={whatsappSecondaryDisplay}
-                      onChange={(e) => setWhatsappSecondaryDisplay(e.target.value)}
-                      placeholder="+91 63612 00493"
-                      className="w-1/2 px-3 py-1.5 text-xs border border-stone-300 rounded bg-white"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                  <label htmlFor="settings-cod-risk-phones" className="block text-xs font-semibold text-stone-700 mb-1">
                     COD Risk Phone Numbers (internal, comma-separated)
                   </label>
                   <input
+                    id="settings-cod-risk-phones"
                     type="text"
                     value={codRiskPhonesText}
                     onChange={(e) => setCodRiskPhonesText(e.target.value)}
                     placeholder="9876500001"
-                    className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white"
+                    className="w-full min-h-[44px] px-3 py-2 text-base sm:text-[13px] border border-stone-300 rounded bg-white"
                   />
                 </div>
               </div>
             </div>
           </div>
-        </div>
+        )}
 
-        {/* Section 5: Operations, Tax, Verification Roles & Analytics Privacy */}
-        <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 bg-stone-50 border-b border-stone-200">
-            <h2 className="font-serif text-base font-semibold text-stone-900">
-              Operations SLA, GST Tax Status, Roles &amp; Privacy
-            </h2>
-            <p className="text-xs text-stone-600 mt-0.5">
-              Configure customer lead times, COD OTP safeguard threshold, review ETA, GST status, approver roles, and analytics consent banner.
-            </p>
+        {/* Tab 4: WhatsApp & Alerts */}
+        {activeTab === 'alerts' && (
+          <div className="space-y-6" data-testid="settings-panel-alerts">
+            <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
+                <h2 className="font-serif text-base font-semibold text-stone-900">
+                  Owner Alerts &amp; Daily Summary
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Studio Owner only. Used for UPI or bank account change alerts, new-device sign-in alerts, notification retention, and daily 09:00 IST summaries.
+                </p>
+              </div>
+              <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label htmlFor="settings-owner-alert-email" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Owner Alert Email
+                  </label>
+                  <input
+                    id="settings-owner-alert-email"
+                    type="email"
+                    value={ownerAlertEmail}
+                    onChange={(e) => setOwnerAlertEmail(e.target.value)}
+                    placeholder="owner@navacreations.com"
+                    data-testid="owner-alert-email-input"
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-owner-alert-wa" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Owner Alert WhatsApp Number
+                  </label>
+                  <input
+                    id="settings-owner-alert-wa"
+                    type="tel"
+                    value={ownerAlertWhatsapp}
+                    onChange={(e) => setOwnerAlertWhatsapp(e.target.value)}
+                    placeholder="+919876543210"
+                    data-testid="owner-alert-whatsapp-input"
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-alert-retention" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Read Alert Retention (Days, 7–365)
+                  </label>
+                  <input
+                    id="settings-alert-retention"
+                    type="number"
+                    min={7}
+                    max={365}
+                    value={alertRetentionDays}
+                    onChange={(e) => setAlertRetentionDays(e.target.value)}
+                    data-testid="settings-alert-retention-days"
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-stone-200 shadow-sm p-4 sm:p-6 space-y-4" data-testid="whatsapp-templates-section">
+              <div>
+                <h2 className="font-serif text-base font-semibold text-stone-900">
+                  WhatsApp Concierge Templates
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Used by one-click WhatsApp links in Orders &amp; Enquiries. Placeholders: {'{customerName}'}, {'{orderNumber}'}, {'{total}'}, {'{tracking}'}, {'{enquiryNumber}'}.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="wa-order-confirm" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Order Confirmation Template
+                  </label>
+                  <textarea
+                    id="wa-order-confirm"
+                    rows={2}
+                    value={whatsappOrderConfirmTemplate}
+                    onChange={(e) => setWhatsappOrderConfirmTemplate(e.target.value)}
+                    data-testid="wa-template-order-confirm"
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="wa-payment-reminder" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Payment Reminder Template
+                  </label>
+                  <textarea
+                    id="wa-payment-reminder"
+                    rows={2}
+                    value={whatsappPaymentReminderTemplate}
+                    onChange={(e) => setWhatsappPaymentReminderTemplate(e.target.value)}
+                    data-testid="wa-template-payment-reminder"
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="wa-shipping-update" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Shipping &amp; Tracking Update Template
+                  </label>
+                  <textarea
+                    id="wa-shipping-update"
+                    rows={2}
+                    value={whatsappShippingUpdateTemplate}
+                    onChange={(e) => setWhatsappShippingUpdateTemplate(e.target.value)}
+                    data-testid="wa-template-shipping-update"
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="wa-enquiry-followup" className="block text-xs font-semibold text-stone-700 mb-1">
+                    Enquiry Follow-Up Template
+                  </label>
+                  <textarea
+                    id="wa-enquiry-followup"
+                    rows={2}
+                    value={whatsappEnquiryFollowUpTemplate}
+                    onChange={(e) => setWhatsappEnquiryFollowUpTemplate(e.target.value)}
+                    data-testid="wa-template-enquiry-followup"
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
+        )}
 
-          <div className="p-6 space-y-5">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Standard Dispatch Lead Time (Days)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="30"
-                  data-testid="settings-lead-time-input"
-                  value={standardLeadTimeDays}
-                  onChange={(e) => setStandardLeadTimeDays(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  COD OTP Safeguard Threshold (₹)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="100"
-                  data-testid="settings-cod-otp-threshold-input"
-                  value={codOtpThresholdRupees}
-                  onChange={(e) => setCodOtpThresholdRupees(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Size Exchange / Return Window (Days)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="30"
-                  data-testid="settings-return-window-input"
-                  value={returnWindowDays}
-                  onChange={(e) => setReturnWindowDays(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Min Verified Reviews for Star Rating
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="20"
-                  data-testid="settings-min-reviews-input"
-                  value={minReviewsForBadge}
-                  onChange={(e) => setMinReviewsForBadge(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  UPI Payment Hold Window (Minutes)
-                </label>
-                <input
-                  type="number"
-                  min="5"
-                  max="30"
-                  data-testid="settings-payment-window-input"
-                  value={paymentWindowMinutes}
-                  onChange={(e) => setPaymentWindowMinutes(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Already-Paid UTR Prompt Delay (Seconds)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="600"
-                  data-testid="settings-already-paid-delay-input"
-                  value={alreadyPaidDelaySeconds}
-                  onChange={(e) => setAlreadyPaidDelaySeconds(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Referral Friend Discount (₹)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="5000"
-                  data-testid="settings-referral-friend-input"
-                  value={referralFriendRewardRupees}
-                  onChange={(e) => setReferralFriendRewardRupees(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Referral Advocate Reward (₹)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="5000"
-                  data-testid="settings-referral-advocate-input"
-                  value={referralAdvocateRewardRupees}
-                  onChange={(e) => setReferralAdvocateRewardRupees(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Max Direct Qty Per Line (Retail Cap)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="100"
-                  data-testid="settings-max-qty-input"
-                  value={maxDirectQtyPerLine}
-                  onChange={(e) => setMaxDirectQtyPerLine(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Bank Transfer (NEFT/RTGS) Threshold (₹)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="500"
-                  data-testid="settings-bank-threshold-input"
-                  value={bankTransferThresholdRupees}
-                  onChange={(e) => setBankTransferThresholdRupees(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 p-4 bg-stone-50 rounded-lg border border-stone-200">
-              <div>
-                <label className="block text-[11px] font-semibold text-stone-700 uppercase mb-1">
-                  Studio Bank Account Name
-                </label>
-                <input
-                  type="text"
-                  value={bankTransferAccountName}
-                  onChange={(e) => setBankTransferAccountName(e.target.value)}
-                  placeholder="NAVA CREATIONS"
-                  className="w-full text-xs border border-stone-300 rounded px-2.5 py-2 bg-white"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-stone-700 uppercase mb-1">
-                  Bank Name
-                </label>
-                <input
-                  type="text"
-                  value={bankTransferBankName}
-                  onChange={(e) => setBankTransferBankName(e.target.value)}
-                  placeholder="Configured bank name"
-                  className="w-full text-xs border border-stone-300 rounded px-2.5 py-2 bg-white"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-stone-700 uppercase mb-1">
-                  Current Account No.
-                </label>
-                <input
-                  type="text"
-                  value={bankTransferAccountNumber}
-                  onChange={(e) => setBankTransferAccountNumber(e.target.value)}
-                  placeholder="Set for NEFT quotes"
-                  className="w-full text-xs font-mono border border-stone-300 rounded px-2.5 py-2 bg-white"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-stone-700 uppercase mb-1">
-                  IFSC Code
-                </label>
-                <input
-                  type="text"
-                  value={bankTransferIfsc}
-                  onChange={(e) => setBankTransferIfsc(e.target.value.toUpperCase())}
-                  placeholder="HDFC000..."
-                  className="w-full text-xs font-mono border border-stone-300 rounded px-2.5 py-2 bg-white"
-                />
-              </div>
-            </div>
-
-            {/* Gifting and Bulk Orders Card (Section 5) */}
+        {/* Tab 5: Gifting & Policies */}
+        {activeTab === 'gifting' && (
+          <div className="space-y-6" data-testid="settings-panel-gifting">
             <div
               data-testid="admin-gifting-bulk-card"
-              className="p-5 bg-brand-cream/40 rounded-xl border border-brand-sand space-y-4"
+              className="p-4 sm:p-6 bg-white rounded-xl border border-brand-sand shadow-sm space-y-4"
             >
-              <div className="border-b border-brand-sand/80 pb-3">
-                <h3 className="font-serif text-base font-bold text-stone-900">
+              <div className="border-b border-stone-200 pb-3">
+                <h2 className="font-serif text-base font-bold text-stone-900">
                   Gifting and Bulk Orders
-                </h3>
-                <p className="text-xs text-stone-600 mt-0.5">
-                  Configure corporate/event gifting minimums, volume discount tiers, quote expiry, and payment thresholds. Changes reflect immediately on /corporate-gifting and product pages.
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Configure corporate and event gifting minimums, volume discount tiers, and quote validity. Changes reflect immediately on /corporate-gifting and product pages.
                 </p>
               </div>
 
@@ -1571,9 +1876,9 @@ export default function AdminSettingsPage() {
                     max="100"
                     value={bulkMinQty}
                     onChange={(e) => setBulkMinQty(e.target.value)}
-                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
                   />
-                  <span className="text-xs text-stone-600">Bounds: 2 – 100 sets</span>
+                  <span className="text-[13px] text-stone-600">Bounds: 2 – 100 sets</span>
                 </div>
 
                 <div>
@@ -1588,9 +1893,9 @@ export default function AdminSettingsPage() {
                     max="40"
                     value={bulkTier1DiscountPct}
                     onChange={(e) => setBulkTier1DiscountPct(e.target.value)}
-                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
                   />
-                  <span className="text-xs text-stone-600">Bounds: 1% – 40%</span>
+                  <span className="text-[13px] text-stone-600">Bounds: 1% – 40%</span>
                 </div>
 
                 <div>
@@ -1604,9 +1909,9 @@ export default function AdminSettingsPage() {
                     max="250"
                     value={bulkTier2MinQty}
                     onChange={(e) => setBulkTier2MinQty(e.target.value)}
-                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
                   />
-                  <span className="text-xs text-stone-600">Bounds: &gt; Tier 1 – 250 sets</span>
+                  <span className="text-[13px] text-stone-600">Bounds: &gt; Tier 1 – 250 sets</span>
                 </div>
 
                 <div>
@@ -1620,9 +1925,9 @@ export default function AdminSettingsPage() {
                     max="50"
                     value={bulkTier2DiscountPct}
                     onChange={(e) => setBulkTier2DiscountPct(e.target.value)}
-                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
                   />
-                  <span className="text-xs text-stone-600">Bounds: &ge; Tier 1 – 50%</span>
+                  <span className="text-[13px] text-stone-600">Bounds: &ge; Tier 1 – 50%</span>
                 </div>
 
                 <div>
@@ -1636,9 +1941,9 @@ export default function AdminSettingsPage() {
                     max="500"
                     value={bulkTier3MinQty}
                     onChange={(e) => setBulkTier3MinQty(e.target.value)}
-                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
                   />
-                  <span className="text-xs text-stone-600">Bounds: &gt; Tier 2 – 500 sets</span>
+                  <span className="text-[13px] text-stone-600">Bounds: &gt; Tier 2 – 500 sets</span>
                 </div>
 
                 <div>
@@ -1652,9 +1957,9 @@ export default function AdminSettingsPage() {
                     max="60"
                     value={bulkTier3DiscountPct}
                     onChange={(e) => setBulkTier3DiscountPct(e.target.value)}
-                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
                   />
-                  <span className="text-xs text-stone-600">Bounds: &ge; Tier 2 – 60%</span>
+                  <span className="text-[13px] text-stone-600">Bounds: &ge; Tier 2 – 60%</span>
                   {avgProductMarginPct !== null &&
                     Math.max(
                       Number(bulkTier1DiscountPct) || 0,
@@ -1663,7 +1968,7 @@ export default function AdminSettingsPage() {
                     ) >= avgProductMarginPct && (
                       <div
                         data-testid="bulk-margin-warning"
-                        className="mt-1.5 p-2 rounded bg-amber-50 border border-amber-300 text-amber-950 text-[11px] font-medium"
+                        className="mt-1.5 p-2 rounded bg-amber-50 border border-amber-300 text-amber-950 text-[13px] font-medium"
                       >
                         Warning: Max bulk discount exceeds average product margin ({avgProductMarginPct}%).
                       </div>
@@ -1683,9 +1988,9 @@ export default function AdminSettingsPage() {
                     step="500"
                     value={giftingMinOrderRupees}
                     onChange={(e) => setGiftingMinOrderRupees(e.target.value)}
-                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
                   />
-                  <span className="text-xs text-stone-600">Bounds: ₹0 – ₹1,00,000</span>
+                  <span className="text-[13px] text-stone-600">Bounds: ₹0 – ₹1,00,000</span>
                 </div>
 
                 <div>
@@ -1700,298 +2005,304 @@ export default function AdminSettingsPage() {
                     max="60"
                     value={quoteValidityDays}
                     onChange={(e) => setQuoteValidityDays(e.target.value)}
-                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
                   />
-                  <span className="text-xs text-stone-600">Bounds: 1 – 60 days</span>
-                </div>
-
-                <div>
-                  <label htmlFor="settings-upi-limit" className="block text-xs font-semibold text-stone-700 mb-1">
-                    UPI Limit Threshold (₹)
-                  </label>
-                  <input
-                    id="settings-upi-limit"
-                    data-testid="settings-upi-limit-input"
-                    type="number"
-                    min="1000"
-                    max="200000"
-                    step="1000"
-                    value={upiLimitThresholdRupees}
-                    onChange={(e) => setUpiLimitThresholdRupees(e.target.value)}
-                    className="w-full min-h-[44px] text-base sm:text-xs border border-stone-300 rounded px-3 py-2 bg-white"
-                  />
-                  <span className="text-xs text-stone-600">Bounds: ₹1,000 – ₹2,00,000</span>
+                  <span className="text-[13px] text-stone-600">Bounds: 1 – 60 days</span>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Under-Review Verification ETA Copy
-                </label>
-                <input
-                  type="text"
-                  data-testid="settings-under-review-eta-input"
-                  value={underReviewEtaText}
-                  onChange={(e) => setUnderReviewEtaText(e.target.value)}
-                  placeholder="2 to 4 business hours"
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  GST Registration Status
-                </label>
-                <select
-                  data-testid="settings-gst-status-select"
-                  value={gstStatus}
-                  onChange={(e) => setGstStatus(e.target.value as 'none' | 'composition' | 'regular')}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2 bg-white"
-                >
-                  <option value="none">Unregistered / Non-GST (Order Receipt Only)</option>
-                  <option value="composition">Composition Scheme (Bill of Supply)</option>
-                  <option value="regular">Regular GST Registered</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 space-y-2">
-                <span className="text-xs font-semibold text-stone-900 block">
-                  Payment Approval Roles
-                </span>
-                <div className="flex flex-wrap gap-3 text-xs">
-                  {(['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR'] as const).map((role) => {
-                    const checked = paymentApproverRoles.includes(role);
-                    return (
-                      <label key={role} className="inline-flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          data-testid={`settings-role-${role}`}
-                          checked={checked}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setPaymentApproverRoles((prev) => Array.from(new Set([...prev, role])));
-                            } else if (paymentApproverRoles.length > 1) {
-                              setPaymentApproverRoles((prev) => prev.filter((r) => r !== role));
-                            }
-                          }}
-                          className="rounded border-stone-300 text-brand-maroon"
-                        />
-                        <span>{humanizeRole(role)}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-semibold text-stone-900 block">
-                    Require Cookie Consent Before Analytics
-                  </span>
-                  <span className="text-xs text-stone-600 block mt-0.5">
-                    Shows consent banner before loading GA4, Meta Pixel, or funnel tracking.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  data-testid="settings-consent-toggle"
-                  checked={analyticsConsentRequired}
-                  onChange={(e) => setAnalyticsConsentRequired(e.target.checked)}
-                  className="h-4 w-4 rounded border-stone-300 text-brand-maroon"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Order Retention Period (Days)
-                </label>
-                <input
-                  type="number"
-                  min={90}
-                  max={3650}
-                  data-testid="settings-retained-order-days"
-                  value={retainedOrderDays}
-                  onChange={(e) => setRetainedOrderDays(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                  Customer Saree Swatch Photo Retention (Days)
-                </label>
-                <input
-                  type="number"
-                  min={7}
-                  max={365}
-                  data-testid="settings-retained-session-days"
-                  value={retainedSessionDays}
-                  onChange={(e) => setRetainedSessionDays(e.target.value)}
-                  className="w-full text-xs border border-stone-300 rounded px-3 py-2"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Section 8.5: Owner Security Alerts & Admin Session Governance */}
-        {(activeTab === 'all' || activeTab === 'alerts' || activeTab === 'security') && (
-        <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
-          <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
-            <h2 className="font-serif text-base font-semibold text-stone-900">
-              Owner Security Alerts &amp; Session Policy
-            </h2>
-            <p className="text-xs text-stone-600 mt-0.5">
-              Studio Owner only. Used for VPA/bank change alerts, new-device sign-in alerts, notification retention, and daily summaries.
-            </p>
-          </div>
-          <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Owner Alert Email
-              </label>
-              <input
-                type="email"
-                value={ownerAlertEmail}
-                onChange={(e) => setOwnerAlertEmail(e.target.value)}
-                placeholder="owner@navacreations.com"
-                data-testid="owner-alert-email-input"
-                className="w-full text-xs border border-stone-300 rounded px-3 py-2 min-h-[44px]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Owner Alert WhatsApp Number
-              </label>
-              <input
-                type="tel"
-                value={ownerAlertWhatsapp}
-                onChange={(e) => setOwnerAlertWhatsapp(e.target.value)}
-                placeholder="+919876543210"
-                data-testid="owner-alert-whatsapp-input"
-                className="w-full text-xs border border-stone-300 rounded px-3 py-2 min-h-[44px]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Read Alert Retention (Days, 7–365)
-              </label>
-              <input
-                type="number"
-                min={7}
-                max={365}
-                value={alertRetentionDays}
-                onChange={(e) => setAlertRetentionDays(e.target.value)}
-                data-testid="settings-alert-retention-days"
-                className="w-full text-xs border border-stone-300 rounded px-3 py-2 min-h-[44px]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Admin Idle Timeout (Minutes, 5–240)
-              </label>
-              <input
-                type="number"
-                min={5}
-                max={240}
-                value={adminIdleTimeoutMinutes}
-                onChange={(e) => setAdminIdleTimeoutMinutes(e.target.value)}
-                data-testid="admin-idle-timeout-input"
-                className="w-full text-xs border border-stone-300 rounded px-3 py-2 min-h-[44px]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
-                Admin Max Session Lifetime (Hours, 1–72)
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={72}
-                value={adminSessionMaxHours}
-                onChange={(e) => setAdminSessionMaxHours(e.target.value)}
-                className="w-full text-xs border border-stone-300 rounded px-3 py-2 min-h-[44px]"
-              />
-            </div>
-
-            <div className="md:col-span-2 pt-3 border-t border-stone-200 space-y-3" data-testid="whatsapp-templates-section">
-              <div>
-                <h3 className="font-serif text-sm font-semibold text-stone-900">
-                  WhatsApp Concierge Templates
-                </h3>
-                <p className="text-xs text-stone-600 mt-0.5">
-                  Used by one-click wa.me buttons in Orders &amp; Enquiries. Placeholders: {'{customerName}'}, {'{orderNumber}'}, {'{total}'}, {'{tracking}'}, {'{enquiryNumber}'}.
+            <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
+                <h2 className="font-serif text-base font-semibold text-stone-900">
+                  Cashback, Referrals &amp; Analytics Cost Assumptions
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Configure loyalty cashback, referral rewards, and editable packaging/shipping margin estimates.
                 </p>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-4 text-[13px]">
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Order Confirmation Template
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={whatsappOrderConfirmTemplate}
-                    onChange={(e) => setWhatsappOrderConfirmTemplate(e.target.value)}
-                    data-testid="wa-template-order-confirm"
-                    className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                  <label htmlFor="settings-cashback-rate" className="block font-semibold text-stone-700 mb-1">Cashback Rate (%)</label>
+                  <input
+                    id="settings-cashback-rate"
+                    type="number"
+                    step="0.5"
+                    value={cashbackRatePct}
+                    onChange={(e) => setCashbackRatePct(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Payment Reminder Template
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={whatsappPaymentReminderTemplate}
-                    onChange={(e) => setWhatsappPaymentReminderTemplate(e.target.value)}
-                    data-testid="wa-template-payment-reminder"
-                    className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                  <label htmlFor="settings-cashback-min" className="block font-semibold text-stone-700 mb-1">Milestone Min Order (₹)</label>
+                  <input
+                    id="settings-cashback-min"
+                    type="number"
+                    value={cashbackMinOrderRupees}
+                    onChange={(e) => setCashbackMinOrderRupees(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Shipping &amp; Tracking Update Template
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={whatsappShippingUpdateTemplate}
-                    onChange={(e) => setWhatsappShippingUpdateTemplate(e.target.value)}
-                    data-testid="wa-template-shipping-update"
-                    className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                  <label htmlFor="settings-cashback-cap" className="block font-semibold text-stone-700 mb-1">Milestone Bonus / Cap (₹)</label>
+                  <input
+                    id="settings-cashback-cap"
+                    type="number"
+                    value={cashbackMaxPerOrderRupees}
+                    onChange={(e) => setCashbackMaxPerOrderRupees(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Enquiry Follow-Up Template
+                  <label htmlFor="settings-ref-friend" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Referral Friend Discount (₹)
                   </label>
-                  <textarea
-                    rows={2}
-                    value={whatsappEnquiryFollowUpTemplate}
-                    onChange={(e) => setWhatsappEnquiryFollowUpTemplate(e.target.value)}
-                    data-testid="wa-template-enquiry-followup"
-                    className="w-full text-xs border border-stone-300 rounded px-3 py-2"
+                  <input
+                    id="settings-ref-friend"
+                    type="number"
+                    min="0"
+                    max="5000"
+                    data-testid="settings-referral-friend-input"
+                    value={referralFriendRewardRupees}
+                    onChange={(e) => setReferralFriendRewardRupees(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-ref-advocate" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                    Referral Advocate Reward (₹)
+                  </label>
+                  <input
+                    id="settings-ref-advocate"
+                    type="number"
+                    min="0"
+                    max="5000"
+                    data-testid="settings-referral-advocate-input"
+                    value={referralAdvocateRewardRupees}
+                    onChange={(e) => setReferralAdvocateRewardRupees(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-ad-spend" className="block font-semibold text-stone-700 mb-1">Ad Spend (₹, for marketing returns)</label>
+                  <input
+                    id="settings-ad-spend"
+                    type="number"
+                    value={adSpendRupees}
+                    onChange={(e) => setAdSpendRupees(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-pkg-cost" className="block font-semibold text-stone-700 mb-1">Assumed Packaging / Order (₹)</label>
+                  <input
+                    id="settings-pkg-cost"
+                    type="number"
+                    value={assumptionPackagingRupees}
+                    onChange={(e) => setAssumptionPackagingRupees(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-ship-cost" className="block font-semibold text-stone-700 mb-1">Assumed Shipping / Order (₹)</label>
+                  <input
+                    id="settings-ship-cost"
+                    type="number"
+                    value={assumptionShippingRupees}
+                    onChange={(e) => setAssumptionShippingRupees(e.target.value)}
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
                   />
                 </div>
               </div>
             </div>
-            <label className="md:col-span-2 flex items-center gap-3 p-3 rounded-lg bg-stone-50 border border-stone-200 text-xs cursor-pointer">
-              <input
-                type="checkbox"
-                checked={require2faForApprovers}
-                onChange={(e) => setRequire2faForApprovers(e.target.checked)}
-                data-testid="require-2fa-approvers-toggle"
-              />
-              <span className="font-medium text-stone-900">
-                Require Two-Factor Authentication (2FA) for Studio Owner &amp; Store Manager before approving payments
-              </span>
-            </label>
+
+            <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
+                <h2 className="font-serif text-base font-semibold text-stone-900">
+                  Privacy, Data Retention &amp; Review Thresholds
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Control customer privacy consent, retention windows, and verified review thresholds.
+                </p>
+              </div>
+              <div className="p-4 sm:p-6 space-y-4">
+                <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 flex items-center justify-between gap-4">
+                  <div>
+                    <span className="text-[13px] font-semibold text-stone-900 block">
+                      Require Cookie Consent Before Analytics
+                    </span>
+                    <span className="text-[13px] text-stone-600 block mt-0.5">
+                      Shows consent banner before loading optional storefront tracking.
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    aria-label="Require Cookie Consent Before Analytics"
+                    data-testid="settings-consent-toggle"
+                    checked={analyticsConsentRequired}
+                    onChange={(e) => setAnalyticsConsentRequired(e.target.checked)}
+                    className="h-5 w-5 rounded border-stone-300 text-brand-maroon flex-shrink-0"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label htmlFor="settings-retained-orders" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      Order Retention Period (Days)
+                    </label>
+                    <input
+                      id="settings-retained-orders"
+                      type="number"
+                      min={90}
+                      max={3650}
+                      data-testid="settings-retained-order-days"
+                      value={retainedOrderDays}
+                      onChange={(e) => setRetainedOrderDays(e.target.value)}
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-retained-swatches" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      Customer Saree Swatch Photo Retention (Days)
+                    </label>
+                    <input
+                      id="settings-retained-swatches"
+                      type="number"
+                      min={7}
+                      max={365}
+                      data-testid="settings-retained-session-days"
+                      value={retainedSessionDays}
+                      onChange={(e) => setRetainedSessionDays(e.target.value)}
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-min-reviews" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      Min Verified Reviews for Star Rating
+                    </label>
+                    <input
+                      id="settings-min-reviews"
+                      type="number"
+                      min="1"
+                      max="20"
+                      data-testid="settings-min-reviews-input"
+                      value={minReviewsForBadge}
+                      onChange={(e) => setMinReviewsForBadge(e.target.value)}
+                      className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* Tab 6: Security */}
+        {activeTab === 'security' && (
+          <div className="space-y-6" data-testid="settings-panel-security">
+            <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
+                <h2 className="font-serif text-base font-semibold text-stone-900">
+                  Payment Approval Roles &amp; Staff Session Policy
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Manage who can verify bank transfers and enforce 2FA and session timeout safeguards.
+                </p>
+              </div>
+              <div className="p-4 sm:p-6 space-y-4 text-[13px]">
+                <div className="p-4 rounded-lg bg-stone-50 border border-stone-200 space-y-2">
+                  <span className="font-semibold text-stone-900 block">
+                    Payment Approval Roles
+                  </span>
+                  <div className="flex flex-wrap gap-3">
+                    {(['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR'] as const).map((role) => {
+                      const checked = paymentApproverRoles.includes(role);
+                      return (
+                        <label key={role} className="inline-flex items-center gap-2 min-h-[44px] px-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            data-testid={`settings-role-${role}`}
+                            checked={checked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setPaymentApproverRoles((prev) => Array.from(new Set([...prev, role])));
+                              } else if (paymentApproverRoles.length > 1) {
+                                setPaymentApproverRoles((prev) => prev.filter((r) => r !== role));
+                              }
+                            }}
+                            className="h-4 w-4 rounded border-stone-300 text-brand-maroon"
+                          />
+                          <span>{humanizeRole(role)}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-3 min-h-[44px] p-3.5 rounded-lg bg-stone-50 border border-stone-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={require2faForApprovers}
+                    onChange={(e) => setRequire2faForApprovers(e.target.checked)}
+                    data-testid="require-2fa-approvers-toggle"
+                    className="h-4 w-4 rounded border-stone-300 text-brand-maroon"
+                  />
+                  <span className="font-medium text-stone-900">
+                    Require Two-Factor Authentication (2FA) for Studio Owner &amp; Store Manager before approving payments
+                  </span>
+                </label>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="settings-idle-timeout" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      Admin Idle Timeout (Minutes, 5–240)
+                    </label>
+                    <input
+                      id="settings-idle-timeout"
+                      type="number"
+                      min={5}
+                      max={240}
+                      value={adminIdleTimeoutMinutes}
+                      onChange={(e) => setAdminIdleTimeoutMinutes(e.target.value)}
+                      data-testid="admin-idle-timeout-input"
+                      className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="settings-session-max" className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      Admin Max Session Lifetime (Hours, 1–72)
+                    </label>
+                    <input
+                      id="settings-session-max"
+                      type="number"
+                      min={1}
+                      max={72}
+                      value={adminSessionMaxHours}
+                      onChange={(e) => setAdminSessionMaxHours(e.target.value)}
+                      className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 min-h-[44px]"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-rose-200 shadow-sm p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="font-serif text-base font-semibold text-stone-900">
+                  Danger Zone (Customer Erasure &amp; Irreversible Actions)
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Customer personal data anonymization requires Studio Owner role, password re-entry, typed confirmation, and an audit reason.
+                </p>
+              </div>
+              <a
+                href="/admin/danger-zone"
+                className="px-4 py-2.5 min-h-[44px] inline-flex items-center bg-rose-700 hover:bg-rose-800 text-white text-[13px] font-semibold rounded-lg"
+              >
+                Open Danger Zone
+              </a>
+            </div>
+          </div>
         )}
 
         {/* Sticky Submit Action Bar (Single Primary Save Control) */}
@@ -2197,23 +2508,6 @@ export default function AdminSettingsPage() {
         </div>
       )}
 
-      {/* Section 9: Danger Zone Link */}
-      <div className="bg-white rounded-xl border border-rose-200 shadow-sm p-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="font-serif text-base font-semibold text-stone-900">
-            Danger Zone (Customer Erasure &amp; Irreversible Actions)
-          </h2>
-          <p className="text-xs text-stone-600 mt-0.5">
-            Customer personal data anonymization requires Studio Owner role, password re-entry, typed confirmation, and an audit reason.
-          </p>
-        </div>
-        <a
-          href="/admin/danger-zone"
-          className="px-4 py-2.5 min-h-[44px] inline-flex items-center bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold rounded-lg"
-        >
-          Open Danger Zone
-        </a>
-      </div>
     </div>
   );
 }

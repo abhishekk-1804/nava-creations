@@ -34,6 +34,7 @@ test.describe('NAVA V3 Section 9 — Privacy Policy, Retention Controls, Cleanup
     await expect(page).toHaveURL(/\/admin$/, { timeout: 10000 });
 
     await page.goto('/admin/settings');
+    await page.click('[data-testid="settings-tab-gifting"]');
     const orderDaysInput = page.locator('[data-testid="settings-retained-order-days"]');
     const sessionDaysInput = page.locator('[data-testid="settings-retained-session-days"]');
     await expect(orderDaysInput).toHaveValue('365');
@@ -44,6 +45,7 @@ test.describe('NAVA V3 Section 9 — Privacy Policy, Retention Controls, Cleanup
     await expect(page.locator('text=Studio configuration updated successfully.')).toBeVisible();
 
     await page.reload();
+    await page.click('[data-testid="settings-tab-gifting"]');
     await expect(page.locator('[data-testid="settings-retained-order-days"]')).toHaveValue('400');
     // Restore baseline 365
     await page.locator('[data-testid="settings-retained-order-days"]').fill('365');

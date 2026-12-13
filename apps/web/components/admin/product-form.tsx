@@ -285,8 +285,24 @@ export function ProductForm({
   const [linkCopiedMsg, setLinkCopiedMsg] = useState<string | null>(null);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const advancedPanelRef = useRef<HTMLDivElement | null>(null);
+  const slugInputRef = useRef<HTMLInputElement | null>(null);
+  const leadTimeInputRef = useRef<HTMLInputElement | null>(null);
+  const weightInputRef = useRef<HTMLInputElement | null>(null);
+  const publishAtInputRef = useRef<HTMLInputElement | null>(null);
   const draftStorageKey = `nava_product_form_draft_${initialProduct?.id || mode}`;
   const isEdit = Boolean(savedProductId);
+
+  const revealAdvancedField = (el: HTMLElement | null, message: string) => {
+    setError(message);
+    setAdvancedOpen(true);
+    window.requestAnimationFrame(() => {
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.focus();
+      }
+    });
+  };
 
   // Auto-generate slug while creating unless user manually customized it
   const handleNameChange = (val: string) => {
@@ -724,6 +740,34 @@ export function ProductForm({
       setError('Duplicate SKU detected. Give each size a unique SKU across your catalogue.');
       return;
     }
+    const normalizedSlug = slug.trim();
+    if (normalizedSlug && !/^[a-z0-9-]+$/.test(normalizedSlug)) {
+      revealAdvancedField(
+        slugInputRef.current,
+        'URL slug may only contain lowercase letters, numbers, and hyphens.'
+      );
+      return;
+    }
+    if (isMadeToOrder) {
+      const parsedLeadNum = Number(leadTimeDays);
+      if (!leadTimeDays.trim() || !Number.isFinite(parsedLeadNum) || parsedLeadNum < 1 || parsedLeadNum > 60) {
+        revealAdvancedField(
+          leadTimeInputRef.current,
+          'Made-to-order lead time must be between 1 and 60 days.'
+        );
+        return;
+      }
+    }
+    if (weightGrams.trim()) {
+      const parsedWeightNum = Number(weightGrams);
+      if (!Number.isFinite(parsedWeightNum) || parsedWeightNum < 0) {
+        revealAdvancedField(
+          weightInputRef.current,
+          'Weight in grams must be 0 or greater.'
+        );
+        return;
+      }
+    }
     const targetStatus = forcedStatus ?? status;
     if (targetStatus === 'PUBLISHED' && publishBlockers.length > 0) {
       setError(`Cannot publish yet: ${publishBlockers.join('; ')}.`);
@@ -748,7 +792,25 @@ export function ProductForm({
         if (res.status === 401) {
           throw new Error('Authentication expired. Please sign in again at /admin/login.');
         }
-        throw new Error(data.error || `Save failed (${res.status})`);
+        const serverMsg = String(data.error || `Save failed (${res.status})`);
+        const lowerMsg = serverMsg.toLowerCase();
+        if (lowerMsg.includes('slug')) {
+          revealAdvancedField(slugInputRef.current, serverMsg);
+          return;
+        }
+        if (lowerMsg.includes('lead') || lowerMsg.includes('leadtime')) {
+          revealAdvancedField(leadTimeInputRef.current, serverMsg);
+          return;
+        }
+        if (lowerMsg.includes('weight')) {
+          revealAdvancedField(weightInputRef.current, serverMsg);
+          return;
+        }
+        if (lowerMsg.includes('publish')) {
+          revealAdvancedField(publishAtInputRef.current, serverMsg);
+          return;
+        }
+        throw new Error(serverMsg);
       }
 
       if (forcedStatus) {
@@ -887,8 +949,22 @@ export function ProductForm({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-6">
-        {/* 1. Name, Category & Summary */}
+      <form
+        onSubmit={handleSubmit}
+        onInvalidCapture={(e) => {
+          const target = e.target as HTMLElement | null;
+          if (target && advancedPanelRef.current?.contains(target)) {
+            e.preventDefault();
+            const validationMsg =
+              'validationMessage' in target && typeof (target as HTMLInputElement).validationMessage === 'string'
+                ? (target as HTMLInputElement).validationMessage
+                : 'Please fix the highlighted field in Advanced Details.';
+            revealAdvancedField(target, validationMsg);
+          }
+        }}
+        className="space-y-6"
+      >
+        {/* 1. Name & Category */}
         <section className="bg-white rounded-xl border border-stone-200 shadow-sm p-5 sm:p-6 space-y-4">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-800 border-b border-stone-100 pb-2">
             1. Name &amp; Category
@@ -896,7 +972,7 @@ export function ProductForm({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Piece Name *</label>
+              <label className="block text-[13px] font-semibold text-stone-700 mb-1">Piece Name *</label>
               <input
                 ref={nameInputRef}
                 type="text"
@@ -905,12 +981,12 @@ export function ProductForm({
                 value={name}
                 onChange={(e) => handleNameChange(e.target.value)}
                 placeholder="e.g. Royal Kundan Velvet Bridal Chuda"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg focus:border-brand-maroon focus:outline-none min-h-[44px]"
+                className="w-full px-3 py-2 text-base sm:text-[13px] border border-stone-300 rounded-lg focus:border-brand-maroon focus:outline-none min-h-[44px]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Category *</label>
+              <label className="block text-[13px] font-semibold text-stone-700 mb-1">Category *</label>
               <select
                 value={categoryId}
                 onChange={(e) => {
@@ -918,7 +994,7 @@ export function ProductForm({
                   setIsDirty(true);
                 }}
                 data-testid="product-form-category"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white min-h-[44px]"
+                className="w-full px-3 py-2 text-base sm:text-[13px] border border-stone-300 rounded-lg bg-white min-h-[44px]"
               >
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -926,84 +1002,6 @@ export function ProductForm({
                   </option>
                 ))}
               </select>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-stone-700">URL Slug</label>
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-stone-600 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={!slugLocked}
-                    onChange={(e) => {
-                      const auto = e.target.checked;
-                      setSlugLocked(!auto);
-                      if (auto) setSlug(slugifyName(name));
-                    }}
-                  />
-                  <span>Auto-update</span>
-                </label>
-              </div>
-              <input
-                type="text"
-                value={slug}
-                onChange={(e) => {
-                  setSlug(e.target.value);
-                  setSlugLocked(true);
-                  setIsDirty(true);
-                }}
-                data-testid="admin-product-slug"
-                placeholder="royal-kundan-velvet-bridal-chuda"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg font-mono focus:border-brand-maroon focus:outline-none min-h-[44px]"
-              />
-              <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                {status === 'PUBLISHED' && (
-                  <button
-                    type="button"
-                    data-testid="copy-public-link-btn"
-                    onClick={handleCopyPublicLink}
-                    className="px-2.5 py-1 rounded border border-stone-300 bg-white hover:bg-stone-50 text-[11px] font-semibold text-stone-800"
-                  >
-                    Copy Link
-                  </button>
-                )}
-                <button
-                  type="button"
-                  data-testid="copy-preview-link-btn"
-                  onClick={handleCopyPreviewLink}
-                  className="px-2.5 py-1 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[11px] font-semibold text-amber-950"
-                >
-                  Copy Preview Link
-                </button>
-              </div>
-              {linkCopiedMsg && (
-                <p
-                  data-testid="product-link-copied-banner"
-                  className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 mt-1.5 break-all"
-                >
-                  {linkCopiedMsg}
-                </p>
-              )}
-              {isEdit && (
-                <p className="text-[11px] text-stone-500 mt-1">
-                  Changing the slug automatically adds a permanent redirect from the old link.
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Short Summary</label>
-              <input
-                type="text"
-                data-testid="product-form-short-description"
-                value={shortDescription}
-                onChange={(e) => {
-                  setShortDescription(e.target.value);
-                  setIsDirty(true);
-                }}
-                placeholder="One-line highlight shown beneath title"
-                className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
-              />
             </div>
           </div>
         </section>
@@ -1513,8 +1511,8 @@ export function ProductForm({
               <span className="text-sm font-semibold uppercase tracking-wider text-stone-900 block">
                 Advanced Details
               </span>
-              <span className="text-xs text-stone-600 block mt-0.5">
-                Collections, craft notes, materials, tags, gifting, weight, COD rules, SEO, and scheduling (optional)
+              <span className="text-[13px] text-stone-600 block mt-0.5">
+                URL link override, short summary, collections, craft notes, materials, tags, gifting, weight, COD rules, SEO, and scheduling (optional)
               </span>
             </div>
             <span className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-brand-maroon whitespace-nowrap">
@@ -1523,6 +1521,7 @@ export function ProductForm({
           </button>
 
           <div
+            ref={advancedPanelRef}
             id="product-advanced-details-panel"
             aria-labelledby="product-advanced-details-btn"
             aria-hidden={!advancedOpen}
@@ -1530,6 +1529,98 @@ export function ProductForm({
             data-testid="product-advanced-details-panel"
             className="p-5 sm:p-6 space-y-6 border-t border-stone-200"
           >
+            {/* URL Link Override & Short Summary */}
+            <div className="space-y-4">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-800 border-b border-stone-100 pb-2">
+                Web Link Override &amp; Short Summary
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label htmlFor="product-slug-input" className="block text-[13px] font-semibold text-stone-700">
+                      URL Slug
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-xs text-stone-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={!slugLocked}
+                        onChange={(e) => {
+                          const auto = e.target.checked;
+                          setSlugLocked(!auto);
+                          if (auto) setSlug(slugifyName(name));
+                        }}
+                      />
+                      <span>Auto-update</span>
+                    </label>
+                  </div>
+                  <input
+                    ref={slugInputRef}
+                    id="product-slug-input"
+                    type="text"
+                    value={slug}
+                    onChange={(e) => {
+                      setSlug(e.target.value);
+                      setSlugLocked(true);
+                      setIsDirty(true);
+                    }}
+                    data-testid="admin-product-slug"
+                    placeholder="royal-kundan-velvet-bridal-chuda"
+                    className="w-full px-3 py-2 text-base sm:text-[13px] border border-stone-300 rounded-lg font-mono focus:border-brand-maroon focus:outline-none min-h-[44px]"
+                  />
+                  <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                    {status === 'PUBLISHED' && (
+                      <button
+                        type="button"
+                        data-testid="copy-public-link-btn"
+                        onClick={handleCopyPublicLink}
+                        className="px-3 py-1.5 min-h-[40px] rounded border border-stone-300 bg-white hover:bg-stone-50 text-xs font-semibold text-stone-800"
+                      >
+                        Copy Link
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="copy-preview-link-btn"
+                      onClick={handleCopyPreviewLink}
+                      className="px-3 py-1.5 min-h-[40px] rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-xs font-semibold text-amber-950"
+                    >
+                      Copy Preview Link
+                    </button>
+                  </div>
+                  {linkCopiedMsg && (
+                    <p
+                      data-testid="product-link-copied-banner"
+                      className="text-[13px] text-amber-950 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 mt-1.5 break-all"
+                    >
+                      {linkCopiedMsg}
+                    </p>
+                  )}
+                  {isEdit && (
+                    <p className="text-[13px] text-stone-600 mt-1">
+                      Changing the slug automatically adds a permanent redirect from the old link.
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="product-short-desc-input" className="block text-[13px] font-semibold text-stone-700 mb-1">
+                    Short Summary
+                  </label>
+                  <input
+                    id="product-short-desc-input"
+                    type="text"
+                    data-testid="product-form-short-description"
+                    value={shortDescription}
+                    onChange={(e) => {
+                      setShortDescription(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    placeholder="One-line highlight shown beneath title"
+                    className="w-full px-3 py-2 text-base sm:text-[13px] border border-stone-300 rounded-lg min-h-[44px]"
+                  />
+                </div>
+              </div>
+            </div>
             {/* Craft Story, Collections & Attributes */}
             <div className="space-y-4">
               <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-800 border-b border-stone-100 pb-2">
@@ -1714,15 +1805,17 @@ export function ProductForm({
                     <div>
                       <label className="block text-[11px] font-semibold text-stone-700 mb-1">Lead Time (Days)</label>
                       <input
+                        ref={leadTimeInputRef}
                         type="number"
                         min="1"
                         max="60"
+                        data-testid="product-form-lead-time"
                         value={leadTimeDays}
                         onChange={(e) => {
                           setLeadTimeDays(e.target.value);
                           setIsDirty(true);
                         }}
-                        className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg"
+                        className="w-full px-3 py-2 text-base sm:text-[13px] border border-stone-300 rounded-lg min-h-[44px]"
                       />
                     </div>
                   )}
@@ -1731,6 +1824,7 @@ export function ProductForm({
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 mb-1">Weight (grams)</label>
                   <input
+                    ref={weightInputRef}
                     type="number"
                     min="0"
                     data-testid="product-form-weight"
@@ -1740,7 +1834,7 @@ export function ProductForm({
                       setIsDirty(true);
                     }}
                     placeholder="e.g. 120"
-                    className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg min-h-[44px]"
+                    className="w-full px-3 py-2 text-base sm:text-[13px] border border-stone-300 rounded-lg min-h-[44px]"
                   />
                 </div>
 
@@ -1896,6 +1990,7 @@ export function ProductForm({
                     Scheduled Go-Live Date &amp; Time (optional)
                   </label>
                   <input
+                    ref={publishAtInputRef}
                     type="datetime-local"
                     value={publishAt}
                     onChange={(e) => {
@@ -2001,8 +2096,8 @@ export function ProductForm({
           data-testid="product-danger-zone"
         >
           <h2 className="text-sm font-semibold text-red-900">Danger Zone — Permanent Delete</h2>
-          <p className="text-xs text-red-800">
-            Permanently deletes this product, variants, and stored photos. Blocked (HTTP 409) if referenced by any order or quote.
+          <p className="text-[13px] text-red-800">
+            Permanently deletes this product, variants, and stored photos. Cannot be deleted once referenced by an order or quote.
           </p>
           {deleteError && (
             <div className="p-2.5 bg-white border border-red-300 rounded text-xs text-red-700">

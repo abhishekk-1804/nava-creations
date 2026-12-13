@@ -75,14 +75,20 @@ test.describe('Stage 4 — WhatsApp Concierge, COGS Quick-Entry, ProductForm Lin
     const ownerPage = await ownerCtx.newPage();
     const edPage = await edCtx.newPage();
 
+    let prevFollowUpTemplate = '';
     try {
       await adminLogin(ownerPage);
 
-      // A. Editable WhatsAppierge templates on /admin/settings + rendered wa.me links on Orders & Enquiries
+      const prevSettingsRes = await ownerPage.request.get(`${BASE}/api/admin/settings`);
+      const prevJson = await prevSettingsRes.json().catch(() => ({}));
+      prevFollowUpTemplate = prevJson?.settings?.whatsappEnquiryFollowUpTemplate || '';
+
+      // A. Editable WhatsApp concierge templates on /admin/settings + rendered wa.me links on Orders & Enquiries
       await ownerPage.goto(`${BASE}/admin/settings`, { waitUntil: 'domcontentloaded' });
+      await ownerPage.getByTestId('settings-tab-alerts').click();
       await expect(ownerPage.getByTestId('whatsapp-templates-section').first()).toBeVisible();
       await ownerPage.getByTestId('wa-template-enquiry-followup').first().fill(
-        'Namaste {customerName}, NAVA bespoke update for {enquiryNumber}. Reply for sizing.'
+        `Namaste {customerName}, NAVA bespoke update (${hex}) for {enquiryNumber}. Reply for sizing.`
       );
       await ownerPage.locator('button:has-text("Save Configuration")').first().click();
       await expect(ownerPage.locator('text=Studio configuration updated successfully').first()).toBeVisible({
@@ -119,6 +125,7 @@ test.describe('Stage 4 — WhatsApp Concierge, COGS Quick-Entry, ProductForm Lin
 
       // C. ProductForm signed preview link & distinct sticky actions (Save Draft -> Publish)
       await ownerPage.goto(`${BASE}/admin/products/${prodId}`, { waitUntil: 'domcontentloaded' });
+      await ownerPage.getByTestId('product-advanced-details-toggle').click();
       await ownerPage.getByTestId('copy-preview-link-btn').first().click();
       await expect(ownerPage.getByTestId('product-link-copied-banner').first()).toContainText('expires in 24h', {
         timeout: 10000,
@@ -146,6 +153,13 @@ test.describe('Stage 4 — WhatsApp Concierge, COGS Quick-Entry, ProductForm Lin
       expect(edSearchData.customers).toEqual([]);
       expect(edSearchData.orders).toEqual([]);
     } finally {
+      if (prevFollowUpTemplate) {
+        await ownerPage.request
+          .patch(`${BASE}/api/admin/settings`, {
+            data: { whatsappEnquiryFollowUpTemplate: prevFollowUpTemplate },
+          })
+          .catch(() => {});
+      }
       if (prodId) await prisma.product.deleteMany({ where: { id: prodId } }).catch(() => {});
       if (editorId) {
         await prisma.adminSession.deleteMany({ where: { userId: editorId } }).catch(() => {});
