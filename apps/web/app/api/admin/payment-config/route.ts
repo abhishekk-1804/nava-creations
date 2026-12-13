@@ -39,13 +39,25 @@ export async function POST(request: NextRequest) {
       if (action === 'generate_test_qr') {
         const vpa = String(form.get('upiVpa') || '').trim();
         const name = String(form.get('merchantName') || 'NAVA CREATIONS').trim();
-        const qr = await generateUpiVerificationQrPng(vpa, name);
+        const upiMode =
+          String(form.get('upiMode') || 'STANDARD_VPA').trim().toUpperCase() === 'VERIFIED_MERCHANT'
+            ? 'VERIFIED_MERCHANT'
+            : 'STANDARD_VPA';
+        const mcc = String(form.get('merchantCategoryCode') || '').trim() || null;
+        const qr = await generateUpiVerificationQrPng(vpa, name, {
+          upiMode,
+          merchantCategoryCode: mcc,
+        });
         return NextResponse.json({ success: true, ...qr });
       }
       const qrFile = form.get('qrFile') as File | null;
       const qrBuf = qrFile && qrFile.size > 0 ? Buffer.from(await qrFile.arrayBuffer()) : null;
       const version = await PaymentConfigService.createDraftVersion(
         {
+          upiMode: String(form.get('upiMode') || 'STANDARD_VPA'),
+          merchantCategoryCode: String(form.get('merchantCategoryCode') || ''),
+          upiInstructions: String(form.get('upiInstructions') || ''),
+          whatsappConciergeNumber: String(form.get('whatsappConciergeNumber') || ''),
           upiVpa: String(form.get('upiVpa') || ''),
           merchantName: String(form.get('merchantName') || 'NAVA CREATIONS'),
           merchantQrUrl: String(form.get('merchantQrUrl') || ''),
@@ -80,9 +92,17 @@ export async function POST(request: NextRequest) {
 
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     if (body.action === 'generate_test_qr') {
+      const upiMode =
+        String(body.upiMode || 'STANDARD_VPA').trim().toUpperCase() === 'VERIFIED_MERCHANT'
+          ? 'VERIFIED_MERCHANT'
+          : 'STANDARD_VPA';
       const qr = await generateUpiVerificationQrPng(
         String(body.upiVpa || ''),
-        String(body.merchantName || 'NAVA CREATIONS')
+        String(body.merchantName || 'NAVA CREATIONS'),
+        {
+          upiMode,
+          merchantCategoryCode: body.merchantCategoryCode ? String(body.merchantCategoryCode).trim() : null,
+        }
       );
       return NextResponse.json({ success: true, ...qr });
     }

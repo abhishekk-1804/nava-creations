@@ -8,6 +8,7 @@ export * from './order/refund-types.js';
 export * from './order/refund-state-machine.js';
 export * from './payment/types.js';
 export * from './payment/state-machine.js';
+export * from './payment/upi-uri.js';
 export * from './inventory/types.js';
 export * from './inventory/reservation-state-machine.js';
 export * from './catalog/index.js';

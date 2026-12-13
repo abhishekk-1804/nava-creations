@@ -121,8 +121,8 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
     const href = await gpayLink.getAttribute('href');
     expect(href).toContain('tez://upi/pay');
     expect(href).toContain('pa=nava.creations@bharatpe');
-    expect(href).toContain('mc=5944');
-    expect(href).toContain('mode=02');
+    expect(href).toContain('cu=INR');
+    expect(href).toContain(`tn=${encodeURIComponent(`NAVA-${orderNumber}`)}`);
     expect(href).toContain('am=1.00');
 
     const qrImage = page.locator('[data-testid="upi-qr-image"]');

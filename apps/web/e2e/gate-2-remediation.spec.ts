@@ -274,14 +274,27 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
     const orderDataB = await orderResB.json();
     const orderNumberB = orderDataB.order.orderNumber;
 
-    // 5. Attempt replay attack: Submit Order A's verified UTR on Order B
+    // 5. Submit Order A's UTR on Order B: evidence is PRESERVED with DUPLICATE_RRN_COLLISION flag (C6),
+    // while allocating the same verified bank credit to Order B MUST be strictly rejected with HTTP 409 Conflict!
     const replayRes = await request.post(`/api/orders/${orderNumberB}/submit-utr`, {
       data: { claimedUtr: testUtr },
     });
-
-    expect(replayRes.status()).toBe(409); // Conflict
+    expect(replayRes.status()).toBe(200);
     const replayBody = await replayRes.json();
-    expect(replayBody.message).toMatch(/already been (verified and credited|claimed by another active order)/i);
+    expect(replayBody.order.payment.isDuplicateClaim).toBe(true);
+    expect(replayBody.order.payment.collisionFlag).toBe('DUPLICATE_RRN_COLLISION');
+
+    const doubleCreditRes = await request.post(`/api/admin/orders/${orderNumberB}/verify-payment`, {
+      headers: { Cookie: `nava_admin_session=${adminCookie}` },
+      data: {
+        verifiedTransactionId: testUtr,
+        amountPaise: orderDataB.order.totalPaise,
+        notes: 'Attempted second allocation of same bank credit',
+      },
+    });
+    expect(doubleCreditRes.status()).toBe(409);
+    const doubleCreditBody = await doubleCreditRes.json();
+    expect(doubleCreditBody.message).toMatch(/already been verified and credited/i);
   });
 
   test('ENG-04.2: Concurrent UTR submissions across separate requests serialize safely and prevent unflagged duplicate claims', async ({ request }) => {

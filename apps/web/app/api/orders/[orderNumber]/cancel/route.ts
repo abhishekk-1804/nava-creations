@@ -6,7 +6,16 @@ import { verifyAdminSession } from '@/lib/auth';
 import { verifyCustomerSession } from '@/lib/customer-auth';
 import { isDatabaseAvailable } from '@/lib/catalog-service';
 import { NotificationService } from '@/lib/notification-service';
+import { OrderStateMachine } from '@nava/domain';
 import { compareIndianPhones } from '@/lib/format-utils';
+import { derivePaymentLifecycleState } from '@/lib/orders/state';
+
+class PaymentUnderReviewCancellationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PaymentUnderReviewCancellationError';
+  }
+}
 
 export async function POST(
   request: NextRequest,
@@ -87,12 +96,32 @@ export async function POST(
       });
     }
 
-    // 4. Atomic Transaction with Advisory Lock and Stock Restoration
+    // 3b. C8 Safeguard: Block direct customer cancellation once payment UTR evidence is submitted (Payment Under Verification)
+    if (!adminSession) {
+      const custCancelCheck = OrderStateMachine.canCustomerCancelDirectly(order.status, {
+        paymentState: order.paymentState,
+        paymentStatus: order.payment?.status,
+        hasSubmittedPaymentEvidence: Boolean(order.payment?.claimedUtr),
+      });
+      if (!custCancelCheck.allowed) {
+        return NextResponse.json(
+          {
+            error: custCancelCheck.code || 'PAYMENT_UNDER_VERIFICATION',
+            message:
+              custCancelCheck.reason ||
+              'Direct cancellation is blocked while payment is under verification. Please submit a cancellation request.',
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    // 4. Atomic Transaction with Unified Advisory Lock and Stock Restoration
     if (isDatabaseAvailable()) {
       await prisma.$transaction(async (tx) => {
-        // Enforce advisory transaction lock to serialize concurrent cancellation/payment requests
+        // Unified per-order lifecycle advisory lock: serializes cancellation against concurrent UTR submission / payment verification
         await tx.$executeRawUnsafe(
-          `SELECT pg_advisory_xact_lock(hashtext('cancel_order_' || $1))`,
+          `SELECT pg_advisory_xact_lock(hashtext('order_payment_lifecycle_' || $1))`,
           order.id
         );
 
@@ -114,6 +143,25 @@ export async function POST(
 
         if (nonCancellableStatuses.includes(currentOrder.status)) {
           throw new Error('Order has already moved to dispatch and cannot be cancelled.');
+        }
+
+        if (!adminSession) {
+          const latestPay = currentOrder.payments[0];
+          const freshState = derivePaymentLifecycleState({
+            orderStatus: currentOrder.status,
+            paymentStatus: latestPay?.status,
+            paymentMethod: currentOrder.paymentMethod,
+            explicitPaymentState: currentOrder.paymentState,
+          });
+          const txCheck = OrderStateMachine.transition(currentOrder.status, 'CANCELLED', {
+            actorType: 'CUSTOMER',
+            paymentState: freshState,
+            paymentStatus: latestPay?.status,
+            hasSubmittedPaymentEvidence: currentOrder.payments.some((p) => Boolean(p.claimedUtr)),
+          });
+          if (txCheck.isFailure) {
+            throw new PaymentUnderReviewCancellationError(txCheck.error.message);
+          }
         }
 
         // Determine if stock was allocated (payment verified) or merely reserved
@@ -313,6 +361,15 @@ export async function POST(
       message: 'Order has been successfully cancelled and stock has been restored.',
     });
   } catch (error) {
+    if (error instanceof PaymentUnderReviewCancellationError) {
+      return NextResponse.json(
+        {
+          error: 'PAYMENT_UNDER_VERIFICATION',
+          message: error.message,
+        },
+        { status: 409 }
+      );
+    }
     const message = error instanceof Error ? error.message : 'Failed to cancel order';
     return NextResponse.json({ error: message }, { status: 500 });
   }

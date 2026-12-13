@@ -152,13 +152,8 @@ test.describe('NAVA CREATIONS — Navigation Routes, Demo Catalog & End-to-End U
       });
       await page.reload();
 
-      // 5. Submit 12-Digit UTR
-      const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
-      await expect(toggleUtr).toBeVisible({ timeout: 10000 });
-      const utrInput = page.locator('input[placeholder*="12 digits"]');
-      if (!(await utrInput.isVisible())) {
-        await toggleUtr.locator('summary').click();
-      }
+      // 5. Submit 12-Digit UTR (expanded by default in Phase 1 C5)
+      const utrInput = page.locator('[data-testid="modal-utr-input"]');
       await expect(utrInput).toBeVisible({ timeout: 10000 });
 
       const testUtr = `4312${Date.now().toString().slice(-8)}`;

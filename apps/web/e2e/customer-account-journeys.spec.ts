@@ -157,13 +157,8 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
       });
       await page.reload();
 
-      // Check for UTR submission input
-      const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
-      await expect(toggleUtr).toBeVisible({ timeout: 10000 });
-      const utrInput = page.locator('input[placeholder*="12 digits"]');
-      if (!(await utrInput.isVisible())) {
-        await toggleUtr.locator('summary').click();
-      }
+      // UTR submission form is always expanded by default (Phase 1 C5)
+      const utrInput = page.locator('[data-testid="modal-utr-input"]');
       await expect(utrInput).toBeVisible({ timeout: 10000 });
 
       // Submit valid 12-digit UTR
@@ -213,7 +208,7 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
 
     // 4. Navigate to Admin Orders
     await page.goto('/admin/orders');
-    await expect(page.locator('text=Orders & Payment Reconciliation')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Orders & Payment Reconciliation' })).toBeVisible();
 
     // 5. Check if any order with CLAIMED status can be inspected
     const verifyButtons = page.locator('button:has-text("Verify"), button:has-text("Review")');

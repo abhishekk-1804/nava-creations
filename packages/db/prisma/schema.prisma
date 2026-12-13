@@ -445,6 +445,8 @@ model Order {
   hidePriceOnPackingSlip Boolean       @default(false) @map("hide_price_on_packing_slip")
   companyName            String?       @map("company_name")
   gstin                  String?
+  cancellationRequestedAt   DateTime?     @map("cancellation_requested_at")
+  cancellationRequestReason String?       @map("cancellation_request_reason")
   quoteId                    String?       @map("quote_id")
   campaignId                 String?       @map("campaign_id")
   paymentConfigVersionId     String?       @map("payment_config_version_id")
@@ -522,11 +524,18 @@ model Payment {
   paymentReference      String        @unique @map("payment_reference")
   amountPaise           Int           @map("amount_paise")
   status                PaymentStatus @default(INITIATED)
-  claimedUtr            String?       @map("claimed_utr") // Customer-submitted UTR claim
-  verifiedTransactionId String?       @unique @map("verified_transaction_id") // Authoritative bank ledger reference
-  upiTransactionRef     String?       @map("upi_transaction_ref") // Retained for backwards compatibility
-  isDuplicateClaim      Boolean       @default(false) @map("is_duplicate_claim")
-  verifiedByUserId      String?       @map("verified_by_user_id")
+  claimedUtr                  String?       @map("claimed_utr") // Customer-submitted UTR claim
+  claimSubmittedAt            DateTime?     @map("claim_submitted_at")
+  verifiedTransactionId       String?       @unique @map("verified_transaction_id") // Authoritative bank ledger reference
+  verifiedCreditKey           String?       @unique @map("verified_credit_key") // Normalized single-allocation bank-credit identity
+  upiTransactionRef           String?       @map("upi_transaction_ref") // Retained for backwards compatibility
+  isDuplicateClaim            Boolean       @default(false) @map("is_duplicate_claim")
+  collisionFlag               String?       @map("collision_flag") // e.g. DUPLICATE_RRN_COLLISION
+  collisionResolutionStatus   String?       @map("collision_resolution_status")
+  collisionResolvedByUserId   String?       @map("collision_resolved_by_user_id")
+  collisionResolvedAt         DateTime?     @map("collision_resolved_at")
+  collisionResolutionReason   String?       @map("collision_resolution_reason")
+  verifiedByUserId            String?       @map("verified_by_user_id")
   verifiedAt            DateTime?     @map("verified_at")
   verificationNotes     String?       @map("verification_notes")
   bankReference         String?       @map("bank_reference")
@@ -548,6 +557,7 @@ model Payment {
   @@index([orderId])
   @@index([status])
   @@index([claimedUtr])
+  @@index([collisionFlag])
   @@map("payments")
 }
 
@@ -1050,6 +1060,10 @@ model LookbookVersion {
 model PaymentConfigVersion {
   id                  String    @id @default(uuid())
   versionNumber       Int       @unique @map("version_number")
+  upiMode             String    @default("STANDARD_VPA") @map("upi_mode")
+  merchantCategoryCode String?  @map("merchant_category_code")
+  upiInstructions     String?   @map("upi_instructions")
+  whatsappConciergeNumber String? @map("whatsapp_concierge_number")
   upiVpa              String    @map("upi_vpa")
   merchantName        String    @map("merchant_name")
   merchantQrUrl       String?   @map("merchant_qr_url")

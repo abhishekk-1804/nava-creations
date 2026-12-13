@@ -9,6 +9,7 @@ import { safeResolveLocalMediaPath } from './image-storage';
 import { verifyTotpCode, verifyAndConsumeRecoveryCode } from './totp-service';
 import { OwnerAlertsService } from './owner-alerts-service';
 import { ValidationError } from '@nava/shared';
+import { buildUpiPaymentUri, type UpiAccountMode } from '@nava/domain';
 
 export type PaymentVerificationStatus =
   | 'DRAFT'
@@ -22,6 +23,10 @@ export interface PaymentInstructionSnapshot {
   versionId: string | null;
   versionNumber: number | null;
   paymentMethod: string;
+  upiMode: UpiAccountMode;
+  merchantCategoryCode?: string | null;
+  upiInstructions?: string | null;
+  whatsappConciergeNumber?: string | null;
   upiVpa: string;
   merchantName: string;
   merchantQrUrl: string;
@@ -122,15 +127,25 @@ export async function decodeAndVerifyUpiQrBuffer(
   }
 }
 
-export async function generateUpiVerificationQrPng(upiVpa: string, merchantName: string): Promise<{
+export async function generateUpiVerificationQrPng(
+  upiVpa: string,
+  merchantName: string,
+  options?: { upiMode?: UpiAccountMode; merchantCategoryCode?: string | null }
+): Promise<{
   upiUri: string;
   dataUrl: string;
 }> {
-  const cleanVpa = upiVpa.trim();
-  const cleanName = (merchantName || 'NAVA CREATIONS').trim();
-  const upiUri = `upi://pay?pa=${cleanVpa}&pn=${encodeURIComponent(cleanName)}&mc=5944&mode=02&am=1.00&cu=INR&tn=NAVA-VERIFY`;
-  const dataUrl = await QRCode.toDataURL(upiUri, { width: 260, margin: 2 });
-  return { upiUri, dataUrl };
+  const built = buildUpiPaymentUri({
+    upiVpa,
+    merchantName: merchantName || 'NAVA CREATIONS',
+    amountPaise: 100,
+    orderNumber: 'VERIFY',
+    upiMode: options?.upiMode || 'STANDARD_VPA',
+    merchantCategoryCode: options?.merchantCategoryCode || null,
+    note: 'NAVA-VERIFY',
+  });
+  const dataUrl = await QRCode.toDataURL(built.upiUri, { width: 260, margin: 2 });
+  return { upiUri: built.upiUri, dataUrl };
 }
 
 async function resolveQrImageBytes(qrUrl: string): Promise<Buffer | null> {
@@ -175,6 +190,10 @@ export class PaymentConfigService {
     const created = await prisma.paymentConfigVersion.create({
       data: {
         versionNumber: 1,
+        upiMode: s.upiMode || 'STANDARD_VPA',
+        merchantCategoryCode: s.upiMode === 'VERIFIED_MERCHANT' ? (s.merchantCategoryCode || null) : null,
+        upiInstructions: s.upiInstructions || null,
+        whatsappConciergeNumber: s.whatsappDisplay || null,
         upiVpa: s.upiVpa || 'nava.creations@okaxis',
         merchantName: s.merchantName || 'NAVA CREATIONS',
         merchantQrUrl: s.merchantQrUrl || null,
@@ -232,10 +251,21 @@ export class PaymentConfigService {
       SettingsService.getSettings(),
     ]);
 
+    const activeUpiMode: UpiAccountMode =
+      (active?.upiMode || settings.upiMode) === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA';
     return {
       versionId: active?.id ?? null,
       versionNumber: active?.versionNumber ?? null,
       paymentMethod,
+      upiMode: activeUpiMode,
+      merchantCategoryCode:
+        activeUpiMode === 'VERIFIED_MERCHANT'
+          ? (active?.merchantCategoryCode ?? settings.merchantCategoryCode ?? null) || null
+          : null,
+      upiInstructions:
+        (active?.upiInstructions ?? settings.upiInstructions ?? '').trim() || null,
+      whatsappConciergeNumber:
+        (active?.whatsappConciergeNumber ?? settings.whatsappDisplay ?? '').trim() || null,
       upiVpa: active?.upiVpa || settings.upiVpa || '',
       merchantName: active?.merchantName || settings.merchantName || 'NAVA CREATIONS',
       merchantQrUrl: active?.merchantQrUrl || settings.merchantQrUrl || '',
@@ -250,6 +280,10 @@ export class PaymentConfigService {
 
   static async createDraftVersion(
     input: {
+      upiMode?: UpiAccountMode | string;
+      merchantCategoryCode?: string | null;
+      upiInstructions?: string | null;
+      whatsappConciergeNumber?: string | null;
       upiVpa: string;
       merchantName: string;
       merchantQrUrl?: string | null;
@@ -333,9 +367,33 @@ export class PaymentConfigService {
     });
     const nextVersion = (latest?.versionNumber ?? 0) + 1;
 
+    const rawMode = String(input.upiMode || 'STANDARD_VPA').trim().toUpperCase();
+    if (rawMode !== 'STANDARD_VPA' && rawMode !== 'VERIFIED_MERCHANT') {
+      throw new ValidationError('Account type must be STANDARD_VPA or VERIFIED_MERCHANT.');
+    }
+    const upiMode: UpiAccountMode = rawMode;
+    const cleanMcc = input.merchantCategoryCode ? String(input.merchantCategoryCode).trim() : '';
+    if (upiMode === 'VERIFIED_MERCHANT' && cleanMcc && !/^\d{4}$/.test(cleanMcc)) {
+      throw new ValidationError('Verified Merchant Category Code (MCC) must be a valid 4-digit numeric code.');
+    }
+    const cleanInstructions = input.upiInstructions ? String(input.upiInstructions).trim().slice(0, 600) : null;
+    const cleanConcierge = input.whatsappConciergeNumber
+      ? String(input.whatsappConciergeNumber).trim().slice(0, 32)
+      : null;
+    if (cleanConcierge) {
+      const digits = cleanConcierge.replace(/[^\d]/g, '');
+      if (digits.length < 10 || digits.length > 15) {
+        throw new ValidationError('WhatsApp Concierge number must contain 10 to 15 digits.');
+      }
+    }
+
     const created = await prisma.paymentConfigVersion.create({
       data: {
         versionNumber: nextVersion,
+        upiMode,
+        merchantCategoryCode: upiMode === 'VERIFIED_MERCHANT' ? (cleanMcc || null) : null,
+        upiInstructions: cleanInstructions,
+        whatsappConciergeNumber: cleanConcierge,
         upiVpa: cleanVpa,
         merchantName: (input.merchantName || 'NAVA CREATIONS').trim(),
         merchantQrUrl: input.merchantQrUrl?.trim() || null,
@@ -536,8 +594,14 @@ export class PaymentConfigService {
     });
 
     if (nextStatus === 'ACTIVE') {
+      const activeMode: UpiAccountMode =
+        updated.upiMode === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA';
       await SettingsService.updateSettings({
         upiVpa: updated.upiVpa,
+        upiMode: activeMode,
+        merchantCategoryCode: activeMode === 'VERIFIED_MERCHANT' ? (updated.merchantCategoryCode || '') : '',
+        ...(updated.upiInstructions ? { upiInstructions: updated.upiInstructions } : {}),
+        ...(updated.whatsappConciergeNumber ? { whatsappDisplay: updated.whatsappConciergeNumber } : {}),
         merchantName: updated.merchantName,
         merchantQrUrl: updated.merchantQrUrl || '',
         isMerchantConfirmed: true,
@@ -590,5 +654,85 @@ export class PaymentConfigService {
     }).catch(() => {});
 
     return updated;
+  }
+
+  /**
+   * Keeps the active PaymentConfigVersion synchronized when high-risk payment settings
+   * are updated via /api/admin/settings (preserving historical order snapshots).
+   */
+  static async syncActiveFromSettings(
+    settings: {
+      upiVpa: string;
+      upiMode: UpiAccountMode | string;
+      merchantCategoryCode?: string | null;
+      upiInstructions?: string | null;
+      whatsappDisplay?: string | null;
+      merchantName: string;
+      merchantQrUrl?: string | null;
+      isMerchantConfirmed: boolean;
+      upiEnabled: boolean;
+      upiLimitThresholdPaise?: number;
+      bankTransferEnabled: boolean;
+      bankTransferThresholdPaise?: number;
+      bankTransferBankName?: string | null;
+      bankTransferAccountName?: string | null;
+      bankTransferAccountNumber?: string | null;
+      bankTransferIfsc?: string | null;
+      codEnabled: boolean;
+      codMaxPaise: number;
+      codCourierChargePaise: number;
+    },
+    actorUserId?: string
+  ): Promise<void> {
+    await this.ensureInitialActiveVersion(actorUserId);
+    const active = await prisma.paymentConfigVersion.findFirst({
+      where: { verificationStatus: 'ACTIVE' },
+      orderBy: { versionNumber: 'desc' },
+    });
+    const current =
+      active ||
+      (await prisma.paymentConfigVersion.findFirst({
+        where: {
+          verificationStatus: { in: ['SUSPENDED', 'PENDING_VERIFICATION'] },
+        },
+        orderBy: [{ activatedAt: 'desc' }, { versionNumber: 'desc' }],
+      }));
+    if (!current) return;
+
+    const upiMode: UpiAccountMode =
+      settings.upiMode === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA';
+    const nextStatus: PaymentVerificationStatus = settings.isMerchantConfirmed
+      ? 'ACTIVE'
+      : current.verificationStatus === 'ACTIVE'
+        ? 'SUSPENDED'
+        : (current.verificationStatus as PaymentVerificationStatus);
+
+    await prisma.paymentConfigVersion.update({
+      where: { id: current.id },
+      data: {
+        upiVpa: settings.upiVpa || current.upiVpa,
+        upiMode,
+        merchantCategoryCode:
+          upiMode === 'VERIFIED_MERCHANT' ? (settings.merchantCategoryCode || null) : null,
+        upiInstructions: settings.upiInstructions?.trim() || null,
+        whatsappConciergeNumber: settings.whatsappDisplay?.trim() || null,
+        merchantName: settings.merchantName || 'NAVA CREATIONS',
+        merchantQrUrl: settings.merchantQrUrl || null,
+        verificationStatus: nextStatus,
+        qrPayloadVerified: settings.isMerchantConfirmed ? true : current.qrPayloadVerified,
+        activatedAt: settings.isMerchantConfirmed ? (current.activatedAt || new Date()) : current.activatedAt,
+        upiEnabled: settings.upiEnabled,
+        upiMaxPaise: settings.upiLimitThresholdPaise ?? current.upiMaxPaise,
+        bankTransferEnabled: settings.bankTransferEnabled,
+        bankMinPaise: settings.bankTransferThresholdPaise ?? current.bankMinPaise,
+        bankName: settings.bankTransferBankName || null,
+        bankAccountName: settings.bankTransferAccountName || null,
+        bankAccountNumber: settings.bankTransferAccountNumber || null,
+        bankIfsc: settings.bankTransferIfsc || null,
+        codEnabled: settings.codEnabled,
+        codMaxPaise: settings.codMaxPaise,
+        codSurchargePaise: settings.codCourierChargePaise,
+      },
+    });
   }
 }

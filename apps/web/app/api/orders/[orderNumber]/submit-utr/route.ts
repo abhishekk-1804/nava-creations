@@ -3,6 +3,7 @@ import { OrderService } from '@/lib/order-service';
 import { authorizeOrderApiRequest } from '@/lib/order-access';
 import { MemoryRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
+import { normalizeUtrReference } from '@nava/domain';
 import { ValidationError, NotFoundError, ConflictError } from '@nava/shared';
 
 const utrRateLimiter = new MemoryRateLimiter();
@@ -31,11 +32,12 @@ export async function POST(
     }
 
     const body = await request.json();
-    const claimedUtr = (body.claimedUtr || body.upiTransactionRef || '').trim();
+    const rawInput = body.claimedUtr || body.upiTransactionRef || '';
+    const claimedUtr = normalizeUtrReference(String(rawInput));
 
     if (!claimedUtr) {
       return NextResponse.json(
-        { error: 'Validation failed', message: '12-digit UPI UTR reference is required.' },
+        { error: 'Validation failed', message: 'Please enter a valid 12-digit numeric UPI reference number (RRN).' },
         { status: 422 }
       );
     }
@@ -63,7 +65,7 @@ export async function POST(
       {
         success: true,
         order: sanitizedOrder,
-        message: 'Your UPI UTR reference has been recorded and submitted for store verification.',
+        message: 'Your UPI reference has been submitted for studio verification against bank records.',
       },
       { status: 200 }
     );

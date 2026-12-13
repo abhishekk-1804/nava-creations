@@ -25,6 +25,9 @@ export interface StudioSettingsDto extends StorefrontContentSettings {
   supportPhone?: string;
   instagramHandle: string;
   upiVpa: string;
+  upiMode: 'STANDARD_VPA' | 'VERIFIED_MERCHANT';
+  merchantCategoryCode: string;
+  upiInstructions: string;
   merchantName: string;
   merchantQrUrl: string;
   isMerchantConfirmed: boolean;
@@ -155,6 +158,10 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   whatsappEnquiryFollowUpTemplate: DEFAULT_WHATSAPP_TEMPLATES.whatsappEnquiryFollowUpTemplate,
   instagramHandle: CONFIG.social.instagramHandle,
   upiVpa: CONFIG.payment.upiVpa || '',
+  upiMode: 'STANDARD_VPA',
+  merchantCategoryCode: '',
+  upiInstructions:
+    'Pay using the UPI QR code or UPI ID below. After completing your payment, enter your 12-digit UPI reference number (RRN). Our Bengaluru studio verifies payments against its bank records before packing.',
   merchantName: CONFIG.payment.merchantName,
   merchantQrUrl: CONFIG.payment.merchantQrUrl || '',
   isMerchantConfirmed: CONFIG.payment.isMerchantConfirmed,
@@ -383,6 +390,25 @@ export class SettingsService {
         throw new ValidationError('Test or placeholder UPI handles are not permitted in production.');
       }
       draft.upiVpa = cleanVpa;
+    }
+
+    if (updates.upiMode !== undefined) {
+      if (updates.upiMode !== 'STANDARD_VPA' && updates.upiMode !== 'VERIFIED_MERCHANT') {
+        throw new ValidationError('UPI account mode must be STANDARD_VPA or VERIFIED_MERCHANT.');
+      }
+      draft.upiMode = updates.upiMode;
+    }
+
+    if (updates.merchantCategoryCode !== undefined) {
+      const cleanMcc = String(updates.merchantCategoryCode || '').trim();
+      if (cleanMcc && !/^\d{4}$/.test(cleanMcc)) {
+        throw new ValidationError('Merchant Category Code (MCC) must be a 4-digit numeric code when configured.');
+      }
+      draft.merchantCategoryCode = cleanMcc;
+    }
+
+    if (updates.upiInstructions !== undefined) {
+      draft.upiInstructions = String(updates.upiInstructions || '').trim().slice(0, 600);
     }
 
     if (updates.merchantName !== undefined) {
@@ -711,10 +737,7 @@ export class SettingsService {
     }
 
     if (updates.underReviewEtaText !== undefined) {
-      const cleanEta = String(updates.underReviewEtaText).trim();
-      if (cleanEta) {
-        draft.underReviewEtaText = cleanEta;
-      }
+      draft.underReviewEtaText = String(updates.underReviewEtaText ?? '').trim().slice(0, 120);
     }
 
     if (updates.paymentApproverRoles !== undefined) {

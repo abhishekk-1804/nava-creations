@@ -137,13 +137,8 @@ test.describe('STAGE 2 — PRE-LAUNCH CERTIFICATION: End-to-End UPI Checkout & O
       });
       await page.reload();
 
-      // Submit valid 12-digit UTR reference
-      const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
-      await expect(toggleUtr).toBeVisible({ timeout: 10000 });
-      const utrInput = page.locator('input[placeholder*="12 digits"]');
-      if (!(await utrInput.isVisible())) {
-        await toggleUtr.locator('summary').click();
-      }
+      // Submit valid 12-digit UTR reference (expanded by default in Phase 1 C5)
+      const utrInput = page.locator('[data-testid="modal-utr-input"]');
       await expect(utrInput).toBeVisible({ timeout: 10000 });
 
       const validUtr = `4987${Date.now().toString().slice(-8)}`;

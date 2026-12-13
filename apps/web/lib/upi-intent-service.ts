@@ -1,4 +1,5 @@
 import QRCode from 'qrcode';
+import { buildUpiPaymentUri, type UpiAccountMode, type UpiAppDeepLinks } from '@nava/domain';
 import { SettingsService } from './settings-service';
 import type { OrderDto } from './order-service';
 
@@ -8,24 +9,21 @@ export interface ZeroMdrUpiIntentResult {
   amountFormatted: string;
   amountRupees: string;
   upiVpa: string;
+  upiMode: UpiAccountMode;
+  merchantCategoryCode: string | null;
+  upiInstructions: string | null;
+  orderReferenceTag: string;
   merchantName: string;
   upiUri: string;
-  appDeepLinks: {
-    gpay: string;
-    phonepe: string;
-    paytm: string;
-    bhim: string;
-    genericUpi: string;
-  };
+  appDeepLinks: UpiAppDeepLinks;
   qrDataUrl: string;
   paymentStatus: string;
 }
 
 export class UpiIntentService {
   /**
-   * Generates NPCI-compliant Zero-MDR Merchant UPI Intent links and Dynamic Scannable QR code.
-   * Strictly keeps '@' unencoded in the 'pa' parameter (e.g. pa=studio@bankupi, NEVER %40).
-   * Merchant Category Code mc=5944 (Jewelry & Silverware), Dynamic QR mode=02.
+   * Generates canonical UPI Payment URI links and Dynamic Scannable QR code using the
+   * order's immutable PaymentConfigVersion snapshot (falling back to active settings).
    */
   static async createZeroMdrUpiIntent(order: Partial<OrderDto> & {
     orderNumber: string;
@@ -36,41 +34,42 @@ export class UpiIntentService {
     const upiVpa = (snap?.upiVpa || settings.upiVpa || '').trim();
     if (!upiVpa || !upiVpa.includes('@')) {
       throw new Error(
-        'Merchant UPI VPA is not configured. Configure MERCHANT_UPI_VPA or Studio UPI ID in Admin Settings.'
+        'Studio UPI ID is not configured. Configure UPI VPA in Admin Payment Settings.'
       );
     }
     const merchantName = (snap?.merchantName || settings.merchantName || 'NAVA CREATIONS').trim();
+    const upiMode: UpiAccountMode =
+      (snap?.upiMode || settings.upiMode) === 'VERIFIED_MERCHANT'
+        ? 'VERIFIED_MERCHANT'
+        : 'STANDARD_VPA';
+    const merchantCategoryCode =
+      upiMode === 'VERIFIED_MERCHANT'
+        ? (snap?.merchantCategoryCode ?? settings.merchantCategoryCode ?? null) || null
+        : null;
+    const upiInstructions =
+      (snap?.upiInstructions ?? settings.upiInstructions ?? '').trim() || null;
 
-    const payableAmountPaise = order.payment?.amountPaise !== undefined ? order.payment.amountPaise : order.totalPaise;
-    const amountRupees = (payableAmountPaise / 100).toFixed(2);
+    const payableAmountPaise =
+      order.payment?.amountPaise !== undefined ? order.payment.amountPaise : order.totalPaise;
+
+    const built = buildUpiPaymentUri({
+      upiVpa,
+      merchantName,
+      amountPaise: payableAmountPaise,
+      orderNumber: order.orderNumber,
+      upiMode,
+      merchantCategoryCode,
+    });
+
     const amountFormatted = new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR',
       minimumFractionDigits: 2,
     }).format(payableAmountPaise / 100);
 
-    // Build the query string with @ unencoded in pa:
-    // pa=...&pn=...&mc=5944&mode=02&am=...&cu=INR&tr=...&tn=...
-    const tr = encodeURIComponent(order.orderNumber);
-    const tn = encodeURIComponent(`NAVA-${order.orderNumber}`);
-    const pn = encodeURIComponent(merchantName);
-    
-    // Explicitly construct query string ensuring pa keeps literal '@'
-    const queryString = `pa=${upiVpa}&pn=${pn}&mc=5944&mode=02&am=${amountRupees}&cu=INR&tr=${tr}&tn=${tn}`;
-
-    const upiUri = `upi://pay?${queryString}`;
-
-    const appDeepLinks = {
-      gpay: `tez://upi/pay?${queryString}`,
-      phonepe: `phonepe://pay?${queryString}`,
-      paytm: `paytmmp://pay?${queryString}`,
-      bhim: `upi://pay?${queryString}`,
-      genericUpi: `upi://pay?${queryString}`,
-    };
-
     let qrDataUrl = '';
     try {
-      qrDataUrl = await QRCode.toDataURL(upiUri, {
+      qrDataUrl = await QRCode.toDataURL(built.upiUri, {
         width: 280,
         margin: 2,
         errorCorrectionLevel: 'H',
@@ -80,21 +79,25 @@ export class UpiIntentService {
         },
       });
     } catch (_err) {
-      // Fallback empty or default placeholder if canvas fails in test environment
       qrDataUrl = '';
     }
 
-    const paymentStatus = order.payment?.status || (order.status === 'PAYMENT_CONFIRMED' ? 'VERIFIED' : 'INITIATED');
+    const paymentStatus =
+      order.payment?.status || (order.status === 'PAYMENT_CONFIRMED' ? 'VERIFIED' : 'INITIATED');
 
     return {
       orderNumber: order.orderNumber,
-      amountPaise: order.totalPaise,
+      amountPaise: payableAmountPaise,
       amountFormatted,
-      amountRupees,
+      amountRupees: built.amountRupees,
       upiVpa,
+      upiMode: built.upiMode,
+      merchantCategoryCode,
+      upiInstructions,
+      orderReferenceTag: built.orderReferenceTag,
       merchantName,
-      upiUri,
-      appDeepLinks,
+      upiUri: built.upiUri,
+      appDeepLinks: built.appDeepLinks,
       qrDataUrl,
       paymentStatus,
     };

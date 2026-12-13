@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import {
   ShieldCheckIcon,
@@ -19,7 +19,15 @@ import { buildWhatsAppLink, CONFIG } from '@/lib/config';
 import { formatIndianDate, formatIndianDateTime } from '@/lib/format-utils';
 import { OrderDto } from '@/lib/order-service';
 import { isPaymentVerified as checkOrderPaymentVerified } from '@/lib/orders/state';
+import { humanizeOrderStatus } from '@/lib/human-labels';
 import { trackFunnelEvent } from '@/lib/analytics';
+import {
+  buildUpiPaymentUri,
+  normalizeUtrReference,
+  isValidNumericRrn,
+  OrderStateMachine,
+  type UpiAccountMode,
+} from '@nava/domain';
 
 interface StudioSettingsSummary {
   standardLeadTimeDays: number;
@@ -30,6 +38,11 @@ interface StudioSettingsSummary {
   referralFriendRewardPaise?: number;
   referralAdvocateRewardPaise?: number;
   upiVpa?: string;
+  upiMode?: UpiAccountMode;
+  merchantCategoryCode?: string;
+  upiInstructions?: string;
+  whatsappNumber?: string;
+  whatsappDisplay?: string;
   merchantName?: string;
   bankTransferAccountName?: string;
   bankTransferBankName?: string;
@@ -74,16 +87,27 @@ export function OrderDetailClient({
 
   const [utrInput, setUtrInput] = useState('');
   const [isSubmittingUtr, setIsSubmittingUtr] = useState(false);
+  const submittingUtrRef = useRef(false);
   const [utrSuccessMsg, setUtrSuccessMsg] = useState<string | null>(null);
   const [utrErrorMsg, setUtrErrorMsg] = useState<string | null>(null);
 
   const [copiedOrder, setCopiedOrder] = useState(false);
   const [copiedReferral, setCopiedReferral] = useState(false);
   const [copiedUpiId, setCopiedUpiId] = useState(false);
+  const [copiedAmount, setCopiedAmount] = useState(false);
+  const [copiedOrderRef, setCopiedOrderRef] = useState(false);
+  const [copyToastMsg, setCopyToastMsg] = useState<string | null>(null);
   const [clientQrDataUrl, setClientQrDataUrl] = useState<string>('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [polledExpiryIso, setPolledExpiryIso] = useState<string | null>(null);
   const [upiReturnChecking, setUpiReturnChecking] = useState(false);
+
+  const showCopyToast = (msg: string) => {
+    setCopyToastMsg(msg);
+    setTimeout(() => {
+      setCopyToastMsg((cur) => (cur === msg ? null : cur));
+    }, 2600);
+  };
 
   const [origin, setOrigin] = useState<string>(() => {
     const configured = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
@@ -138,6 +162,10 @@ export function OrderDetailClient({
   const [upiIntent, setUpiIntent] = useState<{
     upiUri: string;
     qrDataUrl: string;
+    upiMode?: UpiAccountMode;
+    merchantCategoryCode?: string | null;
+    upiInstructions?: string | null;
+    orderReferenceTag?: string;
     appDeepLinks: {
       gpay: string;
       phonepe: string;
@@ -164,6 +192,12 @@ export function OrderDetailClient({
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelSuccess, setCancelSuccess] = useState<string | null>(null);
+
+  const [showCancelRequestModal, setShowCancelRequestModal] = useState(false);
+  const [cancelRequestReason, setCancelRequestReason] = useState('');
+  const [isSubmittingCancelRequest, setIsSubmittingCancelRequest] = useState(false);
+  const [cancelRequestError, setCancelRequestError] = useState<string | null>(null);
+  const [cancelRequestSuccess, setCancelRequestSuccess] = useState<string | null>(null);
 
   const [showReturnModal, setShowReturnModal] = useState(false);
   const [returnReason, setReturnReason] = useState('Need Different Bangle Size 2.2–2.8');
@@ -289,9 +323,52 @@ export function OrderDetailClient({
     return undefined;
   }, [order, orderNumber, signedToken]);
 
-  // Client QR generation
+  const activeUpiVpa = (
+    order?.paymentInstructionSnapshot?.upiVpa ||
+    upiIntent?.upiVpa ||
+    studioSettings?.upiVpa ||
+    ''
+  ).trim();
+  const activeMerchantName = (
+    order?.paymentInstructionSnapshot?.merchantName ||
+    upiIntent?.merchantName ||
+    studioSettings?.merchantName ||
+    'NAVA CREATIONS'
+  ).trim();
+  const activeUpiMode: UpiAccountMode =
+    (order?.paymentInstructionSnapshot?.upiMode || upiIntent?.upiMode || studioSettings?.upiMode) ===
+    'VERIFIED_MERCHANT'
+      ? 'VERIFIED_MERCHANT'
+      : 'STANDARD_VPA';
+  const activeMerchantCategoryCode =
+    activeUpiMode === 'VERIFIED_MERCHANT'
+      ? (order?.paymentInstructionSnapshot?.merchantCategoryCode ??
+          upiIntent?.merchantCategoryCode ??
+          studioSettings?.merchantCategoryCode ??
+          null) || null
+      : null;
+  const activePayablePaise =
+    order?.payment?.amountPaise !== undefined ? order.payment.amountPaise : order?.totalPaise || 0;
+
+  const canonicalUpi = useMemo(() => {
+    if (!order || !activeUpiVpa || activePayablePaise <= 0) return null;
+    try {
+      return buildUpiPaymentUri({
+        upiVpa: activeUpiVpa,
+        merchantName: activeMerchantName,
+        amountPaise: activePayablePaise,
+        orderNumber: order.orderNumber,
+        upiMode: activeUpiMode,
+        merchantCategoryCode: activeMerchantCategoryCode,
+      });
+    } catch {
+      return null;
+    }
+  }, [order, activeUpiVpa, activeMerchantName, activePayablePaise, activeUpiMode, activeMerchantCategoryCode]);
+
+  // Client QR generation directly from the EXACT canonical UPI URI
   useEffect(() => {
-    if (!order || order.paymentMethod === 'COD') return;
+    if (!order || order.paymentMethod === 'COD' || !canonicalUpi) return;
     const isPaymentConfirmed =
       order.payment?.status === 'VERIFIED' ||
       order.status === 'PAYMENT_CONFIRMED' ||
@@ -300,15 +377,7 @@ export function OrderDetailClient({
       order.status === 'DELIVERED';
     if (isPaymentConfirmed) return;
 
-    const vpa = (upiIntent?.upiVpa || studioSettings?.upiVpa || '').trim();
-    if (!vpa) return;
-    const amountRupeesVal = (order.totalPaise / 100).toFixed(2);
-    const tr = encodeURIComponent(order.orderNumber);
-    const tn = encodeURIComponent(`NAVA-${order.orderNumber}`);
-    const pn = encodeURIComponent((upiIntent?.merchantName || studioSettings?.merchantName || 'NAVA CREATIONS').trim());
-    const uri = `upi://pay?pa=${vpa}&pn=${pn}&mc=5944&mode=02&am=${amountRupeesVal}&cu=INR&tr=${tr}&tn=${tn}`;
-
-    QRCode.toDataURL(uri, {
+    QRCode.toDataURL(canonicalUpi.upiUri, {
       width: 260,
       margin: 2,
       errorCorrectionLevel: 'H',
@@ -319,7 +388,7 @@ export function OrderDetailClient({
     })
       .then((url) => setClientQrDataUrl(url))
       .catch(() => {});
-  }, [order, upiIntent, studioSettings?.upiVpa, studioSettings?.merchantName]);
+  }, [order, canonicalUpi]);
 
   const paymentWindowMinutes = studioSettings.paymentWindowMinutes ?? 10;
   const alreadyPaidDelaySeconds = studioSettings.alreadyPaidDelaySeconds ?? 120;
@@ -361,34 +430,49 @@ export function OrderDetailClient({
   }, [order]);
 
   const handleCopyOrderId = () => {
-    navigator.clipboard.writeText(orderNumber);
+    navigator.clipboard?.writeText(orderNumber).catch(() => {});
     setCopiedOrder(true);
+    showCopyToast(`Order reference ${orderNumber} copied`);
     setTimeout(() => setCopiedOrder(false), 2000);
   };
 
-  const activeUpiVpa = (upiIntent?.upiVpa || studioSettings?.upiVpa || '').trim();
-  const activeMerchantName = (upiIntent?.merchantName || studioSettings?.merchantName || 'NAVA CREATIONS').trim();
-  const npciQueryString = activeUpiVpa
-    ? `pa=${activeUpiVpa}&pn=${encodeURIComponent(activeMerchantName)}&mc=5944&mode=02&am=${((order?.totalPaise || 0) / 100).toFixed(2)}&cu=INR&tr=${encodeURIComponent(orderNumber)}&tn=${encodeURIComponent(`NAVA-${orderNumber}`)}`
-    : '';
   const handleCopyUpiId = () => {
     if (!activeUpiVpa) return;
-    navigator.clipboard.writeText(activeUpiVpa);
+    navigator.clipboard?.writeText(activeUpiVpa).catch(() => {});
     setCopiedUpiId(true);
+    showCopyToast(`UPI ID ${activeUpiVpa} copied`);
     setTimeout(() => setCopiedUpiId(false), 2000);
+  };
+
+  const handleCopyExactAmount = () => {
+    const exactAmt = canonicalUpi?.amountRupees || (activePayablePaise / 100).toFixed(2);
+    navigator.clipboard?.writeText(exactAmt).catch(() => {});
+    setCopiedAmount(true);
+    showCopyToast(`Exact amount ₹${exactAmt} copied`);
+    setTimeout(() => setCopiedAmount(false), 2000);
+  };
+
+  const handleCopyOrderReferenceTag = () => {
+    const refTag = canonicalUpi?.orderReferenceTag || upiIntent?.orderReferenceTag || `NAVA-${orderNumber}`;
+    navigator.clipboard?.writeText(refTag).catch(() => {});
+    setCopiedOrderRef(true);
+    showCopyToast(`Order reference ${refTag} copied`);
+    setTimeout(() => setCopiedOrderRef(false), 2000);
   };
 
   const handleSubmitUtr = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingUtrRef.current) return;
     setUtrErrorMsg(null);
     setUtrSuccessMsg(null);
 
-    const cleanUtr = utrInput.trim();
-    if (!/^\d{12}$/.test(cleanUtr)) {
-      setUtrErrorMsg('Enter a valid 12-digit numeric UPI reference.');
+    const cleanUtr = normalizeUtrReference(utrInput);
+    if (!isValidNumericRrn(cleanUtr)) {
+      setUtrErrorMsg('Enter a valid 12-digit numeric UPI reference number (RRN).');
       return;
     }
 
+    submittingUtrRef.current = true;
     setIsSubmittingUtr(true);
 
     try {
@@ -406,13 +490,54 @@ export function OrderDetailClient({
         throw new Error(data.message || data.error || 'Failed to submit UPI reference');
       }
 
-      setUtrSuccessMsg('Reference submitted. We are confirming your payment.');
+      setUtrSuccessMsg('UPI reference submitted. Payment Under Verification.');
       setOrder(data.order);
       setUtrInput('');
     } catch (err: unknown) {
       setUtrErrorMsg(err instanceof Error ? err.message : 'Error submitting UPI reference');
     } finally {
+      submittingUtrRef.current = false;
       setIsSubmittingUtr(false);
+    }
+  };
+
+  const handleCancelRequestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCancelRequestError(null);
+    const trimmed = cancelRequestReason.trim();
+    if (trimmed.length < 5) {
+      setCancelRequestError('Please share a brief reason (at least 5 characters).');
+      return;
+    }
+    setIsSubmittingCancelRequest(true);
+    try {
+      const res = await fetch(`/api/orders/${orderNumber}/cancel-request`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(signedToken ? { 'x-order-access-token': signedToken } : {}),
+        },
+        body: JSON.stringify({ reason: trimmed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || data.error || 'Could not submit cancellation request.');
+      }
+      setCancelRequestSuccess(data.message || 'Cancellation request recorded for studio review.');
+      setShowCancelRequestModal(false);
+      setOrder((prev) =>
+        prev
+          ? {
+              ...prev,
+              cancellationRequestedAt: data.cancellationRequestedAt ? new Date(data.cancellationRequestedAt) : new Date(),
+              cancellationRequestReason: trimmed,
+            }
+          : prev
+      );
+    } catch (err: unknown) {
+      setCancelRequestError(err instanceof Error ? err.message : 'Could not submit cancellation request.');
+    } finally {
+      setIsSubmittingCancelRequest(false);
     }
   };
 
@@ -540,9 +665,10 @@ export function OrderDetailClient({
     Boolean(order.payment?.amountPaise && order.payment.amountPaise !== order.totalPaise && !isNonCodPaid && hasSubmittedUtr);
   const isPaidLate = order.paymentState === 'paid_late';
   const isFailed =
-    order.paymentState === 'failed' ||
-    order.payment?.status === 'REJECTED' ||
-    order.payment?.status === 'FAILED';
+    order.paymentState !== 'expired' &&
+    (order.paymentState === 'failed' ||
+      order.payment?.status === 'REJECTED' ||
+      order.payment?.status === 'FAILED');
 
   const remainingMs = Math.max(0, expiryMs - nowMs);
   const elapsedMs = Math.max(0, nowMs - new Date(order.createdAt).getTime());
@@ -554,23 +680,35 @@ export function OrderDetailClient({
     !isAmountMismatch &&
     (order.paymentState === 'expired' || remainingMs === 0);
 
-  const showAlreadyPaidPrompt =
+  const showUtrForm =
+    !isCod &&
     !isPaid &&
     !isUnderReview &&
     !isFailed &&
     !isPaidLate &&
     !isAmountMismatch &&
-    (isExpired || elapsedMs >= alreadyPaidDelaySeconds * 1000);
-  const showTwoMinuteNudge = showAlreadyPaidPrompt && !isExpired;
+    (order.status !== 'CANCELLED' || isExpired);
+  const showTwoMinuteNudge = showUtrForm && !isExpired && elapsedMs >= alreadyPaidDelaySeconds * 1000;
   const isCountdownUrgent = remainingMs > 0 && remainingMs < 120_000;
   const remainingMinutes = Math.floor(remainingMs / 60000);
   const remainingSeconds = Math.floor((remainingMs % 60000) / 1000);
   const countdownText = `${String(remainingMinutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`;
 
-  const isCancellable = ['PENDING_PAYMENT', 'AWAITING_PAYMENT_VERIFICATION', 'PAYMENT_CONFIRMED', 'PROCESSING'].includes(order.status);
+  const directCancelPolicy = OrderStateMachine.canCustomerCancelDirectly(order.status, {
+    paymentState: order.paymentState,
+    paymentStatus: order.payment?.status,
+    hasSubmittedPaymentEvidence: hasSubmittedUtr,
+  });
+  const isCancellable = directCancelPolicy.allowed;
+  const canRequestCancellation =
+    !isCod &&
+    !isNonCodPaid &&
+    order.status !== 'CANCELLED' &&
+    !directCancelPolicy.allowed &&
+    (isUnderReview || isPaidLate || isAmountMismatch);
   const isReturnable = order.status === 'DELIVERED';
   const isDelivered = order.status === 'DELIVERED';
-  const supportPhone = CONFIG.whatsapp.number || '917204628513';
+  const supportPhone = studioSettings.whatsappNumber || CONFIG.whatsapp.number || '917204628513';
   const waHelpText = `Hi NAVA Creations, I need help with Order ${order.orderNumber} (${formatPrice(order.totalPaise)}).`;
   const waHelpUrl = buildWhatsAppLink(waHelpText, supportPhone);
 
@@ -639,7 +777,8 @@ export function OrderDetailClient({
               {copiedOrder ? 'Copied!' : 'Copy ID'}
             </button>
             <span
-              className={`text-xs px-2.5 py-1 rounded-full font-semibold uppercase tracking-wider ${
+              data-testid="order-status-badge"
+              className={`text-xs px-2.5 py-1 rounded-full font-semibold tracking-wide ${
                 order.status === 'CANCELLED' || isFailed
                   ? 'bg-red-100 text-red-900 border border-red-200'
                   : isPaymentVerified || order.status === 'PAYMENT_CONFIRMED' || order.status === 'PROCESSING'
@@ -649,7 +788,7 @@ export function OrderDetailClient({
                   : 'bg-stone-100 text-stone-800'
               }`}
             >
-              {order.status.replace(/_/g, ' ')}
+              {isUnderReview ? 'Payment Under Verification' : humanizeOrderStatus(order.status)}
             </span>
           </div>
           <p className="text-xs text-stone-600">
@@ -665,10 +804,44 @@ export function OrderDetailClient({
         </div>
       </div>
 
+      {copyToastMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="payment-copy-toast"
+          className="fixed bottom-4 right-4 z-50 px-4 py-3 rounded-xl bg-stone-900 text-white text-[13px] font-semibold shadow-lg border border-stone-700"
+        >
+          {copyToastMsg}
+        </div>
+      )}
+
       {cancelSuccess && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs flex items-center gap-2">
+        <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-[13px] flex items-center gap-2">
           <CheckIcon className="w-4 h-4 text-emerald-700" />
           <span>{cancelSuccess}</span>
+        </div>
+      )}
+
+      {cancelRequestSuccess && (
+        <div
+          data-testid="cancellation-requested-banner"
+          className="p-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-xl text-[13px] flex items-center gap-2"
+        >
+          <RefreshCwIcon className="w-4 h-4 text-amber-700 flex-shrink-0" />
+          <span>{cancelRequestSuccess}</span>
+        </div>
+      )}
+
+      {!cancelRequestSuccess && order.cancellationRequestedAt && (
+        <div
+          data-testid="cancellation-requested-banner"
+          className="p-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-xl text-[13px] flex items-center gap-2"
+        >
+          <RefreshCwIcon className="w-4 h-4 text-amber-700 flex-shrink-0" />
+          <span>
+            Cancellation request submitted on{' '}
+            {formatIndianDateTime(order.cancellationRequestedAt, { dateStyle: 'medium', timeStyle: 'short' })}. Our studio is reviewing it against bank records.
+          </span>
         </div>
       )}
 
@@ -715,9 +888,24 @@ export function OrderDetailClient({
                 setCancelError(null);
                 setShowCancelModal(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold transition-colors min-h-[40px]"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[13px] font-semibold transition-colors min-h-[44px]"
             >
               <span>Cancel Order</span>
+            </button>
+          )}
+
+          {canRequestCancellation && !order.cancellationRequestedAt && (
+            <button
+              type="button"
+              data-testid="request-cancellation-btn"
+              onClick={() => {
+                setCancelRequestError(null);
+                setCancelRequestReason('');
+                setShowCancelRequestModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-[13px] font-semibold transition-colors min-h-[44px]"
+            >
+              <span>Request Cancellation</span>
             </button>
           )}
 
@@ -814,6 +1002,75 @@ export function OrderDetailClient({
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cancellation Request Modal (when Payment Under Verification blocks one-click cancel) */}
+      {showCancelRequestModal && (
+        <div
+          data-testid="cancel-request-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-sm"
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="font-serif text-lg font-medium text-stone-900">Request Order Cancellation</h3>
+              <button
+                type="button"
+                aria-label="Close cancellation request modal"
+                onClick={() => setShowCancelRequestModal(false)}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-stone-500 hover:text-stone-800"
+              >
+                <CloseIcon className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-[13px] text-stone-700 leading-relaxed">
+              Order <strong className="font-mono">{order.orderNumber}</strong> is in{' '}
+              <strong>Payment Under Verification</strong>. Direct cancellation is disabled so any payment credit is protected and reconciled properly. Submit a cancellation request below or chat with our Bengaluru studio.
+            </p>
+
+            {cancelRequestError && (
+              <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-[13px] rounded-lg">
+                {cancelRequestError}
+              </div>
+            )}
+
+            <form onSubmit={handleCancelRequestSubmit} className="space-y-3">
+              <div>
+                <label htmlFor="cancel-request-reason" className="block text-[13px] font-medium text-stone-800 mb-1">
+                  Reason for Cancellation Request *
+                </label>
+                <textarea
+                  id="cancel-request-reason"
+                  rows={3}
+                  required
+                  minLength={5}
+                  data-testid="cancel-request-reason-input"
+                  value={cancelRequestReason}
+                  onChange={(e) => setCancelRequestReason(e.target.value)}
+                  placeholder="Share why you would like to cancel or adjust this order..."
+                  className="w-full text-base sm:text-[13px] border border-stone-300 rounded-lg px-3 py-2 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
+                <button
+                  type="button"
+                  onClick={() => setShowCancelRequestModal(false)}
+                  className="min-h-[44px] px-4 py-2 border border-stone-300 text-stone-700 rounded-lg text-[13px] font-medium hover:bg-stone-50"
+                >
+                  Keep Order
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingCancelRequest}
+                  data-testid="submit-cancel-request-btn"
+                  className="min-h-[44px] px-4 py-2 bg-brand-maroon hover:bg-brand-deepMaroon text-white rounded-lg text-[13px] font-semibold disabled:opacity-60"
+                >
+                  {isSubmittingCancelRequest ? 'Submitting...' : 'Submit Request'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -1335,9 +1592,9 @@ export function OrderDetailClient({
               ) : isUnderReview ? (
                 <div
                   data-testid="payment-under-review-card"
-                  className="p-5 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 space-y-3"
+                  className="p-5 bg-amber-50 border border-amber-300 rounded-xl text-[13px] text-amber-950 space-y-3"
                 >
-                  <div className="flex items-center gap-2 font-semibold text-sm text-amber-900">
+                  <div className="flex items-center gap-2 font-semibold text-base text-amber-900">
                     <RefreshCwIcon className="w-5 h-5 text-amber-700" />
                     <span>Payment Under Verification</span>
                   </div>
@@ -1346,18 +1603,36 @@ export function OrderDetailClient({
                     <span className="font-mono font-bold" data-testid="masked-claimed-utr">
                       {maskedClaimedUtr}
                     </span>
-                    . Our studio team is matching it against bank credits. Usually confirmed within{' '}
-                    <strong>{studioSettings.underReviewEtaText}</strong> (Mon&ndash;Sat, 10 AM &ndash; 7:30 PM IST).
+                    . A submitted reference number is not confirmed payment. Our Bengaluru studio team is matching it against bank records
+                    {studioSettings.underReviewEtaText
+                      ? ` (verification usually takes ${studioSettings.underReviewEtaText}, Mon\u2013Sat, 10 AM \u2013 7:30 PM IST)`
+                      : ' before packing'}
+                    .
                   </p>
-                  <a
-                    href={waHelpUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-amber-300 text-amber-950 rounded-lg text-xs font-semibold hover:bg-amber-100"
-                  >
-                    <WhatsAppIcon className="w-4 h-4 text-emerald-700" />
-                    <span>Questions? Chat on WhatsApp</span>
-                  </a>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={waHelpUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-amber-300 text-amber-950 rounded-lg text-[13px] font-semibold hover:bg-amber-100"
+                    >
+                      <WhatsAppIcon className="w-4 h-4 text-emerald-700" />
+                      <span>Questions? Chat on WhatsApp</span>
+                    </a>
+                    {canRequestCancellation && !order.cancellationRequestedAt && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCancelRequestError(null);
+                          setCancelRequestReason('');
+                          setShowCancelRequestModal(true);
+                        }}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-amber-400 text-amber-950 rounded-lg text-[13px] font-semibold hover:bg-amber-100"
+                      >
+                        <span>Request Cancellation</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-5">
@@ -1454,15 +1729,24 @@ export function OrderDetailClient({
                       </div>
                     </div>
                   ) : (
-                  <div className="bg-brand-cream/60 rounded-xl border border-brand-sand/70 p-4 space-y-4">
-                    <div className="hidden md:flex items-center justify-between gap-6">
-                      <div className="space-y-2 text-xs text-stone-700 max-w-sm">
+                  <div className="bg-brand-cream/60 rounded-xl border border-brand-sand/70 p-4 sm:p-5 space-y-4">
+                    {/* C3 & C4: QR Code + Honest Verification Copy visible across ALL viewports (including 390px and 430px mobile) */}
+                    <div className="flex flex-col md:flex-row items-center justify-between gap-5">
+                      <div className="space-y-2 text-[13px] text-stone-700 max-w-md w-full">
                         <p className="font-semibold text-sm text-stone-900">
-                          Scan with any UPI app on your phone
+                          Pay via UPI QR or UPI ID ({formatPrice(activePayablePaise)})
                         </p>
-                        <p className="leading-relaxed">
-                          Open Google Pay, PhonePe, Paytm, or BHIM and scan this QR code for{' '}
-                          <strong className="text-brand-maroon">{formatPrice(order.totalPaise)}</strong>. This page confirms automatically once received.
+                        <p className="leading-relaxed" data-testid="honest-payment-instructions">
+                          {order.paymentInstructionSnapshot?.upiInstructions ||
+                            upiIntent?.upiInstructions ||
+                            studioSettings.upiInstructions ||
+                            'Pay using the UPI QR code or UPI ID below. After completing your payment, enter your 12-digit UPI reference number (RRN). Our Bengaluru studio verifies payments against its bank records.'}
+                          {studioSettings.underReviewEtaText
+                            ? ` Verification usually takes ${studioSettings.underReviewEtaText}.`
+                            : ''}{' '}
+                          <span className="font-medium text-stone-900">
+                            A submitted reference number is not confirmed payment.
+                          </span>
                         </p>
                       </div>
                       <div className="flex flex-col items-center justify-center p-3 bg-white rounded-lg border border-stone-200 text-center flex-shrink-0">
@@ -1475,100 +1759,148 @@ export function OrderDetailClient({
                             className="w-40 h-40 rounded-lg"
                           />
                         ) : (
-                          <div className="w-36 h-36 bg-stone-50 border border-stone-200 rounded flex items-center justify-center text-xs text-stone-500">
+                          <div className="w-40 h-40 bg-stone-50 border border-stone-200 rounded flex items-center justify-center text-[13px] text-stone-500">
                             Generating QR...
                           </div>
                         )}
                       </div>
                     </div>
 
-                    {/* Mobile 1-Tap UPI App Launchers (only below 768px) */}
-                    {npciQueryString ? (
-                      <div className="md:hidden space-y-2.5" data-testid="mobile-open-upi-apps">
-                        <span className="text-xs font-semibold text-stone-900 block">
-                          Open UPI App to Pay {formatPrice(order.totalPaise)}
-                        </span>
-                        <div className="grid grid-cols-2 gap-2">
-                          <a
-                            href={upiIntent?.appDeepLinks?.gpay || `tez://upi/pay?${npciQueryString}`}
-                            data-testid="gpay-deep-link"
-                            onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'gpay', orderNumber: order.orderNumber })}
-                            className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800"
-                          >
-                            Google Pay
-                          </a>
-                          <a
-                            href={upiIntent?.appDeepLinks?.phonepe || `phonepe://pay?${npciQueryString}`}
-                            data-testid="phonepe-deep-link"
-                            onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'phonepe', orderNumber: order.orderNumber })}
-                            className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-purple-700 text-white rounded-lg text-xs font-semibold hover:bg-purple-800"
-                          >
-                            PhonePe
-                          </a>
-                          <a
-                            href={upiIntent?.appDeepLinks?.paytm || `paytmmp://pay?${npciQueryString}`}
-                            data-testid="paytm-deep-link"
-                            onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'paytm', orderNumber: order.orderNumber })}
-                            className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700"
-                          >
-                            Paytm
-                          </a>
-                          <a
-                            href={upiIntent?.appDeepLinks?.bhim || `upi://pay?${npciQueryString}`}
-                            data-testid="bhim-deep-link"
-                            onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'bhim', orderNumber: order.orderNumber })}
-                            className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-emerald-700 text-white rounded-lg text-xs font-semibold hover:bg-emerald-800"
-                          >
-                            Other UPI App
-                          </a>
+                    {/* Unified Open UPI App Button + Mobile 1-Tap App Launchers */}
+                    {canonicalUpi ? (
+                      <div className="space-y-2.5">
+                        <a
+                          href={upiIntent?.upiUri || canonicalUpi.upiUri}
+                          data-testid="open-upi-app-btn"
+                          onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'generic', orderNumber: order.orderNumber })}
+                          className="w-full min-h-[44px] flex items-center justify-center px-4 py-2.5 bg-brand-maroon hover:bg-brand-deepMaroon text-white rounded-lg text-[13px] font-semibold transition-colors"
+                        >
+                          Open UPI App to Pay {formatPrice(activePayablePaise)}
+                        </a>
+
+                        <div className="md:hidden space-y-2" data-testid="mobile-open-upi-apps">
+                          <div className="grid grid-cols-2 gap-2">
+                            <a
+                              href={upiIntent?.appDeepLinks?.gpay || canonicalUpi.appDeepLinks.gpay}
+                              data-testid="gpay-deep-link"
+                              onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'gpay', orderNumber: order.orderNumber })}
+                              className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-stone-900 text-white rounded-lg text-[13px] font-semibold hover:bg-stone-800"
+                            >
+                              Google Pay
+                            </a>
+                            <a
+                              href={upiIntent?.appDeepLinks?.phonepe || canonicalUpi.appDeepLinks.phonepe}
+                              data-testid="phonepe-deep-link"
+                              onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'phonepe', orderNumber: order.orderNumber })}
+                              className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-purple-700 text-white rounded-lg text-[13px] font-semibold hover:bg-purple-800"
+                            >
+                              PhonePe
+                            </a>
+                            <a
+                              href={upiIntent?.appDeepLinks?.paytm || canonicalUpi.appDeepLinks.paytm}
+                              data-testid="paytm-deep-link"
+                              onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'paytm', orderNumber: order.orderNumber })}
+                              className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-blue-600 text-white rounded-lg text-[13px] font-semibold hover:bg-blue-700"
+                            >
+                              Paytm
+                            </a>
+                            <a
+                              href={upiIntent?.appDeepLinks?.bhim || canonicalUpi.appDeepLinks.bhim}
+                              data-testid="bhim-deep-link"
+                              onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'bhim', orderNumber: order.orderNumber })}
+                              className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-emerald-700 text-white rounded-lg text-[13px] font-semibold hover:bg-emerald-800"
+                            >
+                              Other UPI App
+                            </a>
+                          </div>
                         </div>
                       </div>
                     ) : (
                       <div
                         data-testid="upi-unconfigured-notice"
-                        className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900"
+                        className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-[13px] text-amber-900"
                       >
-                        Direct UPI collection is awaiting studio VPA configuration. Please contact our atelier on WhatsApp or choose Cash on Delivery.
+                        Direct UPI collection is awaiting studio VPA configuration. Please contact our studio on WhatsApp or choose Cash on Delivery.
                       </div>
                     )}
 
-                    {/* Quick Copy UPI ID Bar */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-brand-sand/70 text-xs">
-                      <span className="text-stone-700">
-                        UPI ID: <span className="font-mono font-semibold text-stone-900 select-all">{activeUpiVpa || 'Not configured'}</span>
-                      </span>
-                      <button
-                        type="button"
-                        data-testid="copy-upi-id-btn"
-                        disabled={!activeUpiVpa}
-                        onClick={handleCopyUpiId}
-                        className="min-h-[40px] px-3.5 py-1.5 bg-white hover:bg-stone-50 disabled:opacity-50 border border-stone-300 rounded-lg text-xs font-semibold text-stone-800 transition-colors"
-                      >
-                        {copiedUpiId ? 'UPI ID Copied!' : 'Copy UPI ID'}
-                      </button>
+                    {/* Manual Payment Fallback Guidance + 3 Accessible Copy Controls */}
+                    <div className="space-y-3 pt-2 border-t border-brand-sand/70 text-[13px]">
+                      <p className="text-stone-700 leading-relaxed" data-testid="upi-manual-fallback-copy">
+                        If your UPI app blocks direct payment links, copy the UPI ID and exact amount, complete your payment manually, and enter your reference number below.
+                      </p>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-white p-3 rounded-lg border border-stone-200">
+                        <div className="min-w-0">
+                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">UPI ID</span>
+                          <span className="font-mono font-semibold text-stone-900 text-[13px] break-all select-all">
+                            {activeUpiVpa || 'Not configured'}
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">Exact Amount</span>
+                          <span className="font-mono font-bold text-brand-maroon text-[13px] select-all">
+                            {formatPrice(activePayablePaise)}
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">Order Reference</span>
+                          <span className="font-mono font-semibold text-stone-900 text-[13px] break-all select-all">
+                            {canonicalUpi?.orderReferenceTag || `NAVA-${order.orderNumber}`}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          data-testid="copy-upi-id-btn"
+                          disabled={!activeUpiVpa}
+                          onClick={handleCopyUpiId}
+                          className="min-h-[44px] px-3 py-2 bg-white hover:bg-stone-50 disabled:opacity-50 border border-stone-300 rounded-lg text-[13px] font-semibold text-stone-800 transition-colors"
+                        >
+                          {copiedUpiId ? 'UPI ID Copied!' : 'Copy UPI ID'}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="copy-upi-amount-btn"
+                          onClick={handleCopyExactAmount}
+                          className="min-h-[44px] px-3 py-2 bg-white hover:bg-stone-50 border border-stone-300 rounded-lg text-[13px] font-semibold text-stone-800 transition-colors"
+                        >
+                          {copiedAmount ? 'Amount Copied!' : 'Copy Exact Amount'}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="copy-order-ref-btn"
+                          onClick={handleCopyOrderReferenceTag}
+                          className="min-h-[44px] px-3 py-2 bg-white hover:bg-stone-50 border border-stone-300 rounded-lg text-[13px] font-semibold text-stone-800 transition-colors"
+                        >
+                          {copiedOrderRef ? 'Reference Copied!' : 'Copy Order Reference'}
+                        </button>
+                      </div>
                     </div>
 
-                    {/* Collapsed Payment Details Accordion */}
+                    {/* Collapsed Secondary Merchant Details Accordion */}
                     <details
                       data-testid="payment-details-toggle"
-                      className="border-t border-brand-sand/70 pt-3 text-xs group"
+                      className="border-t border-brand-sand/70 pt-3 text-[13px] group"
                     >
-                      <summary className="font-semibold text-stone-700 hover:text-stone-900 cursor-pointer flex items-center justify-between list-none py-1">
+                      <summary className="font-semibold text-stone-700 hover:text-stone-900 cursor-pointer flex items-center justify-between list-none py-1 min-h-[44px]">
                         <span>Payment details (UPI ID &amp; reference)</span>
-                        <span className="text-stone-400 group-open:rotate-180 transition-transform">▼</span>
+                        <span className="text-stone-400 group-open:rotate-180 transition-transform">&#9660;</span>
                       </summary>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3">
                         <div>
                           <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">
                             Beneficiary UPI ID
                           </span>
-                          <span className="font-mono font-bold text-stone-900 text-xs select-all">
+                          <span className="font-mono font-bold text-stone-900 text-[13px] select-all">
                             {activeUpiVpa || 'Not configured'}
                           </span>
                         </div>
                         <div>
                           <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">
-                            Merchant Name
+                            Payee Name
                           </span>
                           <span className="font-medium text-stone-800">
                             {activeMerchantName}
@@ -1579,7 +1911,7 @@ export function OrderDetailClient({
                             Exact Payable Amount
                           </span>
                           <span className="font-serif font-bold text-brand-maroon text-base">
-                            {formatPrice(order.totalPaise)}
+                            {formatPrice(activePayablePaise)}
                           </span>
                         </div>
                         <div>
@@ -1587,7 +1919,7 @@ export function OrderDetailClient({
                             Order Remarks Tag
                           </span>
                           <span className="font-mono bg-white px-2 py-0.5 rounded border border-stone-200 text-stone-700 font-semibold select-all">
-                            NAVA-{order.orderNumber}
+                            {canonicalUpi?.orderReferenceTag || `NAVA-${order.orderNumber}`}
                           </span>
                         </div>
                       </div>
@@ -1598,64 +1930,71 @@ export function OrderDetailClient({
                   {showTwoMinuteNudge && (
                     <div
                       data-testid="delayed-utr-nudge"
-                      className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-950 font-medium"
+                      className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-[13px] text-amber-950 font-medium"
                     >
-                      Already paid? Share your 12-digit UPI reference below so our team can confirm it right away.
+                      Already paid? Share your 12-digit UPI reference below so our team can confirm it.
                     </div>
                   )}
 
-                  {showAlreadyPaidPrompt && (
-                    <details
-                      data-testid="toggle-manual-utr"
-                      className="border-t border-stone-100 pt-4 group"
+                  {/* C5: Always Expanded & Directly Accessible UTR Submission Form */}
+                  {showUtrForm && (
+                    <div
+                      data-testid="utr-submission-section"
+                      className="border-t border-stone-200 pt-4 space-y-3"
                     >
-                      <summary className="text-xs font-semibold text-stone-800 hover:text-brand-maroon cursor-pointer flex items-center justify-between list-none py-1.5 min-h-[44px]">
-                        <span>Already paid? Enter 12-digit UPI reference (UTR)</span>
-                        <span className="text-stone-400 group-open:rotate-180 transition-transform">▼</span>
-                      </summary>
+                      <h3 className="text-sm font-semibold text-stone-900">
+                        Submit Your 12-Digit UPI Reference Number (RRN / UTR)
+                      </h3>
 
-                      <div className="pt-3 space-y-4">
-                        {utrSuccessMsg && (
-                          <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded text-xs">
-                            {utrSuccessMsg}
-                          </div>
-                        )}
+                      {utrSuccessMsg && (
+                        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded text-[13px]">
+                          {utrSuccessMsg}
+                        </div>
+                      )}
 
-                        {utrErrorMsg && (
-                          <div className="p-3 bg-red-50 border border-red-200 text-red-900 rounded text-xs">
-                            {utrErrorMsg}
-                          </div>
-                        )}
+                      {utrErrorMsg && (
+                        <div
+                          data-testid="utr-inline-error"
+                          role="alert"
+                          className="p-3 bg-red-50 border border-red-200 text-red-900 rounded text-[13px]"
+                        >
+                          {utrErrorMsg}
+                        </div>
+                      )}
 
-                        <form onSubmit={handleSubmitUtr} className="space-y-3">
-                          <p className="text-xs text-stone-600">
-                            Find the 12-digit UPI Transaction ID / UTR in your payment app receipt and paste it below:
-                          </p>
-                          <div className="flex flex-col sm:flex-row gap-2">
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              autoComplete="one-time-code"
-                              required
-                              maxLength={22}
-                              value={utrInput}
-                              onChange={(e) => setUtrInput(e.target.value)}
-                              placeholder="e.g. 431289110099 (12 digits)"
-                              data-testid="modal-utr-input"
-                              className="flex-1 text-base sm:text-xs font-mono border border-stone-300 rounded px-3 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon min-h-[44px]"
-                            />
-                            <button
-                              type="submit"
-                              disabled={isSubmittingUtr}
-                              data-testid="modal-utr-submit-btn"
-                              className="px-5 py-2.5 bg-brand-maroon text-white text-xs font-semibold rounded hover:bg-brand-deepMaroon transition-colors disabled:opacity-60 min-h-[44px]"
-                            >
-                              {isSubmittingUtr ? 'Submitting...' : 'Submit UTR Reference'}
-                            </button>
-                          </div>
-                        </form>
-                      </div>
-                    </details>
+                      <form onSubmit={handleSubmitUtr} noValidate className="space-y-3">
+                        <label htmlFor="upi-utr-input" className="block text-[13px] text-stone-700">
+                          Find the 12-digit numeric UPI Transaction ID / RRN in your UPI app payment receipt and enter it below:
+                        </label>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            id="upi-utr-input"
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            pattern="[0-9]{12}"
+                            maxLength={12}
+                            required
+                            value={utrInput}
+                            onChange={(e) => {
+                              setUtrErrorMsg(null);
+                              setUtrInput(e.target.value);
+                            }}
+                            placeholder="e.g. 431289110099 (12 digits RRN)"
+                            data-testid="modal-utr-input"
+                            className="flex-1 text-base sm:text-[13px] font-mono border border-stone-300 rounded px-3 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon min-h-[44px]"
+                          />
+                          <button
+                            type="submit"
+                            disabled={isSubmittingUtr}
+                            data-testid="modal-utr-submit-btn"
+                            className="px-5 py-2.5 bg-brand-maroon text-white text-[13px] font-semibold rounded hover:bg-brand-deepMaroon transition-colors disabled:opacity-60 min-h-[44px]"
+                          >
+                            {isSubmittingUtr ? 'Submitting...' : 'Submit UTR Reference'}
+                          </button>
+                        </div>
+                      </form>
+                    </div>
                   )}
                 </div>
               )}

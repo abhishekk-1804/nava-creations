@@ -124,7 +124,7 @@ test.describe('Sprint 2J: Commerce Data Foundation & India-First Payment Lifecyc
 
     expect(instructions.amountPaise).toBe(499900);
     expect(instructions.amountRupees).toBe('4999.00');
-    expect(instructions.orderReferenceTag).toBe('NAVA-ORD2026BLR88');
+    expect(instructions.orderReferenceTag).toBe('NAVA-ORD-2026-BLR-88');
     expect(instructions.upiIntentUrl).toContain('upi://pay?');
     expect(instructions.upiIntentUrl).toContain('am=4999.00');
     expect(instructions.status).toBe('AWAITING_PAYMENT_VERIFICATION');

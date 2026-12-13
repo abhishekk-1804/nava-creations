@@ -64,13 +64,14 @@ test.describe('NAVA V3 Section 2 — Payment Page Declutter, Calm Timer & Return
       expect(timerText).toMatch(/(08|09|10):[0-5]\d/);
       expect(timerText).not.toMatch(/1[1-5]:\d\d/);
 
-      // 2. Cluttered blocks strictly hidden on pending UPI
+      // 2. Cluttered blocks strictly hidden on pending UPI; UTR form is visible and expanded by default (Phase 1 C5)
       await expect(page.locator('[data-testid="timeline-stage-1"]')).toHaveCount(0);
       await expect(page.locator('[data-testid="order-whatsapp-status"]')).toHaveCount(0);
       await expect(page.locator('[data-testid="referral-share-card"]')).toHaveCount(0);
       await expect(page.locator('text=0% UPI fee')).toHaveCount(0);
       await expect(page.locator('text=Packed flat in cushioned keepsake boxes')).toHaveCount(0);
-      await expect(page.locator('[data-testid="toggle-manual-utr"]')).toHaveCount(0);
+      await expect(page.locator('[data-testid="utr-submission-section"]')).toBeVisible();
+      await expect(page.locator('[data-testid="modal-utr-input"]')).toBeVisible();
 
       // 3. Discreet Need Help? + Copy UPI ID + collapsed Payment Details present
       await expect(page.locator('[data-testid="whatsapp-help-btn"]')).toContainText('Need Help?');
@@ -78,13 +79,14 @@ test.describe('NAVA V3 Section 2 — Payment Page Declutter, Calm Timer & Return
       await expect(page.locator('[data-testid="payment-details-toggle"]')).toBeVisible();
       await expect(page.locator('text=Beneficiary UPI ID')).toBeHidden();
 
-      // 4. Advance order createdAt >= 120s -> "Already paid?" UTR drawer appears cleanly
+      // 4. Advance order createdAt >= 120s -> delayed-utr-nudge banner appears cleanly
       await prisma.order.update({
         where: { orderNumber: createdOrderNum },
         data: { createdAt: new Date(Date.now() - 150_000) },
       });
       await page.reload();
-      await expect(page.locator('[data-testid="toggle-manual-utr"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="delayed-utr-nudge"]')).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="modal-utr-input"]')).toBeVisible();
 
       // 5. Simulate admin verifying payment in backend, then fire visibilitychange (return from UPI app)
       // Verify client immediately polls and reveals verified state + timeline/referral/WhatsApp/care box

@@ -20,6 +20,7 @@ import { trackFunnelEvent } from '@/lib/analytics';
 import { lookupLocalIndianPincode } from '@/lib/pincode-lookup';
 import { calculateBulkTierForLine, isValidGstin } from '@/lib/bulk-pricing';
 import { readUtmAttribution } from '@/lib/utm-attribution';
+import { buildUpiPaymentUri, type UpiAccountMode } from '@nava/domain';
 
 const CHECKOUT_DRAFT_KEY = 'nava_checkout_draft_v1';
 
@@ -172,6 +173,8 @@ export default function CheckoutPage() {
     codOtpThresholdPaise: number;
     isMerchantConfirmed: boolean;
     upiVpa?: string;
+    upiMode?: UpiAccountMode;
+    merchantCategoryCode?: string;
     merchantName?: string;
   }>({
     codEnabled: true,
@@ -352,6 +355,8 @@ export default function CheckoutPage() {
             codOtpThresholdPaise: data.settings.codOtpThresholdPaise ?? 250000,
             isMerchantConfirmed: data.settings.isMerchantConfirmed !== false,
             upiVpa: data.settings.upiVpa,
+            upiMode: data.settings.upiMode === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA',
+            merchantCategoryCode: data.settings.merchantCategoryCode || '',
             merchantName: data.settings.merchantName,
           });
           if (data.settings.codEnabled === false) {
@@ -460,24 +465,42 @@ export default function CheckoutPage() {
     formData.paymentMethod === 'COD' &&
     totalPayablePaise > paymentSettings.codOtpThresholdPaise;
 
-  // Generate clean desktop QR preview for UPI section
+  // Generate clean desktop QR preview for UPI section via canonical URI builder
   useEffect(() => {
     if (formData.paymentMethod !== 'UPI_MERCHANT_QR' || !paymentSettings.upiVpa || isFullyPaidByWallet) {
       setDesktopQrUrl('');
       return;
     }
-    const amt = (Math.max(100, totalPayablePaise) / 100).toFixed(2);
-    const pn = encodeURIComponent(paymentSettings.merchantName || 'NAVA CREATIONS');
-    const uri = `upi://pay?pa=${paymentSettings.upiVpa}&pn=${pn}&am=${amt}&cu=INR`;
-    QRCode.toDataURL(uri, {
-      width: 160,
-      margin: 1,
-      errorCorrectionLevel: 'M',
-      color: { dark: '#1C1917', light: '#FFFFFF' },
-    })
-      .then((url) => setDesktopQrUrl(url))
-      .catch(() => {});
-  }, [formData.paymentMethod, paymentSettings.upiVpa, paymentSettings.merchantName, totalPayablePaise, isFullyPaidByWallet]);
+    try {
+      const built = buildUpiPaymentUri({
+        upiVpa: paymentSettings.upiVpa,
+        merchantName: paymentSettings.merchantName || 'NAVA CREATIONS',
+        amountPaise: Math.max(100, totalPayablePaise),
+        orderNumber: 'CHECKOUT-PREVIEW',
+        upiMode: paymentSettings.upiMode || 'STANDARD_VPA',
+        merchantCategoryCode: paymentSettings.merchantCategoryCode || null,
+        note: 'NAVA Order Payment',
+      });
+      QRCode.toDataURL(built.upiUri, {
+        width: 160,
+        margin: 1,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#1C1917', light: '#FFFFFF' },
+      })
+        .then((url) => setDesktopQrUrl(url))
+        .catch(() => {});
+    } catch {
+      setDesktopQrUrl('');
+    }
+  }, [
+    formData.paymentMethod,
+    paymentSettings.upiVpa,
+    paymentSettings.upiMode,
+    paymentSettings.merchantCategoryCode,
+    paymentSettings.merchantName,
+    totalPayablePaise,
+    isFullyPaidByWallet,
+  ]);
 
   const validateSingleField = (field: keyof FieldErrors, value: string): string | undefined => {
     switch (field) {

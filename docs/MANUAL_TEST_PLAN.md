@@ -13,3 +13,17 @@
 ## 3. Back-Office UX & Readiness
 7. **Admin UX:** Verify grouped nav (`Sell`, `Catalogue`, `Marketing`, `Settings & Safety`), global search (`NAV-...`), tabbed `/admin/settings` with `Unsaved changes` + `Reset to saved`, human-readable `/admin/audit` + CSV export (`SUPER_ADMIN`), and live `/admin/system` probes.
 8. **Go-Live Readiness:** Open `/admin/readiness`, inspect readiness score and Top 3 Recommended Fixes, and run `node scripts/list-test-data.js`.
+
+---
+
+## 4. Owner Real-VPA UPI Acceptance Checklist (Phase 1 — C10)
+*(Must be performed manually by the Studio Owner with a live bank-verified VPA before go-live. Automated Playwright tests never claim third-party UPI app compatibility without physical device verification.)*
+
+9. **Admin UPI Configuration (No Code Edits):** In `/admin/settings?tab=payments`, confirm `UPI Account Mode` (`Standard UPI VPA` vs `Verified Merchant / Acquirer QR`), Beneficiary Display Name, live Studio VPA, optional Payment Instructions, and WhatsApp Concierge number. Verify with the issuer bank/provider that the account is approved for commercial D2C collections, then activate using step-up 5-minute password re-authentication + 2FA + typed VPA confirmation.
+10. **Customer Payment Controls on Phone (`390px` / `430px`):** Place a ₹1 unlisted trial order (`/checkout`), land on `/orders/[orderNumber]`, and verify all 5 controls remain visible without horizontal scroll: Scannable QR, `Copy UPI ID`, `Copy Exact Amount`, `Copy Order Reference`, `Open UPI App`, plus the manual payment fallback instructions and honest Bengaluru studio verification wording (`"A submitted reference number is not confirmed payment."`).
+11. **Live ₹1 End-to-End Test Across Physical Indian UPI Apps (using configured live VPA):**
+    - [ ] **Google Pay (GPay):** Scan QR from a second phone AND tap `Open UPI App` on mobile; verify exact payee name, exact ₹ amount, and order reference note; record real 12-digit RRN/UTR.
+    - [ ] **PhonePe:** Scan QR AND test `Open UPI App` / manual VPA + amount copy fallback; verify amount and VPA match.
+    - [ ] **Paytm:** Scan QR AND test `Open UPI App` / manual copy fallback; verify amount and VPA match.
+    - [ ] **BHIM UPI:** Scan QR AND test `Open UPI App` / manual copy fallback; verify amount and VPA match.
+12. **Expanded UTR Submission, Cancellation Lock & Bank Reconciliation:** On `/orders/[orderNumber]`, enter the real 12-digit RRN into the already-expanded UTR field -> submit -> verify `Payment Under Verification` badge appears and one-click `Cancel Order` is replaced by `Request Order Cancellation`. In `/admin/payments`, confirm no Bulk Approve button exists, inspect any `DUPLICATE_RRN_COLLISION` warnings if tested, match against the real bank statement, and approve manually by entering the exact bank RRN.

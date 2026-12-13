@@ -348,11 +348,15 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     });
     expect(overdueAlert).toBeTruthy();
 
-    // 5d. Duplicate 12-digit UTR strictly rejected across ALL orders
+    // 5d. Duplicate 12-digit UTR claim across orders is preserved with DUPLICATE_RRN_COLLISION flag,
+    // while allocating the same verified bank credit to two orders is strictly rejected with 409 Conflict (C6).
     const dupAttempt = await request.post(`/api/orders/${firstNum}/submit-utr`, {
       data: { claimedUtr: lateUtr },
     });
-    expect(dupAttempt.status()).toBe(409);
+    expect(dupAttempt.status()).toBe(200);
+    const dupBody = await dupAttempt.json();
+    expect(dupBody.order.payment.isDuplicateClaim).toBe(true);
+    expect(dupBody.order.payment.collisionFlag).toBe('DUPLICATE_RRN_COLLISION');
 
     // 5e. Authenticate Admin & inspect /admin/payments queue UI (Order, Amount, Entered UTR, Time, per-row Approve/Reject, NO Bulk Approve)
     await context.clearCookies();
@@ -768,9 +772,9 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     // Pending UPI screen stays calm and decluttered: delivery timeline & referral card hidden until payment verified
     await expect(page.locator('[data-testid="timeline-stage-1"]')).toHaveCount(0);
 
-    // Submit UTR -> enters under_review with masked ref (••••XXXX) & configurable ETA
+    // Submit UTR -> enters under_review with masked ref (••••XXXX) & configurable ETA (expanded by default in Phase 1)
     const testUtr = `4318${Date.now().toString().slice(-8)}`;
-    await page.click('[data-testid="toggle-manual-utr"]');
+    await expect(page.locator('[data-testid="modal-utr-input"]')).toBeVisible({ timeout: 10000 });
     await page.fill('[data-testid="modal-utr-input"]', testUtr);
     await page.click('[data-testid="modal-utr-submit-btn"]');
     await expect(page.locator('[data-testid="payment-under-review-card"]')).toBeVisible({ timeout: 10000 });

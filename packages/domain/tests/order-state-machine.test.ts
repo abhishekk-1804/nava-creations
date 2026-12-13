@@ -109,4 +109,39 @@ describe('Order State Machine', () => {
     const fromClosed = OrderStateMachine.transition('CLOSED', 'PAYMENT_CONFIRMED');
     expect(fromClosed.isFailure).toBe(true);
   });
+
+  it('blocks direct customer cancellation once payment reference is under verification', () => {
+    const allowedBeforeUtr = OrderStateMachine.transition('AWAITING_PAYMENT_VERIFICATION', 'CANCELLED', {
+      actorType: 'CUSTOMER',
+      paymentState: 'awaiting_payment',
+      hasSubmittedPaymentEvidence: false,
+      paymentStatus: 'INITIATED',
+    });
+    expect(allowedBeforeUtr.isSuccess).toBe(true);
+
+    const blockedAfterUtr = OrderStateMachine.transition('AWAITING_PAYMENT_VERIFICATION', 'CANCELLED', {
+      actorType: 'CUSTOMER',
+      paymentState: 'under_review',
+      hasSubmittedPaymentEvidence: true,
+      paymentStatus: 'AWAITING_VERIFICATION',
+    });
+    expect(blockedAfterUtr.isFailure).toBe(true);
+
+    const adminCanStillReject = OrderStateMachine.transition('AWAITING_PAYMENT_VERIFICATION', 'CANCELLED', {
+      actorType: 'ADMIN',
+      paymentState: 'under_review',
+      hasSubmittedPaymentEvidence: true,
+      paymentStatus: 'AWAITING_VERIFICATION',
+      reason: 'Bank statement mismatch rejection',
+    });
+    expect(adminCanStillReject.isSuccess).toBe(true);
+
+    const paidPreDispatchCancel = OrderStateMachine.transition('PAYMENT_CONFIRMED', 'CANCELLED', {
+      actorType: 'CUSTOMER',
+      paymentState: 'paid',
+      hasSubmittedPaymentEvidence: true,
+      paymentStatus: 'VERIFIED',
+    });
+    expect(paidPreDispatchCancel.isSuccess).toBe(true);
+  });
 });

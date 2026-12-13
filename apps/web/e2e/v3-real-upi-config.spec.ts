@@ -109,11 +109,12 @@ test.describe('NAVA V3 Section 5 — Real UPI Configuration & Dynamic QR Only', 
         await expect(gpay).toBeVisible();
         const gpayHref = (await gpay.getAttribute('href')) || '';
         expect(gpayHref).toContain('pa=atelier.nava@okicici');
-        expect(gpayHref).toContain('mc=5944');
-        expect(gpayHref).toContain('mode=02');
-        expect(gpayHref).toContain(`tr=${encodeURIComponent(orderNumber)}`);
+        expect(gpayHref).toContain('pn=NAVA%20BENGALURU');
         expect(gpayHref).toContain(`tn=${encodeURIComponent(`NAVA-${orderNumber}`)}`);
         expect(gpayHref).toContain('cu=INR');
+        // Standard UPI VPA mode must never fabricate merchant parameters (`mc`, `mode`, `orgid`, `sign`)
+        expect(gpayHref).not.toContain('mc=');
+        expect(gpayHref).not.toContain('mode=');
 
         // Verify Copy UPI ID button reflects live VPA & never serves static merchant-upi-qr image
         await expect(custPage.locator('[data-testid="copy-upi-id-btn"]')).toBeVisible();

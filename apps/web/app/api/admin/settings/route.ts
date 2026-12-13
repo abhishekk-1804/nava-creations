@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { verifyAdminSession } from '@/lib/auth';
 import { SettingsService, type StudioSettingsDto } from '@/lib/settings-service';
+import { PaymentConfigService } from '@/lib/payment-config-service';
 import { DEFAULT_STOREFRONT_CONTENT } from '@/lib/content-settings';
 import { OwnerAlertsService } from '@/lib/owner-alerts-service';
 import { ValidationError } from '@nava/shared';
@@ -9,6 +10,9 @@ import { prisma } from '@nava/db';
 
 const HIGH_RISK_SETTING_KEYS = new Set([
   'upiVpa',
+  'upiMode',
+  'merchantCategoryCode',
+  'upiInstructions',
   'merchantName',
   'merchantQrUrl',
   'bankTransferAccountName',
@@ -176,6 +180,31 @@ export async function PATCH(request: NextRequest) {
     }
 
     const updated = await SettingsService.updateSettings(payload);
+
+    const paymentSyncKeys = new Set([
+      'upiVpa',
+      'upiMode',
+      'merchantCategoryCode',
+      'upiInstructions',
+      'whatsappDisplay',
+      'merchantName',
+      'merchantQrUrl',
+      'isMerchantConfirmed',
+      'upiEnabled',
+      'upiLimitThresholdPaise',
+      'bankTransferEnabled',
+      'bankTransferThresholdPaise',
+      'bankTransferBankName',
+      'bankTransferAccountName',
+      'bankTransferAccountNumber',
+      'bankTransferIfsc',
+      'codEnabled',
+      'codMaxPaise',
+      'codCourierChargePaise',
+    ]);
+    if (changedKeys.some((k) => paymentSyncKeys.has(k))) {
+      await PaymentConfigService.syncActiveFromSettings(updated, session.userId);
+    }
 
     if (vpaChanged || bankChanged) {
       const actorRecord = session.userId

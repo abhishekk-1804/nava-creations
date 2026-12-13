@@ -6,6 +6,10 @@ import { humanizePaymentStatus } from '@/lib/human-labels';
 interface PaymentConfigVersionRow {
   id: string;
   versionNumber: number;
+  upiMode: 'STANDARD_VPA' | 'VERIFIED_MERCHANT' | string;
+  merchantCategoryCode: string | null;
+  upiInstructions: string | null;
+  whatsappConciergeNumber: string | null;
   upiVpa: string;
   merchantName: string;
   merchantQrUrl: string | null;
@@ -55,6 +59,12 @@ export function AdminPaymentConfigPanel({ adminRole }: { adminRole: string }) {
 
   // Create draft form state
   const [showDraftForm, setShowDraftForm] = useState(false);
+  const [upiMode, setUpiMode] = useState<'STANDARD_VPA' | 'VERIFIED_MERCHANT'>('STANDARD_VPA');
+  const [merchantCategoryCode, setMerchantCategoryCode] = useState('');
+  const [upiInstructions, setUpiInstructions] = useState(
+    'Pay using the UPI QR code or UPI ID below. After completing your payment, enter your 12-digit UPI reference number (RRN). Our Bengaluru studio verifies payments against its bank records before packing.'
+  );
+  const [whatsappConciergeNumber, setWhatsappConciergeNumber] = useState('');
   const [upiVpa, setUpiVpa] = useState('nava.creations@okaxis');
   const [merchantName, setMerchantName] = useState('NAVA CREATIONS');
   const [bankAccountName, setBankAccountName] = useState('NAVA CREATIONS');
@@ -92,6 +102,10 @@ export function AdminPaymentConfigPanel({ adminRole }: { adminRole: string }) {
         setVersions(data.versions || []);
         const active = data.activeVersion as PaymentConfigVersionRow | null;
         if (active) {
+          setUpiMode(active.upiMode === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA');
+          setMerchantCategoryCode(active.merchantCategoryCode || '');
+          if (active.upiInstructions) setUpiInstructions(active.upiInstructions);
+          if (active.whatsappConciergeNumber) setWhatsappConciergeNumber(active.whatsappConciergeNumber);
           setUpiVpa(active.upiVpa);
           setMerchantName(active.merchantName);
           setBankAccountName(active.bankAccountName || 'NAVA CREATIONS');
@@ -117,12 +131,23 @@ export function AdminPaymentConfigPanel({ adminRole }: { adminRole: string }) {
 
   const activeVersion = versions.find((v) => v.verificationStatus === 'ACTIVE') || versions[0] || null;
 
-  const handleGenerateTestQr = async (targetVpa: string, targetName: string) => {
+  const handleGenerateTestQr = async (
+    targetVpa: string,
+    targetName: string,
+    targetMode: 'STANDARD_VPA' | 'VERIFIED_MERCHANT' = 'STANDARD_VPA',
+    targetMcc?: string | null
+  ) => {
     setFeedback(null);
     const res = await fetch('/api/admin/payment-config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'generate_test_qr', upiVpa: targetVpa, merchantName: targetName }),
+      body: JSON.stringify({
+        action: 'generate_test_qr',
+        upiVpa: targetVpa,
+        merchantName: targetName,
+        upiMode: targetMode,
+        merchantCategoryCode: targetMode === 'VERIFIED_MERCHANT' ? targetMcc || undefined : undefined,
+      }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.dataUrl) {
@@ -151,6 +176,16 @@ export function AdminPaymentConfigPanel({ adminRole }: { adminRole: string }) {
       }
 
       const fd = new FormData();
+      fd.append('upiMode', upiMode);
+      if (upiMode === 'VERIFIED_MERCHANT' && merchantCategoryCode.trim()) {
+        fd.append('merchantCategoryCode', merchantCategoryCode.trim());
+      }
+      if (upiInstructions.trim()) {
+        fd.append('upiInstructions', upiInstructions.trim());
+      }
+      if (whatsappConciergeNumber.trim()) {
+        fd.append('whatsappConciergeNumber', whatsappConciergeNumber.trim());
+      }
       fd.append('upiVpa', upiVpa.trim());
       fd.append('merchantName', merchantName.trim());
       fd.append('bankAccountName', bankAccountName.trim());
@@ -255,7 +290,14 @@ export function AdminPaymentConfigPanel({ adminRole }: { adminRole: string }) {
             <button
               type="button"
               data-testid="generate-test-1re-qr-btn"
-              onClick={() => handleGenerateTestQr(activeVersion.upiVpa, activeVersion.merchantName)}
+              onClick={() =>
+                handleGenerateTestQr(
+                  activeVersion.upiVpa,
+                  activeVersion.merchantName,
+                  activeVersion.upiMode === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA',
+                  activeVersion.merchantCategoryCode
+                )
+              }
               className="px-3.5 py-2 min-h-[40px] rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-xs font-semibold text-stone-800"
             >
               Generate Test ₹1 QR
@@ -291,12 +333,17 @@ export function AdminPaymentConfigPanel({ adminRole }: { adminRole: string }) {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
           <div className="p-3.5 rounded-lg bg-stone-50 border border-stone-200 space-y-1">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-stone-900">1. Merchant UPI QR</span>
+              <span className="font-semibold text-stone-900">1. Studio UPI Collection</span>
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${activeVersion.upiEnabled ? 'bg-emerald-100 text-emerald-900' : 'bg-stone-200 text-stone-700'}`}>
                 {activeVersion.upiEnabled ? 'Enabled' : 'Disabled'}
               </span>
             </div>
             <div className="font-mono text-stone-800">{activeVersion.upiVpa}</div>
+            <div className="text-[11px] font-medium text-brand-maroon">
+              {activeVersion.upiMode === 'VERIFIED_MERCHANT'
+                ? `Verified Merchant Mode${activeVersion.merchantCategoryCode ? ` (MCC ${activeVersion.merchantCategoryCode})` : ''}`
+                : 'Standard UPI VPA Mode'}
+            </div>
             <div className="text-stone-600">
               Range: ₹{(activeVersion.upiMinPaise / 100).toLocaleString('en-IN')} – ₹{(activeVersion.upiMaxPaise / 100).toLocaleString('en-IN')} · Fee: ₹{activeVersion.upiSurchargePaise / 100}
             </div>
@@ -358,6 +405,78 @@ export function AdminPaymentConfigPanel({ adminRole }: { adminRole: string }) {
           <h3 className="font-serif text-base font-semibold text-stone-900">
             Create New Versioned Payment Configuration Draft
           </h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label htmlFor="draft-upi-mode" className="block font-semibold text-stone-800 mb-1">
+                UPI Account Type *
+              </label>
+              <select
+                id="draft-upi-mode"
+                data-testid="draft-upi-mode-select"
+                value={upiMode}
+                onChange={(e) =>
+                  setUpiMode(e.target.value === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA')
+                }
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white text-stone-900"
+              >
+                <option value="STANDARD_VPA">Mode 1: Standard UPI VPA (no merchant params)</option>
+                <option value="VERIFIED_MERCHANT">Mode 2: Verified Merchant / Acquirer QR</option>
+              </select>
+            </div>
+            {upiMode === 'VERIFIED_MERCHANT' ? (
+              <div>
+                <label htmlFor="draft-mcc" className="block font-semibold text-stone-800 mb-1">
+                  Configured Merchant MCC (Optional 4-digit)
+                </label>
+                <input
+                  id="draft-mcc"
+                  type="text"
+                  maxLength={4}
+                  data-testid="draft-upi-mcc-input"
+                  value={merchantCategoryCode}
+                  onChange={(e) => setMerchantCategoryCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  placeholder="e.g. 5944 (if acquirer assigned)"
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white font-mono"
+                />
+              </div>
+            ) : (
+              <div>
+                <span className="block font-semibold text-stone-800 mb-1">URI Parameter Profile</span>
+                <p className="px-3 py-2 rounded-lg bg-white border border-stone-200 text-[11px] text-stone-600">
+                  Uses clean <span className="font-mono">pa, pn, am, cu=INR, tn</span> without inventing MCC or acquirer tags.
+                </p>
+              </div>
+            )}
+            <div>
+              <label htmlFor="draft-whatsapp-concierge" className="block font-semibold text-stone-800 mb-1">
+                WhatsApp Concierge Number
+              </label>
+              <input
+                id="draft-whatsapp-concierge"
+                type="text"
+                data-testid="draft-whatsapp-concierge-input"
+                value={whatsappConciergeNumber}
+                onChange={(e) => setWhatsappConciergeNumber(e.target.value)}
+                placeholder="+91 98xxxxxxxx"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white font-mono"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="draft-upi-instructions" className="block font-semibold text-stone-800 mb-1">
+              Customer Payment Instructions
+            </label>
+            <textarea
+              id="draft-upi-instructions"
+              rows={2}
+              data-testid="draft-upi-instructions-input"
+              value={upiInstructions}
+              onChange={(e) => setUpiInstructions(e.target.value)}
+              className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white text-stone-900"
+            />
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
               <label className="block font-semibold text-stone-800 mb-1">UPI VPA *</label>
@@ -511,7 +630,9 @@ export function AdminPaymentConfigPanel({ adminRole }: { adminRole: string }) {
                   <td className="py-2.5 px-3 font-mono font-bold text-stone-900">v{v.versionNumber}</td>
                   <td className="py-2.5 px-3">
                     <div className="font-mono text-stone-900 font-semibold">{v.upiVpa}</div>
-                    <div className="text-[11px] text-stone-500">{v.merchantName}</div>
+                    <div className="text-[11px] text-stone-500">
+                      {v.merchantName} &bull; {v.upiMode === 'VERIFIED_MERCHANT' ? 'Verified Merchant' : 'Standard UPI VPA'}
+                    </div>
                   </td>
                   <td className="py-2.5 px-3">
                     <span

@@ -335,7 +335,7 @@ export async function runPostgresIntegrationSuite(): Promise<{
         throw new Error('Database permitted invalid UTR format ("invalid@utr") bypassing CHECK constraint!');
       }
 
-      // 2. Blocks concurrent duplicate active claims (error 23505)
+      // 2. Preserves colliding unverified claimed_utr submissions (C6 evidence preservation)
       const validUtr = 'U' + Date.now().toString().slice(-9) + Math.floor(10 + Math.random() * 90);
       const pay1 = await prisma.payment.create({
         data: {
@@ -344,50 +344,62 @@ export async function runPostgresIntegrationSuite(): Promise<{
           amountPaise: 500000,
           status: 'AWAITING_VERIFICATION',
           claimedUtr: validUtr,
+          collisionFlag: 'DUPLICATE_RRN_COLLISION',
         },
       });
 
-      let duplicateActiveBlocked = false;
+      const pay2Collision = await prisma.payment.create({
+        data: {
+          orderId: order2.id,
+          paymentReference: 'PAY-ACT2-' + runId,
+          amountPaise: 500000,
+          status: 'AWAITING_VERIFICATION',
+          claimedUtr: validUtr,
+          isDuplicateClaim: true,
+          collisionFlag: 'DUPLICATE_RRN_COLLISION',
+        },
+      });
+      if (!pay2Collision || pay2Collision.claimedUtr !== validUtr) {
+        throw new Error('Failed to preserve colliding RRN submission evidence!');
+      }
+
+      // 3. Strictly blocks allocating one verified bank credit (verified_credit_key / verified_transaction_id) to two orders
+      await prisma.payment.update({
+        where: { id: pay1.id },
+        data: {
+          status: 'VERIFIED',
+          verifiedTransactionId: validUtr,
+          verifiedCreditKey: `BANKCREDIT:${validUtr}`,
+        },
+      });
+
+      let duplicateVerifiedBlocked = false;
       try {
-        await prisma.payment.create({
+        await prisma.payment.update({
+          where: { id: pay2Collision.id },
           data: {
-            orderId: order2.id,
-            paymentReference: 'PAY-ACT2-' + runId,
-            amountPaise: 500000,
-            status: 'AWAITING_VERIFICATION',
-            claimedUtr: validUtr, // Duplicate active claim
+            status: 'VERIFIED',
+            verifiedTransactionId: validUtr,
+            verifiedCreditKey: `BANKCREDIT:${validUtr}`,
           },
         });
       } catch (err: unknown) {
         const msg = String(err);
-        if (msg.includes('23505') || msg.includes('payments_claimed_utr_active_unique') || (err && typeof err === 'object' && 'code' in err && err.code === 'P2002')) {
-          duplicateActiveBlocked = true;
+        if (
+          msg.includes('23505') ||
+          msg.includes('payments_verified_transaction_id_key') ||
+          msg.includes('payments_verified_credit_key_key') ||
+          (err && typeof err === 'object' && 'code' in err && err.code === 'P2002')
+        ) {
+          duplicateVerifiedBlocked = true;
         }
       }
-      if (!duplicateActiveBlocked) {
-        throw new Error('Database permitted duplicate active claimed_utr on partial unique index!');
+      if (!duplicateVerifiedBlocked) {
+        throw new Error('Database permitted allocating one verified bank credit to two orders!');
       }
 
-      // 3. Permits re-submission after an admin marks a claim REJECTED
-      await prisma.payment.update({
-        where: { id: pay1.id },
-        data: { status: 'REJECTED', verificationNotes: 'Admin verified invalid UTR with bank' },
-      });
-
-      // Now order2 can claim the same UTR because pay1 is REJECTED
-      const pay2 = await prisma.payment.create({
-        data: {
-          orderId: order2.id,
-          paymentReference: 'PAY-ACT2-RESUBMIT-' + runId,
-          amountPaise: 500000,
-          status: 'AWAITING_VERIFICATION',
-          claimedUtr: validUtr, // Re-submitted successfully!
-        },
-      });
-
-      if (!pay2 || pay2.claimedUtr !== validUtr || pay2.status !== 'AWAITING_VERIFICATION') {
-        throw new Error('Re-submission of UTR after rejection failed!');
-      }
+      // Clean up collision probe rows cleanly
+      await prisma.payment.deleteMany({ where: { id: { in: [pay1.id, pay2Collision.id] } } });
     });
 
     // Test 6: Enquiry persistence and status filtering

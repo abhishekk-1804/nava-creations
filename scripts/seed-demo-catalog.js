@@ -510,6 +510,8 @@ async function seedDemoCatalog() {
       codBlockedPincodes: [],
       codRiskPhones: [],
       codBlockCustomised: true,
+      upiMode: 'STANDARD_VPA',
+      merchantCategoryCode: '',
       upiVpa: 'nava.creations@bharatpe',
       merchantName: 'NAVA CREATIONS',
       freeShippingThresholdPaise: 199900,
@@ -531,6 +533,7 @@ async function seedDemoCatalog() {
         codEnabled: true,
       },
     });
+    await prisma.paymentConfigVersion.deleteMany({});
     console.log('[PASS] Studio settings configured with approved Merchant UPI & active COD.');
 
     console.log('\n=============================================================');

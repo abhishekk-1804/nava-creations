@@ -238,8 +238,9 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     await expect(orderHeading).toBeVisible({ timeout: 10000 });
     const createdOrderNumber = (await orderHeading.innerText()).replace('Order ', '').trim();
 
-    // Verify manual UTR is hidden on initial render (<120s), then revealed after alreadyPaidDelaySeconds
-    await expect(page.locator('[data-testid="toggle-manual-utr"]')).toHaveCount(0);
+    // Verify UTR form is visible and expanded immediately, while delayed-utr-nudge appears after alreadyPaidDelaySeconds (C5)
+    await expect(page.locator('[data-testid="modal-utr-input"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="delayed-utr-nudge"]')).toHaveCount(0);
     const { PrismaClient } = require('@prisma/client');
     const prisma = new PrismaClient();
     try {
@@ -252,9 +253,7 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     }
     await page.reload();
 
-    const toggleUtr = page.locator('[data-testid="toggle-manual-utr"]');
-    await expect(toggleUtr).toBeVisible();
-    await toggleUtr.click();
+    await expect(page.locator('[data-testid="delayed-utr-nudge"]')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('input[placeholder*="12 digits"]')).toBeVisible();
 
     const webhookRes = await page.request.post('/api/webhooks/upi-credit', {

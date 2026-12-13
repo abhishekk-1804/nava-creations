@@ -48,4 +48,20 @@ export const BANGLE_SIZES: BangleSizeDetails[] = [
     fitTag: 'Extra Large / Broad Wrist',
     notes: 'Provides ample clearance over wider knuckles with zero pinching or strain on stone settings.',
   },
+  {
+    size: '2.12',
+    diameterMm: 69.9,
+    diameterInches: '2 12/16" (2.75 in)',
+    circumferenceMm: 219.6,
+    fitTag: 'Double Extra Large Fit',
+    notes: 'Generous fit engineered for wider hands and comfortable bridal stacking without wrist strain.',
+  },
+  {
+    size: '2.14',
+    diameterMm: 73.0,
+    diameterInches: '2 14/16" (2.875 in)',
+    circumferenceMm: 229.3,
+    fitTag: 'Triple Extra Large / Custom Fit',
+    notes: 'Spacious sizing for full ceremonial hand clearance; approximately 73.0 mm inner diameter.',
+  },
 ];

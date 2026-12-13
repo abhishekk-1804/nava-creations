@@ -152,3 +152,113 @@ All migrations will follow the mandatory **Database Backup Rule** (`D:\nava-db-b
 - **STAGE 8**: Customer segments (live rules + verified counts), Enquiries polish, Referrals ledger & reversal hardening, BI Analytics & UTM first/last-touch attribution (privacy-safe).
 - **STAGE 9**: Storefront full buying-experience review & integration polish (checkout payment/coupon/COD alignment, mobile browsing, accessibility, zero fake urgency).
 - **STAGE 10**: Full 28+ dedicated E2E tests, 3x consecutive Playwright runs (seeded + 2x no-seed), 1440/1280/390 screenshots under `docs/screenshots/v5-final/`, `APPLY_TO_REAL_DB.md` restored-copy migration test, security & RLS verification, documentation overhaul, staging rehearsal guide, `v5.0.0-rc1` tag.
+
+
+---
+
+# V5 Phase 0–5 Master Execution Plan (2026-12-13 Audit)
+
+> **Documentation Preservation Note**: Lines 1–154 above record the prior Stage 0–10 audit and implementation baseline (`commit 1d3d45f`, tag `v5.0.0-rc1`). Nothing above has been truncated or overwritten. This section documents the **2026-12-13 Phase 0 Audit** and the execution roadmap for **Phases 0–5**.  
+> **Session 1 Execution Boundary**: Only **Phase 0 + Phase 1** are executed in the first session (`STOP` after Phase 1 acceptance and commit on `feat/nava-v2`).
+
+## P0.1 Verified Git, Environment & Baseline Results (2026-12-13)
+- **Git root**: `D:\NAVA`
+- **Active branch**: `feat/nava-v2` (HEAD `1d3d45f`, clean working tree at audit start)
+- **Preserved tags**: `v5.0.0-rc1` plus all `pre-phase-*`, `pre-v3-*`, `pre-v4-*`, `pre-v5-*`, `rc1..rc3`
+- **Database target**: PostgreSQL 16 `nava_gateb_test` on `127.0.0.1:5432` (27 applied migrations via `node scripts/list-applied-migrations.js`; backup scripts `scripts/backup-database.js` & `scripts/restore-database.js` present; `pg_dump` / `psql` at `C:\Program Files\PostgreSQL\16\bin\`)
+- **Baseline Checks Executed Before Any Edit**:
+  - `pnpm test` (`@nava/domain`: 11 files, 77 tests; `@nava/shared`: 1 file, 3 tests): **PASSED** (80/80)
+  - `pnpm --filter @nava/web exec tsc --noEmit`: **PASSED** (0 errors)
+  - `pnpm --filter @nava/web lint`: **PASSED** (`No ESLint warnings or errors`)
+  - `node scripts/verify-gateb-roles-and-rls.js`: **PASSED** (41 tables RLS-enabled, `nava_app` non-superuser CRUD only, `anon`/`authenticated` denied)
+  - `node scripts/verify-no-test-bypass-in-build.js`: **PASSED**
+  - `pnpm audit --prod --audit-level=moderate`: **PASSED** (`No known vulnerabilities found`)
+  - Baseline Payment Playwright Subset (`e2e/v3-real-upi-config.spec.ts`, `e2e/v3-payment-declutter-timer.spec.ts`, `e2e/v5-stage5-payment-config.spec.ts`, `e2e/orders-checkout.spec.ts` `--workers=1`): **PASSED** (18/18)
+
+## P0.2 Existing Application Architecture & Database Models (Verified)
+- **Monorepo packages**:
+  - `@nava/shared` (`packages/shared`): typed errors (`ValidationError`, `ConflictError`, `NotFoundError`, `InsufficientStockError`), `Result` monad.
+  - `@nava/domain` (`packages/domain`): pure state machines (`OrderStateMachine`, `PaymentStateMachine`, `RefundStateMachine`, `ReservationStateMachine`), integer-paise math, tax engine, promotion engine.
+  - `@nava/db` (`packages/db`): Prisma 6 schema (`packages/db/prisma/schema.prisma`, 27 migrations) on PostgreSQL 16 with RLS policies for `nava_app` vs `nava_migrator` owner.
+  - `@nava/web` (`apps/web`): Next.js 15 App Router SSR/ISR storefront & `/admin` studio back-office.
+- **Models Reused & Preserved**:
+  - `User`, `CustomerAddress`, `AdminSession`, `CustomerSession`, `PasswordResetToken`, `AuditLog`
+  - `Product`, `ProductVariant`, `ProductImage`, `Category`, `Collection`, `InventoryItem`, `InventoryReservation`, `InventoryReservationItem`
+  - `Order`, `OrderItem`, `Payment`, `PaymentAttempt`, `Refund`, `WebhookEvent`, `ReturnRequest`, `ReturnItem`
+  - `StoreSetting`, `StoreSettings`, `PaymentConfigVersion`, `AdminNotification`, `Enquiry`, `Quote`, `Coupon`, `CouponRedemption`, `Campaign`, `WalletLedger`, `OtpVerification`
+- **Existing Routes & APIs Reused**:
+  - Customer checkout & payment: `/checkout`, `/checkout/success`, `/orders/[orderNumber]`, `/track`, `/api/orders`, `/api/orders/[orderNumber]`, `/api/orders/[orderNumber]/payment-status`, `/api/orders/[orderNumber]/submit-utr`, `/api/orders/[orderNumber]/cancel`, `/api/payments/create-intent`, `/api/webhooks/upi-credit`
+  - Admin payment management: `/admin/payments`, `/admin/settings`, `/admin/orders/[id]`, `/api/admin/payment-config`, `/api/admin/payment-config/[id]/transition`, `/api/admin/orders/[id]/verify-payment`, `/api/admin/orders/[id]/reissue-payment`, `/api/admin/payments/bank-match`
+- **What Must NOT Be Duplicated**:
+  - Do not create second payment config tables, admin panels, order/payment state machines, checkout APIs, cart/wishlist stores, or auth providers. Extend `PaymentConfigVersion`, `Payment`, `Order`, `UpiIntentService`, `PaymentConfigService`, `OrderService`, and `AdminPaymentConfigPanel`.
+
+## P0.3 Audit of Phase 1 (C1–C10) — Implemented vs Partial vs Missing
+
+| Requirement | Current Status | Concrete Findings in Codebase |
+|---|---|---|
+| **C1: Two Explicit UPI Modes (`STANDARD_VPA` vs `VERIFIED_MERCHANT`) & Canonical URI Builder** | **PARTIAL / DEFECTIVE** | `upi-intent-service.ts:59`, `payment-config-service.ts:131`, and `order-detail-client.tsx:309,372` hardcode `mc=5944&mode=02` and `tr=` without any account mode selector. `checkout/page.tsx:471` and `PaymentService` build separate UPI query strings instead of a canonical `URLSearchParams`-based builder. |
+| **C2: Admin Payment Config & Immutable Order Snapshots** | **PARTIAL** | `PaymentConfigVersion` + `Order.paymentInstructionSnapshot` exist and work (`v5-stage5-payment-config.spec.ts`), EXCEPT `PaymentConfigVersion` lacks `upiMode` (`STANDARD_VPA` \| `VERIFIED_MERCHANT`), `merchantCategoryCode`, `upiInstructions`, and `whatsappConciergeNumber`. |
+| **C3: Honest Payment Instructions on `/orders/[orderNumber]`** | **MISSING / DEFECTIVE** | `order-detail-client.tsx:1465` still tells customers *"This page confirms automatically once received."* Needs replacement with honest Bengaluru studio manual verification copy, configurable SLA, and explicit statement that a submitted RRN/UTR is not confirmed payment. |
+| **C4: Mobile & Desktop Customer Payment Controls** | **PARTIAL / DEFECTIVE** | On `390px`/`430px` viewports, `order-detail-client.tsx:1458` hides the QR (`hidden md:flex`), lacks `Copy Exact Amount`, lacks `Copy Order Reference`, lacks a unified `Open UPI App to Pay` action alongside manual fallback copy, and uses plain inline `"Copied!"` text without toast feedback. |
+| **C5: UTR Form Always Expanded by Default** | **DEFECTIVE** | `order-detail-client.tsx:557-564` hides the UTR form for `alreadyPaidDelaySeconds` (120s) AND wraps it inside a collapsed `<details data-testid="toggle-manual-utr">` with `maxLength={22}`. Must be expanded by default for awaiting-payment orders with `inputMode="numeric"`, `maxLength={12}`, duplicate-click guard, and server audit log. |
+| **C6: Cross-Order RRN Collision Preservation vs Single Bank-Credit Allocation** | **DEFECTIVE** | PostgreSQL migration `2026111801` added `payments_claimed_utr_active_unique` (blocking duplicate unverified `claimed_utr` rows) and `OrderService.submitCustomerUtr` throws `409 Conflict` instead of preserving colliding evidence with `DUPLICATE_RRN_COLLISION`. Conversely, `/admin/payments` does not surface structured cross-order collision warnings, conflicting orders, config versions, review history, and audited collision resolution. `verifiedTransactionId` uniqueness (plus a canonical `verifiedCreditKey`) must remain strictly enforced in PostgreSQL so 1 bank credit can NEVER verify 2 orders. |
+| **C7: Late Payment (`Late (Post-Hold)`) Workflow** | **PARTIAL / WORKING CORE** | 10m hold expiry + cron `release-reservations` (`expired`) + late UTR acceptance + admin `REFUND`/`BACKORDER` live-stock resolution already work. Ensure UTR form remains visible on `expired` orders so customers can submit late payment evidence without recreating an expired reservation. |
+| **C8: Secure Cancellation Block After UTR Submission** | **MISSING** | Direct customer `POST /api/orders/[orderNumber]/cancel` currently allows cancelling `AWAITING_PAYMENT_VERIFICATION` / `under_review` orders and uses a different advisory lock (`cancel_order_`) than `submitCustomerUtr` (`utr_claim_`). Both `@nava/domain` `OrderStateMachine` and `/cancel` route must enforce `HTTP 409` for direct customer cancellation once UTR evidence is submitted, synchronize on the same per-order advisory lock, hide one-click Cancel on the frontend, and offer a `POST /api/orders/[orderNumber]/cancel-request` + WhatsApp concierge workflow. |
+| **C9: Manual Bank Reconciliation** | **IMPLEMENTED / PRESERVED** | Manual per-order approval, bank statement CSV matcher (never auto-approves), immutable audit log, bulk approve disabled. Enhance reconciliation modal/UI to surface `DUPLICATE_RRN_COLLISION` context and payment config snapshot version. |
+| **C10: Phase 1 Comprehensive Testing** | **TO EXTEND** | Add unit tests in `@nava/domain` + comprehensive Playwright tests for C1–C9; update only specs whose legacy assumptions (`mc=5944` on standard VPA, collapsed `<details>` / 120s UTR delay, or rejecting duplicate unverified UTR instead of preserving `DUPLICATE_RRN_COLLISION`) were superseded by Phase 1. |
+
+## P0.4 Reference Bangle Sizing Table (Corrected Authoritative Chart)
+Used across sizing utilities (`apps/web/lib/bangle-sizing.ts`), Phase 2 Saved Bangle Size Profiles (`/account/size-profiles`), and Phase 3 Bangle Size Guide:
+
+| Indian Bangle Size | Approximate Inner Diameter |
+|---|---|
+| `2.2` | approximately 54.0 mm |
+| `2.4` | approximately 57.2 mm |
+| `2.6` | approximately 60.3 mm |
+| `2.8` | approximately 63.5 mm |
+| `2.10` | approximately 66.7 mm |
+| `2.12` | approximately 69.9 mm |
+| `2.14` | approximately 73.0 mm |
+
+*(Note: `2.10` must always be handled as an opaque string label, never parsed as decimal `2.1`.)*
+
+## P0.5 Phase 1 Database Migration, Rollback & RLS Plan
+- **Planned Migration**: `packages/db/prisma/migrations/2026121301_v5_phase1_upi_hardening/migration.sql`
+- **Database Changes**:
+  1. `payment_config_versions`:
+     - `ADD COLUMN IF NOT EXISTS "upi_mode" TEXT NOT NULL DEFAULT 'STANDARD_VPA'`
+     - `ADD COLUMN IF NOT EXISTS "merchant_category_code" TEXT`
+     - `ADD COLUMN IF NOT EXISTS "upi_instructions" TEXT`
+     - `ADD COLUMN IF NOT EXISTS "whatsapp_concierge_number" TEXT`
+  2. `orders`:
+     - `ADD COLUMN IF NOT EXISTS "cancellation_requested_at" TIMESTAMP(3)`
+     - `ADD COLUMN IF NOT EXISTS "cancellation_request_reason" TEXT`
+  3. `payments`:
+     - `DROP INDEX IF EXISTS "payments_claimed_utr_active_unique"` (removes raw uniqueness on unverified submissions so colliding evidence can be preserved and audited without blocking legitimate customer submissions!)
+     - `DROP INDEX IF EXISTS "payments_claimed_utr_verified_unique"` (verified bank credit uniqueness moves authoritatively to `verified_transaction_id` & `verified_credit_key` so two verified orders can NEVER share one bank credit, even if a customer's original `claimed_utr` contained a typo that collided and was later reconciled to a distinct verified bank reference!)
+     - `ADD COLUMN IF NOT EXISTS "claim_submitted_at" TIMESTAMP(3)`
+     - `ADD COLUMN IF NOT EXISTS "collision_flag" TEXT`
+     - `ADD COLUMN IF NOT EXISTS "collision_resolution_status" TEXT`
+     - `ADD COLUMN IF NOT EXISTS "collision_resolved_by_user_id" TEXT`
+     - `ADD COLUMN IF NOT EXISTS "collision_resolved_at" TIMESTAMP(3)`
+     - `ADD COLUMN IF NOT EXISTS "collision_resolution_reason" TEXT`
+     - `ADD COLUMN IF NOT EXISTS "verified_credit_key" TEXT`
+     - `CREATE UNIQUE INDEX IF NOT EXISTS "payments_verified_credit_key_key" ON "payments"("verified_credit_key")`
+     - `CREATE INDEX IF NOT EXISTS "payments_collision_flag_idx" ON "payments"("collision_flag")`
+- **Rollback Script** (tested twice on scratch DB): reverse column drops + drop new indexes cleanly without touching existing `orders`/`payments` rows.
+- **RLS & Ownership Plan**: No new un-gated tables required; existing RLS on `orders`, `payments`, `payment_config_versions`, `audit_logs` remains enforced for `nava_app`, and `verify-gateb-roles-and-rls.js` + `run-gateb-postgres-real-tests.js` verify integrity.
+
+## P0.6 Race Conditions, Security Risks & Acceptance Matrix Across Phases 1–5
+- **Key Race Conditions & Mitigations**:
+  - *Simultaneous UTR submission vs order cancellation*: Unified PostgreSQL transaction advisory lock `pg_advisory_xact_lock(hashtext('order_payment_lifecycle_' || order.id))` in both `submitCustomerUtr` and `/api/orders/[orderNumber]/cancel` + `/verify-payment`.
+  - *Simultaneous colliding RRN claims across 2 orders*: Lock `pg_advisory_xact_lock(hashtext('utr_claim_' || normUtr))` serializes claims so both `Payment` records are persisted cleanly (`claimSubmittedAt`, `isDuplicateClaim = true`, `collisionFlag = 'DUPLICATE_RRN_COLLISION'`, first order also updated to flag collision in review queue).
+  - *Concurrent approval of 2 orders with same bank credit*: `pg_advisory_xact_lock(hashtext('utr_verify_' || normVerifiedId))` + PostgreSQL UNIQUE constraints on `payments.verified_transaction_id` and `payments.verified_credit_key` guarantee `409 Conflict` if a bank credit is already allocated.
+- **Phases 2–5 Summary (Deferred to Subsequent Sessions)**:
+  - **Phase 2** (*Next Session*): `/login` + `/register` polish, strict same-origin `next`/`callbackUrl` validation, verified guest-order claiming, `/account` hub (`/orders`, `/addresses`, `/size-profiles` with 2.2–2.14 guide & PDP `Use My Saved Size`, `/wishlist` DB + guest merge, `/enquiries`, `/rewards`, `/profile` + global session revocation), IDOR + RLS suite.
+  - **Phase 3**: Mobile-first PDP swipeable gallery + sticky purchase bar, Bangle Size Guide modal (with 2.2–2.14 chart & folded-hand method), Shop bottom-sheet filters, Cart drawer live threshold, Mobile Checkout, Footer dynamic studio settings, WCAG AA + overflow across `390, 412, 768, 1280, 1440`.
+  - **Phase 4**: `apps/web/e2e/v5-customer-portal-upi-mobile.spec.ts`, full verification gates, seeded + no-seed suite passes, screenshots in `docs/screenshots/v5-customer-mobile/`.
+  - **Phase 5**: Final updates to `V5_MASTER_EXECUTION_PLAN.md`, `V5_FINAL_STATUS.md`, `V5_FINAL_ACCEPTANCE.md`, `MANUAL_TEST_PLAN.md`, clean commits without pushing/merging `main`.
+
+### Phase-Specific Acceptance Criteria
+- **Phase 0**: Git/branch verified, baseline executed & recorded, master plan preserved & updated, no unapproved edits.
+- **Phase 1**: Canonical UPI builder supporting `STANDARD_VPA` (clean `pa/pn/am/cu/tn`, zero fabricated MCC/mode/orgid) & `VERIFIED_MERCHANT`, Admin config & immutable snapshots, honest `/orders/[orderNumber]` copy, QR + Copy UPI ID + Copy Exact Amount + Copy Order Reference + Open UPI App + fallback text visible at `390px`/`430px` with toast feedback, UTR form expanded by default (`inputMode="numeric"`, `maxLength={12}`), `DUPLICATE_RRN_COLLISION` evidence preservation + admin resolution panel + strict single bank-credit DB lock, `Late (Post-Hold)` preserved, direct customer cancellation blocked (`HTTP 409`) + race-safe lock + cancellation request flow, backup/scratch-twice migration verified, all unit + Playwright + Gate B RLS/build/audit checks green, committed on `feat/nava-v2`, **STOP**.

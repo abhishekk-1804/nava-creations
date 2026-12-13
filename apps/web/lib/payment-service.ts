@@ -22,6 +22,10 @@ import {
   UpiVerificationInput,
   UpiVerificationResult,
   CodCollectionRecord,
+  buildUpiPaymentUri,
+  normalizeUtrReference,
+  isValidNumericRrn,
+  type UpiAccountMode,
 } from '@nava/domain';
 import { ConflictError } from '@nava/shared';
 import { CONFIG } from './config';
@@ -169,22 +173,22 @@ export class PaymentService {
       throw new Error('Merchant UPI VPA is not configured.');
     }
     const merchantName = this.testMerchantConfig?.merchantName || CONFIG.payment.merchantName || 'NAVA CREATIONS';
-    const rupees = (input.amountPaise / 100).toFixed(2);
-    const orderReferenceTag = `NAVA-${input.orderNumber.replace(/[^A-Za-z0-9]/g, '')}`;
-
-    // NPCI standard UPI specification: upi://pay?pa=...&pn=...&tr=...&tn=...&am=...&cu=INR
-    const upiIntentUrl =
-      `upi://pay?pa=${encodeURIComponent(vpa)}` +
-      `&pn=${encodeURIComponent(merchantName)}` +
-      `&tr=${encodeURIComponent(input.orderNumber)}` +
-      `&tn=${encodeURIComponent(orderReferenceTag)}` +
-      `&am=${rupees}` +
-      `&cu=INR`;
+    const built = buildUpiPaymentUri({
+      upiVpa: vpa,
+      merchantName,
+      amountPaise: input.amountPaise,
+      orderNumber: input.orderNumber,
+      upiMode: (input.notes?.upiMode as UpiAccountMode | undefined) || 'STANDARD_VPA',
+      merchantCategoryCode: input.notes?.merchantCategoryCode || null,
+    });
+    const rupees = built.amountRupees;
+    const orderReferenceTag = built.orderReferenceTag;
+    const upiIntentUrl = built.upiUri;
 
     const instructions =
-      `Please scan the BharatPe / UPI QR code using any UPI app (GPay, PhonePe, Paytm, BHIM) ` +
-      `or tap the UPI link. Enter exact amount ₹${rupees} and include "${orderReferenceTag}" in ` +
-      `the remarks/notes. After completing payment, submit your 12-digit UPI UTR reference below.`;
+      `Pay using the UPI QR code or UPI ID (${vpa}) below using any UPI app. ` +
+      `Enter exact amount ₹${rupees} and include "${orderReferenceTag}" in notes. ` +
+      `After completing payment, submit your 12-digit UPI reference number (RRN) below.`;
 
     return {
       orderNumber: input.orderNumber,
@@ -207,12 +211,11 @@ export class PaymentService {
    * It NEVER automatically establishes payment success or marks order as confirmed.
    */
   static submitUpiTransactionReference(input: SubmitUpiReferenceInput): SubmitUpiReferenceResult {
-    const rawUtr = (input.claimedUtr || input.upiTransactionRef || '').trim().toUpperCase();
+    const rawUtr = normalizeUtrReference(input.claimedUtr || input.upiTransactionRef || '');
 
-    // Indian Bank UTR format: exact 12 numeric digits
-    const utrRegex = /^\d{12}$/;
-    if (!utrRegex.test(rawUtr)) {
-      throw new Error('Please enter a valid 12-digit numeric Indian Bank UTR / UPI Transaction Reference');
+    // Indian Bank UTR/RRN format: exact 12 numeric digits
+    if (!isValidNumericRrn(rawUtr)) {
+      throw new Error('Please enter a valid 12-digit numeric Indian Bank UTR / UPI Reference Number (RRN)');
     }
 
     // Check for duplicate claimed UTRs across orders
