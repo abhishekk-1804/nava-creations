@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { verifyAdminSession } from '@/lib/auth';
-import { SettingsService, type StudioSettingsDto } from '@/lib/settings-service';
+import { SettingsService, maskBankAccountNumber, type StudioSettingsDto } from '@/lib/settings-service';
 import { PaymentConfigService } from '@/lib/payment-config-service';
 import { DEFAULT_STOREFRONT_CONTENT } from '@/lib/content-settings';
 import { OwnerAlertsService } from '@/lib/owner-alerts-service';
-import { ValidationError } from '@nava/shared';
+import { ConflictError, ValidationError } from '@nava/shared';
 import { prisma } from '@nava/db';
 
 const HIGH_RISK_SETTING_KEYS = new Set([
@@ -70,8 +70,50 @@ export async function GET(request: NextRequest) {
   }
 
   const settings = await SettingsService.getSettings();
-  return NextResponse.json({ success: true, settings });
+  return NextResponse.json(
+    {
+      success: true,
+      settings,
+      activePaymentVersionNumber: settings.activePaymentVersionNumber ?? null,
+    },
+    {
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      },
+    }
+  );
 }
+
+const META_REQUEST_KEYS = new Set([
+  'confirmVpaOrBank',
+  'reason',
+  'activateImmediately',
+  'expectedUpdatedAt',
+  'expectedPaymentVersionNumber',
+  'totpCode',
+]);
+
+const PAYMENT_SYNC_KEYS = new Set([
+  'upiVpa',
+  'upiMode',
+  'merchantCategoryCode',
+  'upiInstructions',
+  'whatsappDisplay',
+  'merchantName',
+  'merchantQrUrl',
+  'isMerchantConfirmed',
+  'upiEnabled',
+  'upiLimitThresholdPaise',
+  'bankTransferEnabled',
+  'bankTransferThresholdPaise',
+  'bankTransferBankName',
+  'bankTransferAccountName',
+  'bankTransferAccountNumber',
+  'bankTransferIfsc',
+  'codEnabled',
+  'codMaxPaise',
+  'codCourierChargePaise',
+]);
 
 export async function PATCH(request: NextRequest) {
   const session = await verifyAdminSession(request);
@@ -84,7 +126,7 @@ export async function PATCH(request: NextRequest) {
     const before = await SettingsService.getSettings();
 
     const changedKeys = Object.keys(body).filter((key) => {
-      if (key === 'confirmVpaOrBank') return false;
+      if (META_REQUEST_KEYS.has(key)) return false;
       const k = key as keyof StudioSettingsDto;
       return JSON.stringify(before[k]) !== JSON.stringify(body[key]);
     });
@@ -117,6 +159,9 @@ export async function PATCH(request: NextRequest) {
     }
 
     const vpaChanged = changedKeys.includes('upiVpa');
+    const upiMetaChanged = changedKeys.some((k) =>
+      ['upiMode', 'merchantCategoryCode', 'upiInstructions', 'merchantName'].includes(k)
+    );
     const bankChanged = changedKeys.some((k) =>
       [
         'bankTransferAccountName',
@@ -125,6 +170,20 @@ export async function PATCH(request: NextRequest) {
         'bankTransferBankName',
       ].includes(k)
     );
+    const activateImmediately = body.activateImmediately === true;
+    const rawReason = typeof body.reason === 'string' ? body.reason.trim() : '';
+
+    if ((vpaChanged || bankChanged) && (activateImmediately || body.reason !== undefined)) {
+      if (rawReason.length < 5) {
+        return NextResponse.json(
+          {
+            error: 'Validation failed',
+            message: 'Please provide an audit reason (at least 5 characters) before saving UPI or bank changes.',
+          },
+          { status: 422 }
+        );
+      }
+    }
 
     if (vpaChanged || bankChanged) {
       const typedConfirm = typeof body.confirmVpaOrBank === 'string' ? body.confirmVpaOrBank.trim() : '';
@@ -134,7 +193,8 @@ export async function PATCH(request: NextRequest) {
       if (!typedConfirm || typedConfirm !== expectedTarget) {
         return NextResponse.json(
           {
-            error: 'Typed confirmation does not match the updated UPI VPA or bank account number.',
+            error: 'Typed confirmation does not match the updated UPI ID or bank account number.',
+            message: 'Typed confirmation does not match the updated UPI ID or bank account number.',
             code: 'CONFIRMATION_REQUIRED',
           },
           { status: 422 }
@@ -153,11 +213,22 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
+    const expectedUpdatedAt =
+      typeof body.expectedUpdatedAt === 'string' && body.expectedUpdatedAt.trim()
+        ? body.expectedUpdatedAt.trim()
+        : null;
+    const expectedPaymentVersionNumber =
+      typeof body.expectedPaymentVersionNumber === 'number'
+        ? body.expectedPaymentVersionNumber
+        : null;
+
     const payload: Partial<StudioSettingsDto> = { ...(body as Partial<StudioSettingsDto>) };
-    delete (payload as Record<string, unknown>).confirmVpaOrBank;
+    for (const metaKey of META_REQUEST_KEYS) {
+      delete (payload as Record<string, unknown>)[metaKey];
+    }
 
     if (vpaChanged || bankChanged) {
-      payload.isMerchantConfirmed = false;
+      payload.isMerchantConfirmed = activateImmediately;
       payload.vpaChangedAt = new Date().toISOString();
       payload.vpaChangedBy = session.userId;
     }
@@ -179,32 +250,94 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
-    const updated = await SettingsService.updateSettings(payload);
+    const paymentFieldsChanged = changedKeys.some((k) => PAYMENT_SYNC_KEYS.has(k));
+    const changeReason =
+      rawReason ||
+      (vpaChanged || bankChanged || upiMetaChanged
+        ? 'Updated studio payment configuration via Admin Settings'
+        : 'Updated payment settings via Admin Settings');
 
-    const paymentSyncKeys = new Set([
-      'upiVpa',
-      'upiMode',
-      'merchantCategoryCode',
-      'upiInstructions',
-      'whatsappDisplay',
-      'merchantName',
-      'merchantQrUrl',
-      'isMerchantConfirmed',
-      'upiEnabled',
-      'upiLimitThresholdPaise',
-      'bankTransferEnabled',
-      'bankTransferThresholdPaise',
-      'bankTransferBankName',
-      'bankTransferAccountName',
-      'bankTransferAccountNumber',
-      'bankTransferIfsc',
-      'codEnabled',
-      'codMaxPaise',
-      'codCourierChargePaise',
-    ]);
-    if (changedKeys.some((k) => paymentSyncKeys.has(k))) {
-      await PaymentConfigService.syncActiveFromSettings(updated, session.userId);
+    if (paymentFieldsChanged) {
+      await PaymentConfigService.ensureInitialActiveVersion(session.userId);
     }
+
+    let createdVersionNumber: number | null = before.activePaymentVersionNumber ?? null;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const saved = await SettingsService.updateSettings(payload, {
+        tx,
+        expectedUpdatedAt,
+      });
+
+      if (paymentFieldsChanged) {
+        const versionRes = await PaymentConfigService.recordImmutableVersionFromSettings({
+          tx,
+          settings: saved,
+          actorUserId: session.userId,
+          actorRole: session.role,
+          reason: changeReason,
+          activateImmediately: activateImmediately || saved.isMerchantConfirmed,
+          expectedVersionNumber: expectedPaymentVersionNumber,
+        });
+        createdVersionNumber = versionRes.versionNumber;
+        saved.activePaymentVersionNumber = versionRes.versionNumber;
+      }
+
+      const diffOld: Record<string, unknown> = {};
+      const diffNew: Record<string, unknown> = {};
+      for (const key of Object.keys(body)) {
+        if (META_REQUEST_KEYS.has(key)) continue;
+        const k = key as keyof StudioSettingsDto;
+        if (JSON.stringify(before[k]) !== JSON.stringify(saved[k])) {
+          if (key === 'bankTransferAccountNumber') {
+            diffOld[key] = maskBankAccountNumber(String(before[k] ?? ''));
+            diffNew[key] = maskBankAccountNumber(String(saved[k] ?? ''));
+          } else {
+            diffOld[key] = before[k];
+            diffNew[key] = saved[k];
+          }
+        }
+      }
+
+      if (Object.keys(diffNew).length > 0) {
+        const safeUserId =
+          session.userId &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(session.userId)
+            ? session.userId
+            : null;
+        await tx.auditLog.create({
+          data: {
+            userId: safeUserId,
+            action: 'SETTINGS_UPDATED',
+            entity: 'STUDIO_SETTINGS',
+            entityId: 'studio_settings',
+            oldValues: diffOld as never,
+            newValues: { ...diffNew, reason: rawReason || undefined, actorRole: session.role } as never,
+          },
+        });
+        if (before.storeStatus !== saved.storeStatus) {
+          await tx.auditLog.create({
+            data: {
+              userId: safeUserId,
+              action: 'STORE_STATUS_CHANGED',
+              entity: 'STUDIO_SETTINGS',
+              entityId: 'store_status',
+              oldValues: { storeStatus: before.storeStatus } as never,
+              newValues: {
+                storeStatus: saved.storeStatus,
+                storePausedMessage: saved.storePausedMessage,
+                storeResumeDate: saved.storeResumeDate,
+                actorRole: session.role,
+              } as never,
+            },
+          });
+        }
+      }
+
+      return saved;
+    });
+
+    await SettingsService.getSettings().catch(() => {});
 
     if (vpaChanged || bankChanged) {
       const actorRecord = session.userId
@@ -212,8 +345,8 @@ export async function PATCH(request: NextRequest) {
         : null;
       await OwnerAlertsService.sendOwnerAlert({
         event: 'VPA_OR_BANK_CHANGED',
-        subject: 'NAVA Studio Alert: Payment VPA or Bank Details Changed',
-        message: `Payment collection settings (${vpaChanged ? 'UPI VPA' : 'Bank Account'}) were updated. Live merchant confirmation was automatically cleared.`,
+        subject: 'NAVA Studio Alert: Payment ID or Bank Details Changed',
+        message: `Payment collection settings (${vpaChanged ? 'UPI ID' : 'Bank Account'}) were updated.${activateImmediately ? ' New payment configuration is active for checkout.' : ' Merchant verification confirmation is required before live UPI acceptance.'}`,
         actorUserId: session.userId,
         actorEmail: actorRecord?.email || null,
         linkUrl: '/admin/settings?tab=payments',
@@ -221,60 +354,24 @@ export async function PATCH(request: NextRequest) {
           vpaChanged,
           bankChanged,
           newVpa: updated.upiVpa,
+          versionNumber: createdVersionNumber,
+          reason: changeReason,
         },
       }).catch(() => {});
-    }
-
-    // Audit changed settings keys
-    const diffOld: Record<string, unknown> = {};
-    const diffNew: Record<string, unknown> = {};
-    for (const key of Object.keys(body)) {
-      const k = key as keyof StudioSettingsDto;
-      if (JSON.stringify(before[k]) !== JSON.stringify(updated[k])) {
-        diffOld[key] = before[k];
-        diffNew[key] = updated[k];
-      }
-    }
-    if (Object.keys(diffNew).length > 0) {
-      try {
-        await prisma.auditLog.create({
-          data: {
-            userId: session.userId && session.userId !== 'dev-store-manager' ? session.userId : null,
-            action: 'SETTINGS_UPDATED',
-            entity: 'STUDIO_SETTINGS',
-            entityId: 'studio_settings',
-            oldValues: diffOld as never,
-            newValues: { ...diffNew, actorRole: session.role } as never,
-          },
-        });
-        if (before.storeStatus !== updated.storeStatus) {
-          await prisma.auditLog.create({
-            data: {
-              userId: session.userId && session.userId !== 'dev-store-manager' ? session.userId : null,
-              action: 'STORE_STATUS_CHANGED',
-              entity: 'STUDIO_SETTINGS',
-              entityId: 'store_status',
-              oldValues: { storeStatus: before.storeStatus } as never,
-              newValues: {
-                storeStatus: updated.storeStatus,
-                storePausedMessage: updated.storePausedMessage,
-                storeResumeDate: updated.storeResumeDate,
-                actorRole: session.role,
-              } as never,
-            },
-          });
-        }
-      } catch {
-        // Non-fatal if audit log write fails
-      }
     }
 
     try {
       revalidatePath('/', 'layout');
       revalidatePath('/');
       revalidatePath('/shop');
+      revalidatePath('/checkout');
+      revalidatePath('/api/settings');
+      revalidatePath('/orders/[orderNumber]', 'page');
       revalidatePath('/corporate-gifting');
       revalidatePath('/products/[slug]', 'page');
+      revalidatePath('/admin');
+      revalidatePath('/admin/settings');
+      revalidatePath('/admin/payments');
     } catch {
       // Ignore outside Next request lifecycle
     }
@@ -282,9 +379,16 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({
       success: true,
       settings: updated,
-      message: 'Studio settings updated successfully.',
+      activePaymentVersionNumber: createdVersionNumber,
+      message: 'Studio configuration updated successfully.',
     });
   } catch (err: unknown) {
+    if (err instanceof ConflictError) {
+      return NextResponse.json(
+        { error: 'Conflict', code: 'CONFLICT', message: err.message },
+        { status: 409 }
+      );
+    }
     if (err instanceof ValidationError) {
       return NextResponse.json({ error: 'Validation failed', message: err.message }, { status: 422 });
     }

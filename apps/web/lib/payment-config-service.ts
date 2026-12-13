@@ -1,14 +1,14 @@
-import { prisma } from '@nava/db';
+import { prisma, type Prisma } from '@nava/db';
 import sharp from 'sharp';
 import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SettingsService, isBankTransferConfigured } from './settings-service';
+import { SettingsService, isBankTransferConfigured, maskBankAccountNumber } from './settings-service';
 import { safeResolveLocalMediaPath } from './image-storage';
 import { verifyTotpCode, verifyAndConsumeRecoveryCode } from './totp-service';
 import { OwnerAlertsService } from './owner-alerts-service';
-import { ValidationError } from '@nava/shared';
+import { ConflictError, ValidationError } from '@nava/shared';
 import { buildUpiPaymentUri, type UpiAccountMode } from '@nava/domain';
 
 export type PaymentVerificationStatus =
@@ -571,6 +571,7 @@ export class PaymentConfigService {
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', 'payment_config_singleton');
       if (nextStatus === 'ACTIVE') {
         await tx.paymentConfigVersion.updateMany({
           where: { verificationStatus: 'ACTIVE', id: { not: versionId } },
@@ -578,7 +579,7 @@ export class PaymentConfigService {
         });
       }
 
-      return tx.paymentConfigVersion.update({
+      const transitioned = await tx.paymentConfigVersion.update({
         where: { id: versionId },
         data: {
           verificationStatus: nextStatus,
@@ -591,39 +592,52 @@ export class PaymentConfigService {
           reason: cleanReason,
         },
       });
+
+      if (nextStatus === 'ACTIVE') {
+        const activeMode: UpiAccountMode =
+          transitioned.upiMode === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA';
+        await SettingsService.updateSettings(
+          {
+            upiVpa: transitioned.upiVpa,
+            upiMode: activeMode,
+            merchantCategoryCode:
+              activeMode === 'VERIFIED_MERCHANT' ? transitioned.merchantCategoryCode || '' : '',
+            ...(transitioned.upiInstructions ? { upiInstructions: transitioned.upiInstructions } : {}),
+            ...(transitioned.whatsappConciergeNumber
+              ? { whatsappDisplay: transitioned.whatsappConciergeNumber }
+              : {}),
+            merchantName: transitioned.merchantName,
+            merchantQrUrl: transitioned.merchantQrUrl || '',
+            isMerchantConfirmed: true,
+            upiEnabled: transitioned.upiEnabled && !transitioned.upiMaintenance,
+            upiLimitThresholdPaise: transitioned.upiMaxPaise,
+            bankTransferEnabled: transitioned.bankTransferEnabled && !transitioned.bankMaintenance,
+            bankTransferThresholdPaise: transitioned.bankMinPaise,
+            bankTransferAccountName: transitioned.bankAccountName || 'NAVA CREATIONS',
+            bankTransferBankName: transitioned.bankName || '',
+            bankTransferAccountNumber: transitioned.bankAccountNumber || '',
+            bankTransferIfsc: transitioned.bankIfsc || '',
+            codEnabled: transitioned.codEnabled && !transitioned.codMaintenance,
+            codMaxPaise: transitioned.codMaxPaise,
+            codCourierChargePaise: transitioned.codSurchargePaise,
+            vpaChangedAt: new Date().toISOString(),
+            vpaChangedBy: opts.actorEmail,
+          },
+          { tx }
+        );
+      } else if (nextStatus === 'SUSPENDED' && currentStatus === 'ACTIVE') {
+        await SettingsService.updateSettings(
+          {
+            isMerchantConfirmed: false,
+          },
+          { tx }
+        );
+      }
+
+      return transitioned;
     });
 
-    if (nextStatus === 'ACTIVE') {
-      const activeMode: UpiAccountMode =
-        updated.upiMode === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA';
-      await SettingsService.updateSettings({
-        upiVpa: updated.upiVpa,
-        upiMode: activeMode,
-        merchantCategoryCode: activeMode === 'VERIFIED_MERCHANT' ? (updated.merchantCategoryCode || '') : '',
-        ...(updated.upiInstructions ? { upiInstructions: updated.upiInstructions } : {}),
-        ...(updated.whatsappConciergeNumber ? { whatsappDisplay: updated.whatsappConciergeNumber } : {}),
-        merchantName: updated.merchantName,
-        merchantQrUrl: updated.merchantQrUrl || '',
-        isMerchantConfirmed: true,
-        upiEnabled: updated.upiEnabled && !updated.upiMaintenance,
-        upiLimitThresholdPaise: updated.upiMaxPaise,
-        bankTransferEnabled: updated.bankTransferEnabled && !updated.bankMaintenance,
-        bankTransferThresholdPaise: updated.bankMinPaise,
-        bankTransferAccountName: updated.bankAccountName || 'NAVA CREATIONS',
-        bankTransferBankName: updated.bankName || '',
-        bankTransferAccountNumber: updated.bankAccountNumber || '',
-        bankTransferIfsc: updated.bankIfsc || '',
-        codEnabled: updated.codEnabled && !updated.codMaintenance,
-        codMaxPaise: updated.codMaxPaise,
-        codCourierChargePaise: updated.codSurchargePaise,
-        vpaChangedAt: new Date().toISOString(),
-        vpaChangedBy: opts.actorEmail,
-      });
-    } else if (nextStatus === 'SUSPENDED' && currentStatus === 'ACTIVE') {
-      await SettingsService.updateSettings({
-        isMerchantConfirmed: false,
-      });
-    }
+    await SettingsService.getSettings().catch(() => {});
 
     await prisma.auditLog
       .create({
@@ -657,82 +671,164 @@ export class PaymentConfigService {
   }
 
   /**
-   * Keeps the active PaymentConfigVersion synchronized when high-risk payment settings
-   * are updated via /api/admin/settings (preserving historical order snapshots).
+   * Creates a new immutable PaymentConfigVersion (retiring any prior ACTIVE row only by status)
+   * inside the caller's database transaction. Never mutates historical version payloads in place.
    */
-  static async syncActiveFromSettings(
-    settings: {
-      upiVpa: string;
-      upiMode: UpiAccountMode | string;
-      merchantCategoryCode?: string | null;
-      upiInstructions?: string | null;
-      whatsappDisplay?: string | null;
-      merchantName: string;
-      merchantQrUrl?: string | null;
-      isMerchantConfirmed: boolean;
-      upiEnabled: boolean;
-      upiLimitThresholdPaise?: number;
-      bankTransferEnabled: boolean;
-      bankTransferThresholdPaise?: number;
-      bankTransferBankName?: string | null;
-      bankTransferAccountName?: string | null;
-      bankTransferAccountNumber?: string | null;
-      bankTransferIfsc?: string | null;
-      codEnabled: boolean;
-      codMaxPaise: number;
-      codCourierChargePaise: number;
-    },
-    actorUserId?: string
-  ): Promise<void> {
-    await this.ensureInitialActiveVersion(actorUserId);
-    const active = await prisma.paymentConfigVersion.findFirst({
+  static async recordImmutableVersionFromSettings(
+    input: {
+      tx: Prisma.TransactionClient;
+      settings: {
+        upiVpa: string;
+        upiMode: UpiAccountMode | string;
+        merchantCategoryCode?: string | null;
+        upiInstructions?: string | null;
+        whatsappDisplay?: string | null;
+        merchantName: string;
+        merchantQrUrl?: string | null;
+        isMerchantConfirmed: boolean;
+        upiEnabled: boolean;
+        upiLimitThresholdPaise?: number;
+        bankTransferEnabled: boolean;
+        bankTransferThresholdPaise?: number;
+        bankTransferBankName?: string | null;
+        bankTransferAccountName?: string | null;
+        bankTransferAccountNumber?: string | null;
+        bankTransferIfsc?: string | null;
+        codEnabled: boolean;
+        codMaxPaise: number;
+        codCourierChargePaise: number;
+      };
+      actorUserId: string | null;
+      actorRole: string;
+      reason: string;
+      activateImmediately: boolean;
+      expectedVersionNumber?: number | null;
+    }
+  ): Promise<{ versionNumber: number; versionId: string }> {
+    const { tx, settings } = input;
+    await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', 'payment_config_singleton');
+
+    const latest = await tx.paymentConfigVersion.findFirst({
+      orderBy: { versionNumber: 'desc' },
+    });
+    const currentActive = await tx.paymentConfigVersion.findFirst({
       where: { verificationStatus: 'ACTIVE' },
       orderBy: { versionNumber: 'desc' },
     });
-    const current =
-      active ||
-      (await prisma.paymentConfigVersion.findFirst({
-        where: {
-          verificationStatus: { in: ['SUSPENDED', 'PENDING_VERIFICATION'] },
-        },
-        orderBy: [{ activatedAt: 'desc' }, { versionNumber: 'desc' }],
-      }));
-    if (!current) return;
+
+    if (
+      input.expectedVersionNumber !== undefined &&
+      input.expectedVersionNumber !== null &&
+      currentActive &&
+      currentActive.versionNumber !== input.expectedVersionNumber
+    ) {
+      throw new ConflictError(
+        'Payment configuration was updated by another administrator. Reload before saving.'
+      );
+    }
 
     const upiMode: UpiAccountMode =
       settings.upiMode === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA';
-    const nextStatus: PaymentVerificationStatus = settings.isMerchantConfirmed
-      ? 'ACTIVE'
-      : current.verificationStatus === 'ACTIVE'
-        ? 'SUSPENDED'
-        : (current.verificationStatus as PaymentVerificationStatus);
+    const now = new Date();
+    const shouldActivate = Boolean(input.activateImmediately || settings.isMerchantConfirmed);
 
-    await prisma.paymentConfigVersion.update({
-      where: { id: current.id },
+    // Retire previously ACTIVE version(s) without mutating their historical VPA/name/bank values
+    if (currentActive) {
+      await tx.paymentConfigVersion.updateMany({
+        where: { verificationStatus: 'ACTIVE' },
+        data: { verificationStatus: 'RETIRED', retiredAt: now },
+      });
+    }
+
+    const nextVersionNumber = (latest?.versionNumber ?? 0) + 1;
+    const cleanVpa = (settings.upiVpa || currentActive?.upiVpa || 'unconfigured@upi').trim();
+    const safeActorId =
+      input.actorUserId &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.actorUserId)
+        ? input.actorUserId
+        : null;
+
+    const created = await tx.paymentConfigVersion.create({
       data: {
-        upiVpa: settings.upiVpa || current.upiVpa,
+        versionNumber: nextVersionNumber,
         upiMode,
         merchantCategoryCode:
-          upiMode === 'VERIFIED_MERCHANT' ? (settings.merchantCategoryCode || null) : null,
+          upiMode === 'VERIFIED_MERCHANT' ? settings.merchantCategoryCode?.trim() || null : null,
         upiInstructions: settings.upiInstructions?.trim() || null,
         whatsappConciergeNumber: settings.whatsappDisplay?.trim() || null,
+        upiVpa: cleanVpa,
         merchantName: settings.merchantName || 'NAVA CREATIONS',
-        merchantQrUrl: settings.merchantQrUrl || null,
-        verificationStatus: nextStatus,
-        qrPayloadVerified: settings.isMerchantConfirmed ? true : current.qrPayloadVerified,
-        activatedAt: settings.isMerchantConfirmed ? (current.activatedAt || new Date()) : current.activatedAt,
+        merchantQrUrl: settings.merchantQrUrl?.trim() || null,
+        verificationStatus: shouldActivate ? 'ACTIVE' : 'PENDING_VERIFICATION',
+        qrPayloadVerified: shouldActivate,
+        bankName: settings.bankTransferBankName?.trim() || null,
+        bankAccountName: settings.bankTransferAccountName?.trim() || null,
+        bankAccountNumber: settings.bankTransferAccountNumber?.trim() || null,
+        bankIfsc: settings.bankTransferIfsc?.trim().toUpperCase() || null,
         upiEnabled: settings.upiEnabled,
-        upiMaxPaise: settings.upiLimitThresholdPaise ?? current.upiMaxPaise,
-        bankTransferEnabled: settings.bankTransferEnabled,
-        bankMinPaise: settings.bankTransferThresholdPaise ?? current.bankMinPaise,
-        bankName: settings.bankTransferBankName || null,
-        bankAccountName: settings.bankTransferAccountName || null,
-        bankAccountNumber: settings.bankTransferAccountNumber || null,
-        bankIfsc: settings.bankTransferIfsc || null,
+        upiMinPaise: 100,
+        upiMaxPaise: settings.upiLimitThresholdPaise ?? 10000000,
+        upiDisplayOrder: 1,
+        upiSurchargePaise: 0,
+        upiMaintenance: false,
+        bankTransferEnabled: Boolean(
+          settings.bankTransferEnabled &&
+            isBankTransferConfigured({
+              bankTransferAccountName: settings.bankTransferAccountName || 'NAVA CREATIONS',
+              bankTransferBankName: settings.bankTransferBankName || '',
+              bankTransferAccountNumber: settings.bankTransferAccountNumber || '',
+              bankTransferIfsc: settings.bankTransferIfsc || '',
+            })
+        ),
+        bankMinPaise: settings.bankTransferThresholdPaise ?? 2500000,
+        bankMaxPaise: null,
+        bankDisplayOrder: 2,
+        bankSurchargePaise: 0,
+        bankMaintenance: false,
         codEnabled: settings.codEnabled,
+        codMinPaise: 0,
         codMaxPaise: settings.codMaxPaise,
+        codDisplayOrder: 3,
         codSurchargePaise: settings.codCourierChargePaise,
+        codMaintenance: false,
+        reason: input.reason.slice(0, 500),
+        createdByUserId: safeActorId,
+        verifiedByUserId: shouldActivate ? safeActorId : null,
+        activatedAt: shouldActivate ? now : null,
       },
     });
+
+    await tx.auditLog.create({
+      data: {
+        userId: safeActorId,
+        action: shouldActivate ? 'PAYMENT_CONFIG_ACTIVE' : 'PAYMENT_CONFIG_PENDING_VERIFICATION',
+        entity: 'PaymentConfigVersion',
+        entityId: created.id,
+        oldValues: currentActive
+          ? ({
+              versionNumber: currentActive.versionNumber,
+              upiVpa: currentActive.upiVpa,
+              upiMode: currentActive.upiMode,
+              merchantName: currentActive.merchantName,
+              bankAccountMasked: maskBankAccountNumber(currentActive.bankAccountNumber),
+            } as never)
+          : undefined,
+        newValues: {
+          versionNumber: created.versionNumber,
+          upiVpa: created.upiVpa,
+          upiMode: created.upiMode,
+          merchantName: created.merchantName,
+          bankAccountMasked: maskBankAccountNumber(created.bankAccountNumber),
+          verificationStatus: created.verificationStatus,
+          reason: input.reason,
+          actorRole: input.actorRole,
+        } as never,
+      },
+    });
+
+    return {
+      versionNumber: created.versionNumber,
+      versionId: created.id,
+    };
   }
 }

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { prisma } from '@nava/db';
 import { verifyAdminSession } from '@/lib/auth';
 import { PaymentConfigService, type PaymentVerificationStatus } from '@/lib/payment-config-service';
-import { ValidationError } from '@nava/shared';
+import { ConflictError, ValidationError } from '@nava/shared';
 
 export async function POST(
   request: NextRequest,
@@ -71,8 +72,21 @@ export async function POST(
       hasFreshReauth,
     });
 
+    try {
+      revalidatePath('/checkout');
+      revalidatePath('/api/settings');
+      revalidatePath('/orders/[orderNumber]', 'page');
+      revalidatePath('/admin/settings');
+      revalidatePath('/admin/payments');
+    } catch {
+      // Ignore outside Next request lifecycle
+    }
+
     return NextResponse.json({ success: true, version: updated });
   } catch (err) {
+    if (err instanceof ConflictError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     if (err instanceof ValidationError) {
       const status = /re-authentication required/i.test(err.message) ? 403 : 400;
       return NextResponse.json({ error: err.message }, { status });

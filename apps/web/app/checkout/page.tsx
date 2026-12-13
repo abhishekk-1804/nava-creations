@@ -337,9 +337,9 @@ export default function CheckoutPage() {
       .catch(() => {});
   }, []);
 
-  // Fetch authoritative settings
+  // Fetch authoritative settings (no-store ensures checkout immediately sees rotated payment config)
   useEffect(() => {
-    fetch('/api/settings')
+    fetch('/api/settings', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.settings) {

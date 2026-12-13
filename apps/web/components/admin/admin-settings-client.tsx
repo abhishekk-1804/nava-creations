@@ -1,15 +1,48 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ShieldCheckIcon,
   RefreshCwIcon,
   AlertCircleIcon,
 } from '@/components/admin-icons';
 import { CheckIcon } from '@/components/icons';
-import { StudioSettingsDto } from '@/lib/settings-service';
+import type { StudioSettingsDto } from '@/lib/settings-service';
 import { humanizeRole } from '@/lib/human-labels';
 import { DEFAULT_WHATSAPP_TEMPLATES } from '@/lib/whatsapp-concierge';
+
+function maskSensitiveAccountDigits(val: string): string {
+  const clean = String(val || '').replace(/\s+/g, '');
+  if (!clean) return '(empty)';
+  if (clean.length <= 4) return '••••';
+  return `••••${clean.slice(-4)}`;
+}
+
+const HIGH_RISK_FIELD_LABELS: Record<string, string> = {
+  upiVpa: 'UPI ID',
+  upiMode: 'UPI Account Type',
+  merchantCategoryCode: 'Merchant Category Code',
+  upiInstructions: 'Payment Instructions',
+  merchantName: 'Account Holder Name',
+  merchantQrUrl: 'Backup QR Image Link',
+  bankTransferAccountName: 'Bank Account Holder Name',
+  bankTransferAccountNumber: 'Bank Account Number',
+  bankTransferIfsc: 'IFSC Code',
+  bankTransferBankName: 'Bank Name',
+  bankTransferThresholdPaise: 'Bank Transfer Minimum Order',
+  paymentApproverRoles: 'Payment Approver Roles',
+  isMerchantConfirmed: 'Live UPI Verification Status',
+  upiEnabled: 'UPI Checkout Enabled',
+  bankTransferEnabled: 'Direct Bank Transfer Enabled',
+  codEnabled: 'Cash on Delivery Enabled',
+  codBlockedPincodes: 'Blocked COD Pincodes',
+  codAllowedPincodes: 'Allowed COD Pincodes',
+  codBlockedCategoryIds: 'COD-Blocked Categories',
+  codRiskPhones: 'COD Risk Phone List',
+  codBlockCustomised: 'Block COD for Customised Pieces',
+  ownerAlertEmail: 'Owner Alert Email',
+  ownerAlertWhatsapp: 'Owner Alert WhatsApp',
+};
 
 export default function AdminSettingsPage() {
   const [settings, setSettings] = useState<StudioSettingsDto | null>(null);
@@ -114,106 +147,118 @@ export default function AdminSettingsPage() {
   const [isDirty, setIsDirty] = useState(false);
 
   const [pendingHighRiskPayload, setPendingHighRiskPayload] = useState<Partial<StudioSettingsDto> | null>(null);
-  const [highRiskDiffs, setHighRiskDiffs] = useState<Array<{ key: string; oldVal: string; newVal: string }>>([]);
+  const [highRiskDiffs, setHighRiskDiffs] = useState<Array<{ key: string; label: string; oldVal: string; newVal: string }>>([]);
   const [reauthPassword, setReauthPassword] = useState('');
   const [confirmVpaOrBank, setConfirmVpaOrBank] = useState('');
+  const [changeReason, setChangeReason] = useState('');
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [isConflictError, setIsConflictError] = useState(false);
+  const [activePaymentVersionNumber, setActivePaymentVersionNumber] = useState<number | null>(null);
+  const modalPasswordRef = useRef<HTMLInputElement | null>(null);
 
-  const fetchSettings = async () => {
+  const applySettingsToForm = useCallback((s: StudioSettingsDto, versionNum?: number | null) => {
+    setSettings(s);
+    setActivePaymentVersionNumber(versionNum ?? s.activePaymentVersionNumber ?? null);
+    setStudioName(s.studioName || '');
+    setStudioCity(s.studioCity || '');
+    setStudioState(s.studioState || '');
+    setOriginStateCode(s.originStateCode || '29');
+    setWhatsappNumber(s.whatsappNumber || '');
+    setWhatsappDisplay(s.whatsappDisplay || '');
+    setWhatsappSecondaryNumber(s.whatsappSecondaryNumber || '');
+    setWhatsappSecondaryDisplay(s.whatsappSecondaryDisplay || '');
+    setWhatsappOrderConfirmTemplate(
+      s.whatsappOrderConfirmTemplate || DEFAULT_WHATSAPP_TEMPLATES.whatsappOrderConfirmTemplate
+    );
+    setWhatsappPaymentReminderTemplate(
+      s.whatsappPaymentReminderTemplate || DEFAULT_WHATSAPP_TEMPLATES.whatsappPaymentReminderTemplate
+    );
+    setWhatsappShippingUpdateTemplate(
+      s.whatsappShippingUpdateTemplate || DEFAULT_WHATSAPP_TEMPLATES.whatsappShippingUpdateTemplate
+    );
+    setWhatsappEnquiryFollowUpTemplate(
+      s.whatsappEnquiryFollowUpTemplate || DEFAULT_WHATSAPP_TEMPLATES.whatsappEnquiryFollowUpTemplate
+    );
+    setInstagramHandle(s.instagramHandle || '');
+    setUpiVpa(s.upiVpa || '');
+    setMerchantName(s.merchantName || '');
+    setMerchantQrUrl(s.merchantQrUrl || '');
+    setIsMerchantConfirmed(Boolean(s.isMerchantConfirmed));
+    setUpiEnabled(s.upiEnabled !== false);
+    setBankTransferEnabled(Boolean(s.bankTransferEnabled));
+    setCodEnabled(Boolean(s.codEnabled));
+    setCodBlockedPincodesText(Array.isArray(s.codBlockedPincodes) ? s.codBlockedPincodes.join(', ') : '');
+    setCodAllowedPincodesText(Array.isArray(s.codAllowedPincodes) ? s.codAllowedPincodes.join(', ') : '');
+    setCodBlockedCategoryIds(Array.isArray(s.codBlockedCategoryIds) ? s.codBlockedCategoryIds : []);
+    setCodRiskPhonesText(Array.isArray(s.codRiskPhones) ? s.codRiskPhones.join(', ') : '');
+    setCodBlockCustomised(s.codBlockCustomised !== false);
+    setCodMaxRupees((s.codMaxPaise / 100).toString());
+    setCodCourierChargeRupees((s.codCourierChargePaise / 100).toString());
+    setFreeShippingThresholdRupees((s.freeShippingThresholdPaise / 100).toString());
+    setStandardShippingFeeRupees(((s.standardShippingFeePaise ?? 15000) / 100).toString());
+    setCodOtpThresholdRupees(((s.codOtpThresholdPaise ?? 250000) / 100).toString());
+    setStandardLeadTimeDays((s.standardLeadTimeDays ?? 4).toString());
+    setReturnWindowDays((s.returnWindowDays ?? 7).toString());
+    setMinReviewsForBadge((s.minReviewsForBadge ?? 3).toString());
+    setPaymentWindowMinutes((s.paymentWindowMinutes ?? 10).toString());
+    setAlreadyPaidDelaySeconds((s.alreadyPaidDelaySeconds ?? 120).toString());
+    setReferralFriendRewardRupees(((s.referralFriendRewardPaise ?? 20000) / 100).toString());
+    setReferralAdvocateRewardRupees(((s.referralAdvocateRewardPaise ?? 20000) / 100).toString());
+    setUnderReviewEtaText(s.underReviewEtaText || '2 to 4 business hours');
+    setGstStatus(s.gstStatus || 'none');
+    setPaymentApproverRoles(
+      Array.isArray(s.paymentApproverRoles) && s.paymentApproverRoles.length > 0
+        ? s.paymentApproverRoles
+        : ['SUPER_ADMIN', 'STORE_MANAGER']
+    );
+    setAnalyticsConsentRequired(Boolean(s.analyticsConsentRequired));
+    setMaxDirectQtyPerLine((s.maxDirectQtyPerLine ?? 20).toString());
+    setBankTransferThresholdRupees(((s.bankTransferThresholdPaise ?? 2500000) / 100).toString());
+    setBankTransferAccountName(s.bankTransferAccountName || 'NAVA CREATIONS');
+    setBankTransferBankName(s.bankTransferBankName || '');
+    setBankTransferAccountNumber(s.bankTransferAccountNumber || '');
+    setBankTransferIfsc(s.bankTransferIfsc || '');
+    setRetainedOrderDays((s.retainedOrderDays ?? 365).toString());
+    setOwnerAlertEmail(s.ownerAlertEmail || '');
+    setOwnerAlertWhatsapp(s.ownerAlertWhatsapp || '');
+    setAlertRetentionDays((s.alertRetentionDays ?? 30).toString());
+    setAdminIdleTimeoutMinutes((s.adminIdleTimeoutMinutes ?? 30).toString());
+    setAdminSessionMaxHours((s.adminSessionMaxHours ?? 12).toString());
+    setRequire2faForApprovers(Boolean(s.require2faForApprovers));
+    setRetainedSessionDays((s.retainedSessionDays ?? 90).toString());
+    setBulkMinQty((s.bulkMinQty ?? 10).toString());
+    setBulkTier1DiscountPct((s.bulkTier1DiscountPct ?? 10).toString());
+    setBulkTier2MinQty((s.bulkTier2MinQty ?? 25).toString());
+    setBulkTier2DiscountPct((s.bulkTier2DiscountPct ?? 15).toString());
+    setBulkTier3MinQty((s.bulkTier3MinQty ?? 50).toString());
+    setBulkTier3DiscountPct((s.bulkTier3DiscountPct ?? 20).toString());
+    setGiftingMinOrderRupees(((s.giftingMinOrderPaise ?? 500000) / 100).toString());
+    setQuoteValidityDays((s.quoteValidityDays ?? 14).toString());
+    setUpiLimitThresholdRupees(((s.upiLimitThresholdPaise ?? 10000000) / 100).toString());
+    setStoreStatus(s.storeStatus || 'OPEN');
+    setStorePausedMessage(s.storePausedMessage || '');
+    setStoreResumeDate(s.storeResumeDate || '');
+    setCashbackRatePct((s.cashbackRatePct ?? 5).toString());
+    setCashbackMinOrderRupees(((s.cashbackMinOrderPaise ?? 349900) / 100).toString());
+    setCashbackMaxPerOrderRupees(((s.cashbackMaxPerOrderPaise ?? 25000) / 100).toString());
+    setAdSpendRupees(((s.adSpendPaise ?? 0) / 100).toString());
+    setAssumptionPackagingRupees(((s.assumptionPackagingPaise ?? 6500) / 100).toString());
+    setAssumptionShippingRupees(((s.assumptionShippingPaise ?? 12000) / 100).toString());
+    setAssumptionReturnReservePct((s.assumptionReturnReservePct ?? 2).toString());
+    setIsDirty(false);
+  }, []);
+
+  const fetchSettings = useCallback(async () => {
     setLoading(true);
     setErrorMessage(null);
     try {
-      const res = await fetch('/api/admin/settings');
+      const res = await fetch('/api/admin/settings', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
-        const s: StudioSettingsDto = data.settings;
-        setSettings(s);
-        setStudioName(s.studioName || '');
-        setStudioCity(s.studioCity || '');
-        setStudioState(s.studioState || '');
-        setOriginStateCode(s.originStateCode || '29');
-        setWhatsappNumber(s.whatsappNumber || '');
-        setWhatsappDisplay(s.whatsappDisplay || '');
-        setWhatsappSecondaryNumber(s.whatsappSecondaryNumber || '');
-        setWhatsappSecondaryDisplay(s.whatsappSecondaryDisplay || '');
-        setWhatsappOrderConfirmTemplate(
-          s.whatsappOrderConfirmTemplate || DEFAULT_WHATSAPP_TEMPLATES.whatsappOrderConfirmTemplate
+        applySettingsToForm(
+          data.settings,
+          data.activePaymentVersionNumber ?? data.settings?.activePaymentVersionNumber ?? null
         );
-        setWhatsappPaymentReminderTemplate(
-          s.whatsappPaymentReminderTemplate || DEFAULT_WHATSAPP_TEMPLATES.whatsappPaymentReminderTemplate
-        );
-        setWhatsappShippingUpdateTemplate(
-          s.whatsappShippingUpdateTemplate || DEFAULT_WHATSAPP_TEMPLATES.whatsappShippingUpdateTemplate
-        );
-        setWhatsappEnquiryFollowUpTemplate(
-          s.whatsappEnquiryFollowUpTemplate || DEFAULT_WHATSAPP_TEMPLATES.whatsappEnquiryFollowUpTemplate
-        );
-        setInstagramHandle(s.instagramHandle || '');
-        setUpiVpa(s.upiVpa || '');
-        setMerchantName(s.merchantName || '');
-        setMerchantQrUrl(s.merchantQrUrl || '');
-        setIsMerchantConfirmed(Boolean(s.isMerchantConfirmed));
-        setUpiEnabled(s.upiEnabled !== false);
-        setBankTransferEnabled(Boolean(s.bankTransferEnabled));
-        setCodEnabled(Boolean(s.codEnabled));
-        setCodBlockedPincodesText(Array.isArray(s.codBlockedPincodes) ? s.codBlockedPincodes.join(', ') : '');
-        setCodAllowedPincodesText(Array.isArray(s.codAllowedPincodes) ? s.codAllowedPincodes.join(', ') : '');
-        setCodBlockedCategoryIds(Array.isArray(s.codBlockedCategoryIds) ? s.codBlockedCategoryIds : []);
-        setCodRiskPhonesText(Array.isArray(s.codRiskPhones) ? s.codRiskPhones.join(', ') : '');
-        setCodBlockCustomised(s.codBlockCustomised !== false);
-        setCodMaxRupees((s.codMaxPaise / 100).toString());
-        setCodCourierChargeRupees((s.codCourierChargePaise / 100).toString());
-        setFreeShippingThresholdRupees((s.freeShippingThresholdPaise / 100).toString());
-        setStandardShippingFeeRupees(((s.standardShippingFeePaise ?? 15000) / 100).toString());
-        setCodOtpThresholdRupees(((s.codOtpThresholdPaise ?? 250000) / 100).toString());
-        setStandardLeadTimeDays((s.standardLeadTimeDays ?? 4).toString());
-        setReturnWindowDays((s.returnWindowDays ?? 7).toString());
-        setMinReviewsForBadge((s.minReviewsForBadge ?? 3).toString());
-        setPaymentWindowMinutes((s.paymentWindowMinutes ?? 10).toString());
-        setAlreadyPaidDelaySeconds((s.alreadyPaidDelaySeconds ?? 120).toString());
-        setReferralFriendRewardRupees(((s.referralFriendRewardPaise ?? 20000) / 100).toString());
-        setReferralAdvocateRewardRupees(((s.referralAdvocateRewardPaise ?? 20000) / 100).toString());
-        setUnderReviewEtaText(s.underReviewEtaText || '2 to 4 business hours');
-        setGstStatus(s.gstStatus || 'none');
-        setPaymentApproverRoles(
-          Array.isArray(s.paymentApproverRoles) && s.paymentApproverRoles.length > 0
-            ? s.paymentApproverRoles
-            : ['SUPER_ADMIN', 'STORE_MANAGER']
-        );
-        setAnalyticsConsentRequired(Boolean(s.analyticsConsentRequired));
-        setMaxDirectQtyPerLine((s.maxDirectQtyPerLine ?? 20).toString());
-        setBankTransferThresholdRupees(((s.bankTransferThresholdPaise ?? 2500000) / 100).toString());
-        setBankTransferAccountName(s.bankTransferAccountName || 'NAVA CREATIONS');
-        setBankTransferBankName(s.bankTransferBankName || '');
-        setBankTransferAccountNumber(s.bankTransferAccountNumber || '');
-        setBankTransferIfsc(s.bankTransferIfsc || '');
-        setRetainedOrderDays((s.retainedOrderDays ?? 365).toString());
-        setOwnerAlertEmail(s.ownerAlertEmail || '');
-        setOwnerAlertWhatsapp(s.ownerAlertWhatsapp || '');
-        setAlertRetentionDays((s.alertRetentionDays ?? 30).toString());
-        setAdminIdleTimeoutMinutes((s.adminIdleTimeoutMinutes ?? 30).toString());
-        setAdminSessionMaxHours((s.adminSessionMaxHours ?? 12).toString());
-        setRequire2faForApprovers(Boolean(s.require2faForApprovers));
-        setRetainedSessionDays((s.retainedSessionDays ?? 90).toString());
-        setBulkMinQty((s.bulkMinQty ?? 10).toString());
-        setBulkTier1DiscountPct((s.bulkTier1DiscountPct ?? 10).toString());
-        setBulkTier2MinQty((s.bulkTier2MinQty ?? 25).toString());
-        setBulkTier2DiscountPct((s.bulkTier2DiscountPct ?? 15).toString());
-        setBulkTier3MinQty((s.bulkTier3MinQty ?? 50).toString());
-        setBulkTier3DiscountPct((s.bulkTier3DiscountPct ?? 20).toString());
-        setGiftingMinOrderRupees(((s.giftingMinOrderPaise ?? 500000) / 100).toString());
-        setQuoteValidityDays((s.quoteValidityDays ?? 14).toString());
-        setUpiLimitThresholdRupees(((s.upiLimitThresholdPaise ?? 10000000) / 100).toString());
-        setStoreStatus(s.storeStatus || 'OPEN');
-        setStorePausedMessage(s.storePausedMessage || '');
-        setStoreResumeDate(s.storeResumeDate || '');
-        setCashbackRatePct((s.cashbackRatePct ?? 5).toString());
-        setCashbackMinOrderRupees(((s.cashbackMinOrderPaise ?? 349900) / 100).toString());
-        setCashbackMaxPerOrderRupees(((s.cashbackMaxPerOrderPaise ?? 25000) / 100).toString());
-        setAdSpendRupees(((s.adSpendPaise ?? 0) / 100).toString());
-        setAssumptionPackagingRupees(((s.assumptionPackagingPaise ?? 6500) / 100).toString());
-        setAssumptionShippingRupees(((s.assumptionShippingPaise ?? 12000) / 100).toString());
-        setAssumptionReturnReservePct((s.assumptionReturnReservePct ?? 2).toString());
-        setIsDirty(false);
       } else {
         setErrorMessage('Failed to load studio settings.');
       }
@@ -222,7 +267,7 @@ export default function AdminSettingsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [applySettingsToForm]);
 
   useEffect(() => {
     fetchSettings();
@@ -248,7 +293,7 @@ export default function AdminSettingsPage() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [fetchSettings]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -260,14 +305,170 @@ export default function AdminSettingsPage() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [isDirty]);
 
+  const buildDiffPayload = (fullPayload: Partial<StudioSettingsDto>): Partial<StudioSettingsDto> => {
+    if (!settings) return fullPayload;
+    const diff: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(fullPayload)) {
+      const k = key as keyof StudioSettingsDto;
+      if (JSON.stringify(settings[k]) !== JSON.stringify(val)) {
+        diff[key] = val;
+      }
+    }
+    if (diff.whatsappDisplay !== undefined && diff.supportPhone === undefined) {
+      diff.supportPhone = diff.whatsappDisplay;
+    }
+    return diff as Partial<StudioSettingsDto>;
+  };
+
+  useEffect(() => {
+    if (!pendingHighRiskPayload) return;
+    setTimeout(() => modalPasswordRef.current?.focus(), 20);
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape' && !saving) {
+        setPendingHighRiskPayload(null);
+        setHighRiskDiffs([]);
+        setModalError(null);
+        setIsConflictError(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingHighRiskPayload, saving]);
+
+  const executeSettingsPatch = async (
+    changedPayload: Partial<StudioSettingsDto>,
+    opts?: {
+      fromModal?: boolean;
+      typedConfirm?: string;
+      reasonText?: string;
+      activatePayments?: boolean;
+    }
+  ) => {
+    const bodyToSend: Record<string, unknown> = {
+      ...changedPayload,
+      ...(settings?.updatedAt ? { expectedUpdatedAt: settings.updatedAt } : {}),
+      ...(activePaymentVersionNumber !== null
+        ? { expectedPaymentVersionNumber: activePaymentVersionNumber }
+        : {}),
+    };
+    if (opts?.typedConfirm) bodyToSend.confirmVpaOrBank = opts.typedConfirm;
+    if (opts?.reasonText) bodyToSend.reason = opts.reasonText;
+    if (opts?.activatePayments) bodyToSend.activateImmediately = true;
+
+    const res = await fetch('/api/admin/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bodyToSend),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      applySettingsToForm(
+        data.settings,
+        data.activePaymentVersionNumber ?? data.settings?.activePaymentVersionNumber ?? null
+      );
+      setPendingHighRiskPayload(null);
+      setHighRiskDiffs([]);
+      setReauthPassword('');
+      setConfirmVpaOrBank('');
+      setChangeReason('');
+      setModalError(null);
+      setIsConflictError(false);
+      setActionMessage('Studio configuration updated successfully.');
+      setTimeout(() => setActionMessage(null), 5000);
+      return true;
+    }
+
+    const msg = data.message || data.error || 'Failed to save settings.';
+    if (opts?.fromModal) {
+      setModalError(msg);
+      if (res.status === 409) setIsConflictError(true);
+    } else {
+      setErrorMessage(msg);
+    }
+    return false;
+  };
+
+  const handleConfirmHighRiskModal = async () => {
+    if (!pendingHighRiskPayload) return;
+    setModalError(null);
+    setIsConflictError(false);
+
+    if (!reauthPassword.trim()) {
+      setModalError('Enter your admin password to confirm high-risk changes.');
+      return;
+    }
+
+    const changedKeys = Object.keys(pendingHighRiskPayload);
+    const upiChanged = changedKeys.includes('upiVpa');
+    const bankDetailsChanged = changedKeys.some((k) =>
+      [
+        'bankTransferAccountName',
+        'bankTransferAccountNumber',
+        'bankTransferIfsc',
+        'bankTransferBankName',
+      ].includes(k)
+    );
+    const requiresTypedConfirm = upiChanged || bankDetailsChanged;
+
+    if (requiresTypedConfirm) {
+      const expectedTarget = upiChanged
+        ? String(pendingHighRiskPayload.upiVpa || '').trim()
+        : String(
+            pendingHighRiskPayload.bankTransferAccountNumber ??
+              settings?.bankTransferAccountNumber ??
+              ''
+          ).trim();
+      if (!confirmVpaOrBank.trim() || confirmVpaOrBank.trim() !== expectedTarget) {
+        setModalError(
+          upiChanged
+            ? `Typed confirmation does not match new UPI ID "${expectedTarget}".`
+            : 'Typed confirmation does not match the bank account number.'
+        );
+        return;
+      }
+      if (changeReason.trim().length < 5) {
+        setModalError('Please enter a brief reason (minimum 5 characters) for this payment change.');
+        return;
+      }
+    }
+
+    setSaving(true);
+    try {
+      const reauthRes = await fetch('/api/admin/reauth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: reauthPassword }),
+      });
+      if (!reauthRes.ok) {
+        const rd = await reauthRes.json().catch(() => ({}));
+        setModalError(rd.message || rd.error || 'Incorrect admin password. Please try again.');
+        return;
+      }
+
+      await executeSettingsPatch(pendingHighRiskPayload, {
+        fromModal: true,
+        typedConfirm: confirmVpaOrBank.trim() || undefined,
+        reasonText: changeReason.trim() || undefined,
+        activatePayments: requiresTypedConfirm,
+      });
+    } catch (_err) {
+      setModalError('Network error while saving settings. Your edits have been preserved.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
     setActionMessage(null);
+    setModalError(null);
+    setIsConflictError(false);
     setSaving(true);
 
     try {
-      const payload: Partial<StudioSettingsDto> = {
+      const fullPayload: Partial<StudioSettingsDto> = {
         studioName: studioName.trim(),
         studioCity: studioCity.trim(),
         studioState: studioState.trim(),
@@ -347,8 +548,19 @@ export default function AdminSettingsPage() {
         assumptionReturnReservePct: parseFloat(assumptionReturnReservePct) || 0,
       };
 
+      const changedPayload = buildDiffPayload(fullPayload);
+      if (Object.keys(changedPayload).length === 0) {
+        setIsDirty(false);
+        setActionMessage('All settings are already saved.');
+        setSaving(false);
+        return;
+      }
+
       const highRiskKeys: Array<keyof StudioSettingsDto> = [
         'upiVpa',
+        'upiMode',
+        'merchantCategoryCode',
+        'upiInstructions',
         'merchantName',
         'merchantQrUrl',
         'bankTransferAccountName',
@@ -362,69 +574,43 @@ export default function AdminSettingsPage() {
         'bankTransferEnabled',
         'codEnabled',
         'codBlockedPincodes',
+        'codAllowedPincodes',
+        'codBlockedCategoryIds',
         'codRiskPhones',
         'codBlockCustomised',
         'ownerAlertEmail',
         'ownerAlertWhatsapp',
       ];
-      const changedHighRisk: Array<{ key: string; oldVal: string; newVal: string }> = [];
+      const changedHighRisk: Array<{ key: string; label: string; oldVal: string; newVal: string }> = [];
       if (settings) {
         for (const k of highRiskKeys) {
-          if (JSON.stringify(settings[k]) !== JSON.stringify(payload[k])) {
+          if (Object.prototype.hasOwnProperty.call(changedPayload, k)) {
+            const rawOld = String(settings[k] ?? '');
+            const rawNew = String(changedPayload[k] ?? '');
+            const formatSensitive = (val: string) =>
+              k === 'bankTransferAccountNumber' ? maskSensitiveAccountDigits(val) : val || '(empty)';
             changedHighRisk.push({
               key: String(k),
-              oldVal: String(settings[k] ?? ''),
-              newVal: String(payload[k] ?? ''),
+              label: HIGH_RISK_FIELD_LABELS[String(k)] || String(k),
+              oldVal: formatSensitive(rawOld),
+              newVal: formatSensitive(rawNew),
             });
           }
         }
       }
 
-      if (changedHighRisk.length > 0 && !pendingHighRiskPayload) {
+      if (changedHighRisk.length > 0) {
         setHighRiskDiffs(changedHighRisk);
-        setPendingHighRiskPayload(payload);
+        setPendingHighRiskPayload(changedPayload);
+        setReauthPassword('');
+        setConfirmVpaOrBank('');
+        setChangeReason('');
+        setModalError(null);
         setSaving(false);
         return;
       }
 
-      if (pendingHighRiskPayload && reauthPassword) {
-        const reauthRes = await fetch('/api/admin/reauth', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password: reauthPassword }),
-        });
-        if (!reauthRes.ok) {
-          const rd = await reauthRes.json().catch(() => ({}));
-          setErrorMessage(rd.error || 'Password re-authentication failed.');
-          setSaving(false);
-          return;
-        }
-      }
-
-      const bodyToSend: Record<string, unknown> = { ...(pendingHighRiskPayload || payload) };
-      if (confirmVpaOrBank.trim()) {
-        bodyToSend.confirmVpaOrBank = confirmVpaOrBank.trim();
-      }
-
-      const res = await fetch('/api/admin/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bodyToSend),
-      });
-
-      const data = await res.json();
-      if (res.ok) {
-        setSettings(data.settings);
-        setIsMerchantConfirmed(Boolean(data.settings?.isMerchantConfirmed));
-        setPendingHighRiskPayload(null);
-        setHighRiskDiffs([]);
-        setReauthPassword('');
-        setConfirmVpaOrBank('');
-        setActionMessage('Studio configuration updated successfully.');
-        setTimeout(() => setActionMessage(null), 4000);
-      } else {
-        setErrorMessage(data.message || data.error || 'Failed to save settings.');
-      }
+      await executeSettingsPatch(changedPayload, { fromModal: false });
     } catch (_e) {
       setErrorMessage('Network error while saving settings.');
     } finally {
@@ -1808,69 +1994,9 @@ export default function AdminSettingsPage() {
         </div>
         )}
 
-        {pendingHighRiskPayload && (
-          <div
-            data-testid="high-risk-reauth-panel"
-            className="p-4 sm:p-6 rounded-xl border-2 border-amber-400 bg-amber-50 space-y-4 shadow-sm"
-          >
-            <h3 className="text-sm font-semibold text-stone-900">
-              Confirm High-Risk Payment or Alert Changes
-            </h3>
-            <div className="space-y-1.5 text-xs">
-              {highRiskDiffs.map((d) => (
-                <div key={d.key} className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-white p-2 rounded border border-amber-200">
-                  <span className="font-semibold text-stone-800">{d.key}</span>
-                  <span className="text-stone-500 break-all">Old: {d.oldVal || '(empty)'}</span>
-                  <span className="text-stone-900 font-medium break-all">New: {d.newVal || '(empty)'}</span>
-                </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input
-                type="password"
-                value={reauthPassword}
-                onChange={(e) => setReauthPassword(e.target.value)}
-                placeholder="Re-enter your Studio Owner password"
-                data-testid="high-risk-reauth-password"
-                className="px-3 py-2.5 border border-stone-300 rounded-lg text-sm min-h-[44px] bg-white"
-              />
-              {highRiskDiffs.some((d) => d.key === 'upiVpa' || d.key.startsWith('bankTransfer')) && (
-                <input
-                  type="text"
-                  value={confirmVpaOrBank}
-                  onChange={(e) => setConfirmVpaOrBank(e.target.value)}
-                  placeholder="Type the new UPI VPA or bank account number to confirm"
-                  data-testid="high-risk-typed-confirm"
-                  className="px-3 py-2.5 border border-stone-300 rounded-lg text-sm min-h-[44px] bg-white font-mono"
-                />
-              )}
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setPendingHighRiskPayload(null);
-                  setHighRiskDiffs([]);
-                }}
-                className="px-4 py-2 min-h-[44px] border border-stone-300 rounded-lg text-xs font-medium bg-white"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                data-testid="high-risk-confirm-save-btn"
-                className="px-5 py-2 min-h-[44px] bg-brand-maroon text-white rounded-lg text-xs font-semibold"
-              >
-                Confirm &amp; Save High-Risk Changes
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Sticky Submit Action Bar */}
+        {/* Sticky Submit Action Bar (Single Primary Save Control) */}
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-white/95 backdrop-blur border border-stone-300 rounded-xl shadow-lg">
-          <div className="text-xs font-medium">
+          <div className="text-[13px] font-medium">
             {isDirty ? (
               <span data-testid="settings-unsaved-badge" className="text-amber-800 font-semibold">
                 Unsaved changes — save or reset before leaving
@@ -1891,7 +2017,8 @@ export default function AdminSettingsPage() {
             <button
               type="submit"
               disabled={saving}
-              className="px-6 py-2 min-h-[44px] text-xs font-medium text-white bg-brand-maroon rounded-lg hover:bg-brand-burgundy transition-colors disabled:opacity-50 flex items-center gap-2 shadow-sm"
+              data-testid="settings-save-btn"
+              className="px-6 py-2 min-h-[44px] text-xs font-semibold text-white bg-brand-maroon rounded-lg hover:bg-brand-deepMaroon transition-colors disabled:opacity-50 flex items-center gap-2 shadow-sm"
             >
               {saving && <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white"></div>}
               <span>{saving ? 'Saving Settings...' : 'Save Configuration'}</span>
@@ -1899,6 +2026,176 @@ export default function AdminSettingsPage() {
           </div>
         </div>
       </form>
+
+      {/* Accessible High-Risk Confirmation Modal */}
+      {pendingHighRiskPayload && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="high-risk-modal-title"
+          data-testid="high-risk-reauth-panel"
+          className="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl border border-stone-300 shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-stone-200 pb-3">
+              <div>
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-maroon block">
+                  Security Confirmation
+                </span>
+                <h3 id="high-risk-modal-title" className="font-serif text-lg font-bold text-stone-900 mt-0.5">
+                  Confirm Payment &amp; Security Changes
+                </h3>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  Review the summary below and confirm your Studio Owner credentials to apply immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close confirmation modal"
+                disabled={saving}
+                onClick={() => {
+                  setPendingHighRiskPayload(null);
+                  setHighRiskDiffs([]);
+                  setModalError(null);
+                  setIsConflictError(false);
+                }}
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100"
+              >
+                &times;
+              </button>
+            </div>
+
+            <div className="space-y-2 text-[13px] max-h-48 overflow-y-auto pr-1">
+              {highRiskDiffs.map((d) => (
+                <div key={d.key} className="bg-stone-50 p-3 rounded-lg border border-stone-200 space-y-1">
+                  <span className="font-semibold text-stone-900 block">{d.label}</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                    <span className="text-stone-600 break-all">Current: {d.oldVal}</span>
+                    <span className="text-brand-maroon font-semibold break-all">New: {d.newVal}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {modalError && (
+              <div
+                role="alert"
+                data-testid="high-risk-modal-error"
+                className="p-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-[13px] space-y-2"
+              >
+                <p>{modalError}</p>
+                {isConflictError && (
+                  <button
+                    type="button"
+                    data-testid="high-risk-reload-btn"
+                    onClick={async () => {
+                      setPendingHighRiskPayload(null);
+                      setHighRiskDiffs([]);
+                      setModalError(null);
+                      setIsConflictError(false);
+                      await fetchSettings();
+                    }}
+                    className="px-3 py-1.5 min-h-[40px] rounded bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800"
+                  >
+                    Reload Latest Settings
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-3 text-[13px]">
+              <div>
+                <label htmlFor="high-risk-reauth-password" className="block text-xs font-semibold text-stone-800 mb-1">
+                  Admin Password *
+                </label>
+                <input
+                  ref={modalPasswordRef}
+                  id="high-risk-reauth-password"
+                  type="password"
+                  value={reauthPassword}
+                  onChange={(e) => {
+                    setModalError(null);
+                    setReauthPassword(e.target.value);
+                  }}
+                  placeholder="Enter your studio owner password"
+                  data-testid="high-risk-reauth-password"
+                  className="w-full px-3 py-2.5 border border-stone-300 rounded-lg text-base sm:text-sm min-h-[44px] bg-white focus:ring-1 focus:ring-brand-maroon outline-none"
+                />
+              </div>
+
+              {highRiskDiffs.some((d) => d.key === 'upiVpa' || d.key.startsWith('bankTransfer')) && (
+                <div>
+                  <label htmlFor="high-risk-typed-confirm" className="block text-xs font-semibold text-stone-800 mb-1">
+                    {highRiskDiffs.some((d) => d.key === 'upiVpa')
+                      ? 'Confirm Exact New UPI ID *'
+                      : 'Confirm Bank Account Number *'}
+                  </label>
+                  <input
+                    id="high-risk-typed-confirm"
+                    type="text"
+                    value={confirmVpaOrBank}
+                    onChange={(e) => {
+                      setModalError(null);
+                      setConfirmVpaOrBank(e.target.value);
+                    }}
+                    placeholder={
+                      highRiskDiffs.some((d) => d.key === 'upiVpa')
+                        ? 'Re-type the exact new UPI ID'
+                        : 'Re-type the bank account number'
+                    }
+                    data-testid="high-risk-typed-confirm"
+                    className="w-full px-3 py-2.5 border border-stone-300 rounded-lg text-base sm:text-sm min-h-[44px] bg-white font-mono focus:ring-1 focus:ring-brand-maroon outline-none"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label htmlFor="high-risk-reason-input" className="block text-xs font-semibold text-stone-800 mb-1">
+                  Reason for Change{highRiskDiffs.some((d) => d.key === 'upiVpa' || d.key.startsWith('bankTransfer')) ? ' *' : ' (Optional)'}
+                </label>
+                <input
+                  id="high-risk-reason-input"
+                  type="text"
+                  value={changeReason}
+                  onChange={(e) => {
+                    setModalError(null);
+                    setChangeReason(e.target.value);
+                  }}
+                  placeholder="e.g. Updated primary studio current account UPI handle"
+                  data-testid="high-risk-reason-input"
+                  className="w-full px-3 py-2.5 border border-stone-300 rounded-lg text-base sm:text-sm min-h-[44px] bg-white focus:ring-1 focus:ring-brand-maroon outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-3 pt-2 border-t border-stone-200">
+              <button
+                type="button"
+                disabled={saving}
+                data-testid="high-risk-cancel-btn"
+                onClick={() => {
+                  setPendingHighRiskPayload(null);
+                  setHighRiskDiffs([]);
+                  setModalError(null);
+                  setIsConflictError(false);
+                }}
+                className="px-4 py-2 min-h-[44px] border border-stone-300 rounded-lg text-xs font-semibold text-stone-700 bg-white hover:bg-stone-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleConfirmHighRiskModal}
+                data-testid="high-risk-confirm-save-btn"
+                className="px-5 py-2 min-h-[44px] bg-brand-maroon hover:bg-brand-deepMaroon text-white rounded-lg text-xs font-semibold disabled:opacity-50"
+              >
+                {saving ? 'Applying Changes...' : 'Confirm & Save Changes'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Section 9: Danger Zone Link */}
       <div className="bg-white rounded-xl border border-rose-200 shadow-sm p-6 flex flex-wrap items-center justify-between gap-4">

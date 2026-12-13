@@ -1,6 +1,6 @@
 import { CONFIG } from './config';
-import { ValidationError } from '@nava/shared';
-import { prisma } from '@nava/db';
+import { ConflictError, ValidationError } from '@nava/shared';
+import { prisma, type Prisma } from '@nava/db';
 import { isIsolatedTestGate } from './env-validator';
 import { isPlaceholderContactEmail, isPlaceholderContactPhone } from './format-utils';
 import { DEFAULT_WHATSAPP_TEMPLATES, sanitizeTemplateText } from './whatsapp-concierge';
@@ -109,7 +109,15 @@ export interface StudioSettingsDto extends StorefrontContentSettings {
   storeStatus: 'OPEN' | 'PAUSED';
   storePausedMessage: string;
   storeResumeDate: string | null;
+  activePaymentVersionNumber?: number | null;
   updatedAt: string;
+}
+
+export function maskBankAccountNumber(acct?: string | null): string {
+  const clean = String(acct || '').replace(/\s+/g, '');
+  if (!clean) return '';
+  if (clean.length <= 4) return '••••';
+  return `••••${clean.slice(-4)}`;
 }
 
 function isDatabaseAvailable(): boolean {
@@ -244,6 +252,7 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   storePausedMessage:
     'Our atelier is temporarily paused for bespoke crafting. Browsing remains open and orders will resume shortly.',
   storeResumeDate: null,
+  activePaymentVersionNumber: null,
   ...DEFAULT_STOREFRONT_CONTENT,
   updatedAt: new Date().toISOString(),
 };
@@ -257,25 +266,40 @@ const currentSettings = globalForSettings.__nava_studio_settings__;
 export class SettingsService {
   /**
    * Retrieves current studio settings.
-   * If database is available, queries PostgreSQL store_settings table.
-   * Otherwise falls back to in-memory configuration.
+   * Unifies StoreConfiguration, studio_settings JSON, and the single ACTIVE PaymentConfigVersion
+   * so /admin/settings, /admin/payments, /checkout, and OrderService never drift.
    */
-  static async getSettings(): Promise<StudioSettingsDto> {
+  static async getSettings(tx?: Prisma.TransactionClient): Promise<StudioSettingsDto> {
     if (isDatabaseAvailable()) {
+      const db = tx ?? prisma;
       try {
-        // Query dynamic StoreSettings model (store_configurations table) first
         let dynamicConfig = null;
         try {
-          dynamicConfig = await prisma.storeSettings.findFirst({
-            orderBy: { updatedAt: 'desc' },
+          dynamicConfig = await db.storeSettings.findUnique({
+            where: { id: 'default-store-settings' },
           });
+          if (!dynamicConfig) {
+            dynamicConfig = await db.storeSettings.findFirst({
+              orderBy: { updatedAt: 'desc' },
+            });
+          }
         } catch {
           // Table might not exist yet or offline
         }
 
-        const record = await prisma.storeSetting.findUnique({
+        const record = await db.storeSetting.findUnique({
           where: { key: 'studio_settings' },
         });
+
+        let activePaymentVersion = null;
+        try {
+          activePaymentVersion = await db.paymentConfigVersion.findFirst({
+            where: { verificationStatus: 'ACTIVE' },
+            orderBy: [{ activatedAt: 'desc' }, { versionNumber: 'desc' }],
+          });
+        } catch {
+          // Table might not exist before migrations
+        }
 
         let parsed: Partial<StudioSettingsDto> = {};
         if (record && record.value) {
@@ -290,44 +314,120 @@ export class SettingsService {
         const envCodDisabled = process.env.COD_ENABLED === 'false';
 
         const upiVpa = (
+          activePaymentVersion?.upiVpa ||
           dynamicConfig?.upiVpa ||
           parsed.upiVpa ||
           CONFIG.payment.upiVpa ||
           ''
         ).trim();
-        const merchantName = dynamicConfig?.merchantName || parsed.merchantName || CONFIG.payment.merchantName;
-        const supportPhone = dynamicConfig?.supportPhone || parsed.whatsappDisplay || CONFIG.whatsapp.displayNumber;
-        const codEnabled = dynamicConfig !== null && dynamicConfig !== undefined
-          ? dynamicConfig.codEnabled
-          : (envCodDisabled ? false : (parsed.codEnabled ?? CONFIG.payment.codEnabled));
-        const isMerchantConfirmed = dynamicConfig !== null && dynamicConfig !== undefined
-          ? Boolean(dynamicConfig.upiVpa && dynamicConfig.upiVpa !== 'UNCONFIGURED_MERCHANT_VPA')
-          : (envUpiApproved ? true : (parsed.isMerchantConfirmed ?? CONFIG.payment.isMerchantConfirmed));
+        const upiMode: 'STANDARD_VPA' | 'VERIFIED_MERCHANT' =
+          (activePaymentVersion?.upiMode || parsed.upiMode) === 'VERIFIED_MERCHANT'
+            ? 'VERIFIED_MERCHANT'
+            : 'STANDARD_VPA';
+        const merchantCategoryCode =
+          upiMode === 'VERIFIED_MERCHANT'
+            ? String(
+                activePaymentVersion?.merchantCategoryCode ?? parsed.merchantCategoryCode ?? ''
+              ).trim()
+            : '';
+        const upiInstructions =
+          (activePaymentVersion?.upiInstructions ?? parsed.upiInstructions ?? BASELINE_SETTINGS.upiInstructions).trim();
+        const merchantName =
+          activePaymentVersion?.merchantName ||
+          dynamicConfig?.merchantName ||
+          parsed.merchantName ||
+          CONFIG.payment.merchantName;
+        const merchantQrUrl =
+          activePaymentVersion?.merchantQrUrl ?? parsed.merchantQrUrl ?? CONFIG.payment.merchantQrUrl ?? '';
+        const supportPhone =
+          dynamicConfig?.supportPhone || parsed.whatsappDisplay || CONFIG.whatsapp.displayNumber;
+        const codEnabled =
+          activePaymentVersion !== null && activePaymentVersion !== undefined
+            ? Boolean(activePaymentVersion.codEnabled && !activePaymentVersion.codMaintenance)
+            : dynamicConfig !== null && dynamicConfig !== undefined
+            ? dynamicConfig.codEnabled
+            : envCodDisabled
+            ? false
+            : parsed.codEnabled ?? CONFIG.payment.codEnabled;
+        const isMerchantConfirmed =
+          activePaymentVersion !== null && activePaymentVersion !== undefined
+            ? true
+            : parsed.isMerchantConfirmed === false
+            ? false
+            : dynamicConfig !== null && dynamicConfig !== undefined
+            ? Boolean(dynamicConfig.upiVpa && dynamicConfig.upiVpa !== 'UNCONFIGURED_MERCHANT_VPA')
+            : envUpiApproved
+            ? true
+            : parsed.isMerchantConfirmed ?? CONFIG.payment.isMerchantConfirmed;
 
         const mergedBase: StudioSettingsDto = {
           ...BASELINE_SETTINGS,
           ...parsed,
           upiVpa,
+          upiMode,
+          merchantCategoryCode,
+          upiInstructions,
           merchantName,
+          merchantQrUrl,
+          upiEnabled: activePaymentVersion
+            ? Boolean(activePaymentVersion.upiEnabled && !activePaymentVersion.upiMaintenance)
+            : parsed.upiEnabled ?? BASELINE_SETTINGS.upiEnabled,
+          upiLimitThresholdPaise:
+            activePaymentVersion?.upiMaxPaise ??
+            parsed.upiLimitThresholdPaise ??
+            BASELINE_SETTINGS.upiLimitThresholdPaise,
+          bankTransferBankName:
+            activePaymentVersion?.bankName ??
+            parsed.bankTransferBankName ??
+            BASELINE_SETTINGS.bankTransferBankName,
+          bankTransferAccountName:
+            activePaymentVersion?.bankAccountName ??
+            parsed.bankTransferAccountName ??
+            BASELINE_SETTINGS.bankTransferAccountName,
+          bankTransferAccountNumber:
+            activePaymentVersion?.bankAccountNumber ??
+            parsed.bankTransferAccountNumber ??
+            BASELINE_SETTINGS.bankTransferAccountNumber,
+          bankTransferIfsc:
+            activePaymentVersion?.bankIfsc ??
+            parsed.bankTransferIfsc ??
+            BASELINE_SETTINGS.bankTransferIfsc,
+          bankTransferThresholdPaise:
+            activePaymentVersion?.bankMinPaise ??
+            parsed.bankTransferThresholdPaise ??
+            BASELINE_SETTINGS.bankTransferThresholdPaise,
+          codMaxPaise:
+            activePaymentVersion?.codMaxPaise ?? parsed.codMaxPaise ?? BASELINE_SETTINGS.codMaxPaise,
+          codCourierChargePaise:
+            activePaymentVersion?.codSurchargePaise ??
+            parsed.codCourierChargePaise ??
+            BASELINE_SETTINGS.codCourierChargePaise,
           whatsappDisplay: supportPhone,
           whatsappNumber: supportPhone.replace(/[^\d]/g, ''),
           supportPhone,
           codEnabled,
           isMerchantConfirmed,
+          activePaymentVersionNumber: activePaymentVersion?.versionNumber ?? null,
           updatedAt: dynamicConfig?.updatedAt
             ? dynamicConfig.updatedAt.toISOString()
-            : (record?.updatedAt ? record.updatedAt.toISOString() : new Date().toISOString()),
+            : record?.updatedAt
+            ? record.updatedAt.toISOString()
+            : parsed.updatedAt || new Date().toISOString(),
         };
+        const rawBankEnabled = activePaymentVersion
+          ? Boolean(activePaymentVersion.bankTransferEnabled && !activePaymentVersion.bankMaintenance)
+          : Boolean(mergedBase.bankTransferEnabled);
         const merged: StudioSettingsDto = {
           ...mergedBase,
-          bankTransferEnabled: Boolean(mergedBase.bankTransferEnabled && isBankTransferConfigured(mergedBase)),
+          bankTransferEnabled: Boolean(rawBankEnabled && isBankTransferConfigured(mergedBase)),
         };
 
-        // Keep memory cache updated
-        Object.assign(currentSettings, merged);
+        if (!tx) {
+          Object.assign(currentSettings, merged);
+        }
         return merged;
       } catch (_dbError) {
-        // Fall back to memory on error
+        if (tx) throw _dbError;
       }
     }
 
@@ -335,11 +435,25 @@ export class SettingsService {
   }
 
   /**
-   * Updates studio settings.
-   * Persists changes to PostgreSQL store_settings table and local memory cache.
+   * Updates studio settings with optional transaction participation and optimistic concurrency check.
    */
-  static async updateSettings(updates: Partial<StudioSettingsDto>): Promise<StudioSettingsDto> {
-    const base = await this.getSettings();
+  static async updateSettings(
+    updates: Partial<StudioSettingsDto>,
+    options?: {
+      tx?: Prisma.TransactionClient;
+      expectedUpdatedAt?: string | null;
+    }
+  ): Promise<StudioSettingsDto> {
+    const base = await this.getSettings(options?.tx);
+    if (options?.expectedUpdatedAt) {
+      const expectedMs = new Date(options.expectedUpdatedAt).getTime();
+      const actualMs = new Date(base.updatedAt).getTime();
+      if (Number.isFinite(expectedMs) && Number.isFinite(actualMs) && Math.abs(actualMs - expectedMs) > 0) {
+        throw new ConflictError(
+          'Studio settings were updated by another administrator while your session was open. Reload to review the latest values.'
+        );
+      }
+    }
     const draft: StudioSettingsDto = { ...base };
 
     const isRealProd = process.env.NODE_ENV === 'production' && !isIsolatedTestGate();
@@ -1064,10 +1178,11 @@ export class SettingsService {
     draft.updatedAt = new Date().toISOString();
 
     if (isDatabaseAvailable()) {
+      const db = options?.tx ?? prisma;
       try {
         // 1. Persist directly to dynamic StoreSettings model (store_configurations table)
         try {
-          await prisma.storeSettings.upsert({
+          const upsertedDynamic = await db.storeSettings.upsert({
             where: { id: 'default-store-settings' },
             create: {
               id: 'default-store-settings',
@@ -1083,12 +1198,15 @@ export class SettingsService {
               codEnabled: draft.codEnabled,
             },
           });
+          if (upsertedDynamic?.updatedAt) {
+            draft.updatedAt = upsertedDynamic.updatedAt.toISOString();
+          }
         } catch (_configErr) {
           // Ignore if table not provisioned
         }
 
-        // 2. Persist legacy JSON blob
-        await prisma.storeSetting.upsert({
+        // 2. Persist legacy JSON blob cleanly with matched timestamp
+        const upsertedSetting = await db.storeSetting.upsert({
           where: { key: 'studio_settings' },
           create: {
             key: 'studio_settings',
@@ -1098,9 +1216,14 @@ export class SettingsService {
             value: JSON.stringify(draft),
           },
         });
+        if (!draft.updatedAt && upsertedSetting?.updatedAt) {
+          draft.updatedAt = upsertedSetting.updatedAt.toISOString();
+        }
       } catch (dbErr) {
-        if (process.env.NODE_ENV === 'production') {
-          throw new Error('Failed to persist studio settings to database in production');
+        if (options?.tx || process.env.NODE_ENV === 'production') {
+          throw dbErr instanceof Error
+            ? dbErr
+            : new Error('Failed to persist studio settings to database in production');
         }
       }
     }
