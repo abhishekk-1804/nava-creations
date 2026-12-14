@@ -9,7 +9,10 @@ import { RegistrationOtpVerifyForm } from '@/components/auth/registration-otp-ve
 
 function RegisterForm() {
   const searchParams = useSearchParams();
-  const redirectUrl = sanitizeRedirectPath(searchParams.get('redirect'), '/account');
+  const redirectUrl = sanitizeRedirectPath(
+    searchParams.get('redirect') ?? searchParams.get('next'),
+    '/account'
+  );
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');

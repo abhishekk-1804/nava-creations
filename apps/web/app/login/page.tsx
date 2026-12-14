@@ -7,14 +7,20 @@ import { sanitizeRedirectPath } from '@/lib/redirect-utils';
 export const dynamic = 'force-dynamic';
 
 interface LoginPageProps {
-  searchParams: Promise<{ redirect?: string; next?: string; error?: string; reauth?: string }>;
+  searchParams: Promise<{
+    redirect?: string;
+    next?: string;
+    error?: string;
+    reauth?: string;
+    resetToken?: string;
+  }>;
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const params = await searchParams;
   const redirectUrl = sanitizeRedirectPath(params?.redirect ?? params?.next, '/account');
 
-  if (!params?.reauth && !params?.error) {
+  if (!params?.reauth && !params?.error && !params?.resetToken) {
     const existingSession = await verifyCustomerServerSession();
     if (existingSession) {
       redirect(redirectUrl);
@@ -25,6 +31,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <CustomerLoginForm
       initialRedirect={redirectUrl}
       initialError={params?.error ?? null}
+      initialResetToken={params?.resetToken ?? null}
     />
   );
 }

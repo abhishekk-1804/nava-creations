@@ -5,24 +5,35 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRightIcon, AlertCircleIcon, CheckIcon, UserIcon } from '@/components/icons';
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
-import { sanitizeRedirectPath } from '@/lib/redirect-utils';
+import { sanitizeRedirectPath, resolveSafeRedirectUrl } from '@/lib/redirect-utils';
 import { RegistrationOtpVerifyForm } from './registration-otp-verify-form';
 
 interface CustomerLoginFormProps {
   initialRedirect: string;
   initialError?: string | null;
+  initialResetToken?: string | null;
 }
 
-export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLoginFormProps) {
+export function CustomerLoginForm({
+  initialRedirect,
+  initialError,
+  initialResetToken,
+}: CustomerLoginFormProps) {
   const router = useRouter();
   const redirectUrl = sanitizeRedirectPath(initialRedirect, '/account');
 
   const [mode, setMode] = useState<'signin' | 'register'>('signin');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showSignInPassword, setShowSignInPassword] = useState(false);
+  const [showResetPanel, setShowResetPanel] = useState(Boolean(initialResetToken));
+  const [resetIdentifier, setResetIdentifier] = useState('');
+  const resetToken = initialResetToken || '';
+  const [resetNewPassword, setResetNewPassword] = useState('');
   const [regName, setRegName] = useState('');
   const [regIdentifier, setRegIdentifier] = useState('');
   const [regPassword, setRegPassword] = useState('');
+  const [showRegPassword, setShowRegPassword] = useState(false);
   const [regVerificationPending, setRegVerificationPending] = useState(false);
   const [regPendingIdentifier, setRegPendingIdentifier] = useState('');
   const [regVerificationNotice, setRegVerificationNotice] = useState('');
@@ -90,7 +101,8 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
       }
 
       setSuccess('Signed in successfully! Redirecting...');
-      const safeTarget = sanitizeRedirectPath(data.redirectTo || redirectUrl, '/account');
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://navacreations.in';
+      const safeTarget = resolveSafeRedirectUrl(data.redirectTo || redirectUrl, origin, '/account');
       router.refresh();
       window.location.assign(safeTarget);
     } catch (err) {
@@ -170,7 +182,8 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
       }
 
       setSuccess('Account created! Redirecting...');
-      const safeTarget = sanitizeRedirectPath(data.redirectTo || redirectUrl, '/account');
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://navacreations.in';
+      const safeTarget = resolveSafeRedirectUrl(data.redirectTo || redirectUrl, origin, '/account');
       router.refresh();
       window.location.assign(safeTarget);
     } catch (err) {
@@ -303,28 +316,131 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="name@example.com or +91 98765 43210"
-                  className="w-full px-4 py-2.5 text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-brand-maroon focus:bg-white focus:outline-none transition-colors"
+                  className="w-full min-h-[44px] px-4 py-2.5 text-base sm:text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-brand-maroon focus:bg-white focus:outline-none transition-colors"
                 />
               </div>
 
               <div>
-                <label
-                  htmlFor="password"
-                  className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5"
-                >
-                  Password
-                </label>
-                <input
-                  id="password"
-                  name="password"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
-                  className="w-full px-4 py-2.5 text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-brand-maroon focus:bg-white focus:outline-none transition-colors"
-                />
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="password"
+                    className="block text-xs font-semibold text-stone-700 uppercase tracking-wider"
+                  >
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    data-testid="toggle-forgot-password-btn"
+                    onClick={() => {
+                      setShowResetPanel((prev) => !prev);
+                      setError(null);
+                    }}
+                    className="text-xs text-brand-maroon hover:underline font-medium min-h-[44px] px-1"
+                  >
+                    {showResetPanel ? 'Hide reset' : 'Forgot password?'}
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    id="password"
+                    name="password"
+                    type={showSignInPassword ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className="w-full min-h-[44px] pl-4 pr-16 py-2.5 text-base sm:text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-brand-maroon focus:bg-white focus:outline-none transition-colors"
+                  />
+                  <button
+                    type="button"
+                    data-testid="toggle-signin-password-btn"
+                    aria-label={showSignInPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowSignInPassword((prev) => !prev)}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[40px] px-2.5 text-xs font-semibold text-stone-600 hover:text-brand-maroon rounded-lg"
+                  >
+                    {showSignInPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
               </div>
+
+              {showResetPanel && (
+                <div
+                  data-testid="forgot-password-panel"
+                  className="p-3.5 rounded-xl border border-brand-sand bg-brand-cream/40 space-y-2.5 text-xs"
+                >
+                  <p className="font-semibold text-stone-900">
+                    {initialResetToken ? 'Set a New Password' : 'Reset Your Password'}
+                  </p>
+                  {!initialResetToken ? (
+                    <div className="space-y-2">
+                      <input
+                        type="text"
+                        value={resetIdentifier}
+                        onChange={(e) => setResetIdentifier(e.target.value)}
+                        placeholder="Registered email or mobile number"
+                        data-testid="forgot-password-identifier-input"
+                        className="w-full min-h-[44px] px-3 py-2 text-base sm:text-xs bg-white border border-stone-300 rounded-lg"
+                      />
+                      <button
+                        type="button"
+                        data-testid="forgot-password-submit-btn"
+                        onClick={async () => {
+                          setError(null);
+                          setSuccess(null);
+                          const res = await fetch('/api/auth/forgot-password', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ identifier: resetIdentifier || identifier }),
+                          });
+                          const data = await res.json().catch(() => ({}));
+                          if (!res.ok) {
+                            setError(data.error || 'Could not start password reset.');
+                          } else {
+                            setSuccess(data.message || 'Password reset link prepared.');
+                          }
+                        }}
+                        className="w-full min-h-[44px] py-2 px-3 bg-stone-900 text-white rounded-lg font-semibold hover:bg-stone-800"
+                      >
+                        Send Reset Link
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <input
+                        type="password"
+                        value={resetNewPassword}
+                        onChange={(e) => setResetNewPassword(e.target.value)}
+                        placeholder="New password (minimum 6 characters)"
+                        data-testid="reset-password-new-input"
+                        className="w-full min-h-[44px] px-3 py-2 text-base sm:text-xs bg-white border border-stone-300 rounded-lg"
+                      />
+                      <button
+                        type="button"
+                        data-testid="reset-password-submit-btn"
+                        onClick={async () => {
+                          setError(null);
+                          setSuccess(null);
+                          const res = await fetch('/api/auth/reset-password', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ token: resetToken, newPassword: resetNewPassword }),
+                          });
+                          const data = await res.json().catch(() => ({}));
+                          if (!res.ok) {
+                            setError(data.error || 'Invalid or expired reset link.');
+                          } else {
+                            setSuccess(data.message || 'Password updated. Please sign in.');
+                            setShowResetPanel(false);
+                          }
+                        }}
+                        className="w-full min-h-[44px] py-2 px-3 bg-brand-maroon text-white rounded-lg font-semibold hover:bg-brand-deepMaroon"
+                      >
+                        Update Password
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <button
                 type="submit"
@@ -364,7 +480,7 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
                   value={regName}
                   onChange={(e) => setRegName(e.target.value)}
                   placeholder="e.g. Radhika Menon"
-                  className="w-full px-4 py-2.5 text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-brand-maroon focus:bg-white focus:outline-none transition-colors"
+                  className="w-full min-h-[44px] px-4 py-2.5 text-base sm:text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-brand-maroon focus:bg-white focus:outline-none transition-colors"
                 />
               </div>
 
@@ -383,7 +499,7 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
                   value={regIdentifier}
                   onChange={(e) => setRegIdentifier(e.target.value)}
                   placeholder="name@example.com or +91 98765 43210"
-                  className="w-full px-4 py-2.5 text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-brand-maroon focus:bg-white focus:outline-none transition-colors"
+                  className="w-full min-h-[44px] px-4 py-2.5 text-base sm:text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-brand-maroon focus:bg-white focus:outline-none transition-colors"
                 />
               </div>
 
@@ -394,17 +510,28 @@ export function CustomerLoginForm({ initialRedirect, initialError }: CustomerLog
                 >
                   Password *
                 </label>
-                <input
-                  id="reg-password"
-                  name="password"
-                  type="password"
-                  required
-                  minLength={6}
-                  value={regPassword}
-                  onChange={(e) => setRegPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
-                  className="w-full px-4 py-2.5 text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-brand-maroon focus:bg-white focus:outline-none transition-colors"
-                />
+                <div className="relative">
+                  <input
+                    id="reg-password"
+                    name="password"
+                    type={showRegPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    placeholder="Minimum 6 characters"
+                    className="w-full min-h-[44px] pl-4 pr-16 py-2.5 text-base sm:text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-brand-maroon focus:bg-white focus:outline-none transition-colors"
+                  />
+                  <button
+                    type="button"
+                    data-testid="toggle-reg-password-btn"
+                    aria-label={showRegPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowRegPassword((prev) => !prev)}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[40px] px-2.5 text-xs font-semibold text-stone-600 hover:text-brand-maroon rounded-lg"
+                  >
+                    {showRegPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
               </div>
 
               <button

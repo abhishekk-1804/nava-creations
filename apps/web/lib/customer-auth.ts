@@ -618,22 +618,12 @@ export async function claimGuestOrder(params: {
   // Authorization match verification
   let isAuthorized = false;
 
-  // 1. Check 32-byte guest token if provided
+  // 1. Check DB-backed high-entropy SHA-256 guest capability token (never deterministic HMAC)
   if (guestAccessToken && guestAccessToken.length >= 32) {
-    const rawSecret = process.env.ORDER_TOKEN_SECRET || process.env.ADMIN_AUTH_SECRET || 'nava-dev-token-secret-fallback';
-    const computedExpected = crypto
-      .createHmac('sha256', rawSecret)
-      .update(`${order.orderNumber}:${order.createdAt.toISOString()}`)
-      .digest('hex');
-
-    try {
-      const bufA = Buffer.from(guestAccessToken, 'hex');
-      const bufB = Buffer.from(computedExpected, 'hex');
-      if (bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)) {
-        isAuthorized = true;
-      }
-    } catch {
-      // Invalid hex
+    const { verifyDbGuestOrderCapability } = await import('./order-access');
+    const capCheck = await verifyDbGuestOrderCapability(order.id, guestAccessToken, 'FULL');
+    if (capCheck.authorized) {
+      isAuthorized = true;
     }
   }
 
@@ -868,6 +858,83 @@ export async function verifyEmailOtp(
       role: user.role,
     },
   };
+}
+
+export function extractCustomerSessionTokenFromRequest(request: Request): string | null {
+  const authHeader = request.headers.get('authorization');
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    return authHeader.substring(7).trim();
+  }
+  const cookieHeader = request.headers.get('cookie') || '';
+  const match = cookieHeader.match(new RegExp(`(?:^|; )${CUSTOMER_SESSION_COOKIE}=([^;]*)`));
+  if (match && match[1]) {
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export async function revokeAllCustomerSessions(
+  userId: string,
+  exceptSessionToken?: string | null
+): Promise<number> {
+  if (!userId) return 0;
+  const exceptHash = exceptSessionToken
+    ? crypto.createHash('sha256').update(exceptSessionToken).digest('hex')
+    : null;
+  const res = await prisma.customerSession.updateMany({
+    where: {
+      userId,
+      isRevoked: false,
+      ...(exceptHash ? { sessionTokenHash: { not: exceptHash } } : {}),
+    },
+    data: { isRevoked: true },
+  });
+  return res.count;
+}
+
+export async function listActiveCustomerSessions(
+  userId: string,
+  currentSessionToken?: string | null
+): Promise<Array<{
+  id: string;
+  userAgent: string | null;
+  ipAddress: string | null;
+  createdAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}>> {
+  const currentHash = currentSessionToken
+    ? crypto.createHash('sha256').update(currentSessionToken).digest('hex')
+    : null;
+  const rows = await prisma.customerSession.findMany({
+    where: {
+      userId,
+      isRevoked: false,
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 20,
+    select: {
+      id: true,
+      sessionTokenHash: true,
+      userAgent: true,
+      ipAddress: true,
+      createdAt: true,
+      expiresAt: true,
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    userAgent: row.userAgent,
+    ipAddress: row.ipAddress,
+    createdAt: row.createdAt.toISOString(),
+    expiresAt: row.expiresAt.toISOString(),
+    isCurrent: Boolean(currentHash && row.sessionTokenHash === currentHash),
+  }));
 }
 
 export { CUSTOMER_SESSION_COOKIE, CUSTOMER_SESSION_DURATION };

@@ -65,11 +65,30 @@ if (fs.existsSync(adminAuthRouteFile)) {
 const mediaUploadRouteFile = path.join(nextServerDir, 'app/api/admin/media/upload/route.js');
 if (fs.existsSync(mediaUploadRouteFile)) {
   const mediaBundle = fs.readFileSync(mediaUploadRouteFile, 'utf8');
+  const chunkDir = path.join(nextServerDir, 'chunks');
+  const chunkMatch = mediaBundle.match(/\.X\([^,]+,\s*\[([^\]]+)\]/);
+  const directChunkIds = chunkMatch
+    ? chunkMatch[1].split(',').map((id) => id.trim()).filter(Boolean)
+    : [];
+  const chunkTexts = directChunkIds
+    .map((id) => path.join(chunkDir, `${id}.js`))
+    .filter((p) => fs.existsSync(p))
+    .map((p) => fs.readFileSync(p, 'utf8'));
+  // Transitive helper chunks (e.g. env-validator chunk imported by image-storage chunk)
+  const allServerChunks = fs.existsSync(chunkDir)
+    ? fs
+        .readdirSync(chunkDir)
+        .filter((f) => f.endsWith('.js'))
+        .map((f) => fs.readFileSync(path.join(chunkDir, f), 'utf8'))
+    : [];
+  const combinedMediaCode = [mediaBundle, ...chunkTexts].join('\n');
+  const combinedAllChunks = [mediaBundle, ...allServerChunks].join('\n');
+
   if (
-    !mediaBundle.includes('ALLOW_TEST_MOCK_STORAGE') ||
-    !mediaBundle.includes('nava_gateb_test') ||
-    !mediaBundle.includes('test-only-e2e-') ||
-    !mediaBundle.includes('APP_ENV')
+    !combinedMediaCode.includes('ALLOW_TEST_MOCK_STORAGE') ||
+    !combinedAllChunks.includes('nava_gateb_test') ||
+    !combinedAllChunks.includes('test-only-e2e-') ||
+    !combinedAllChunks.includes('APP_ENV')
   ) {
     console.error('[FAIL] Media upload route is missing the 3-part isolated test-gate guard for mock image storage.');
     failures++;

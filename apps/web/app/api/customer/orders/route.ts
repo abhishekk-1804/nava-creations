@@ -31,13 +31,17 @@ export async function GET(request: NextRequest) {
           include: {
             variant: {
               include: {
+                inventoryItem: true,
                 product: {
                   select: {
+                    id: true,
                     name: true,
                     slug: true,
+                    status: true,
+                    isMadeToOrder: true,
                     images: {
                       select: { url: true, isPrimary: true },
-                      orderBy: { displayOrder: 'asc' },
+                      orderBy: [{ isPrimary: 'desc' }, { displayOrder: 'asc' }],
                       take: 1,
                     },
                   },
@@ -60,23 +64,46 @@ export async function GET(request: NextRequest) {
       let fulfillmentStatus = 'PROCESSING';
       if (order.status === 'DELIVERED') fulfillmentStatus = 'DELIVERED';
       else if (order.status === 'SHIPPED' || order.status === 'OUT_FOR_DELIVERY') fulfillmentStatus = 'DISPATCHED';
+      const isCod = order.paymentMethod === 'COD';
+      const isCodReady =
+        isCod &&
+        (['SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'CLOSED'].includes(
+          order.status
+        ) ||
+          latestPayment?.status === 'COLLECTED');
+      const invoiceAvailable = (!isCod && latestPayment?.status === 'VERIFIED') || isCodReady;
+      const courierAwb = latestPayment?.courierAwb || null;
 
       return {
         ...order,
         paymentStatus,
         fulfillmentStatus,
+        courierAwb,
+        trackingUrl: courierAwb ? `https://www.bluedart.com/tracking?awb=${encodeURIComponent(courierAwb)}` : null,
+        invoiceAvailable,
         createdAt: order.createdAt.toISOString(),
         updatedAt: order.updatedAt.toISOString(),
         items: order.items.map((item) => {
           const primaryImg = item.variant?.product?.images?.[0]?.url || null;
+          const liveAvail = item.variant?.product?.isMadeToOrder
+            ? 20
+            : Math.max(
+                0,
+                (item.variant?.inventoryItem?.availableQty ?? 0) -
+                  (item.variant?.inventoryItem?.reservedQty ?? 0)
+              );
           return {
             id: item.id,
+            productId: item.variant?.product?.id || null,
+            variantId: item.variantId,
+            size: item.variant?.size || null,
             title: item.title,
             variantTitle: item.variant?.title || null,
             sku: item.sku,
             quantity: item.quantity,
             unitPricePaise: item.unitPricePaise,
             totalPricePaise: item.totalPaise,
+            availableStock: item.variant?.product?.status === 'PUBLISHED' && item.variant?.isActive !== false ? liveAvail : 0,
             imageUrl: primaryImg,
             productSlug: item.variant?.product?.slug || null,
           };

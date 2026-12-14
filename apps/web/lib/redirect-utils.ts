@@ -34,6 +34,23 @@ export function buildRequestRedirectUrl(request: NextRequest, destination: strin
  * backslashes (/\evil.com), URL-encoded variants (%2F%2Fevil.com),
  * external schemes (http:, https:, javascript:), and auth loop routes.
  */
+export function resolveSafeRedirectUrl(
+  candidate: string | null | undefined,
+  appOrigin: string,
+  fallback = '/account'
+): string {
+  const safePath = sanitizeRedirectPath(candidate, fallback);
+  try {
+    const resolved = new URL(safePath, appOrigin);
+    if (resolved.origin !== new URL(appOrigin).origin) {
+      return fallback;
+    }
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  } catch {
+    return fallback;
+  }
+}
+
 export function sanitizeRedirectPath(
   rawPath: string | null | undefined,
   fallback = '/account'
@@ -77,10 +94,11 @@ export function sanitizeRedirectPath(
   }
 
   try {
-    const parsed = new URL(decoded, 'https://nava-local.invalid');
+    const appOrigin = 'https://navacreations.in';
+    const parsed = new URL(decoded, appOrigin);
     if (
-      parsed.origin !== 'https://nava-local.invalid' ||
-      parsed.hostname !== 'nava-local.invalid' ||
+      parsed.origin !== appOrigin ||
+      parsed.hostname !== 'navacreations.in' ||
       parsed.username !== '' ||
       parsed.password !== '' ||
       !parsed.pathname.startsWith('/') ||

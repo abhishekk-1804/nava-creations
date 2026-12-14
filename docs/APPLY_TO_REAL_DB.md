@@ -170,3 +170,19 @@ DIRECT_URL="$DIRECT_URL" pnpm --filter @nava/db exec prisma migrate deploy --sch
 
 - Creates `notification_deliveries` (`id`, `order_id` optional FK `CASCADE`, `order_number`, `channel` `'EMAIL' | 'WHATSAPP' | 'SMS'`, `event_type`, `recipient`, `status` `'SENT' | 'FAILED' | 'SKIPPED_UNCONFIGURED' | 'TEST_CAPTURED'`, `provider`, `provider_message_id`, `idempotency_key` UNIQUE, `payload_preview`, `error_message`, `attempt_count`, `sent_at`, `created_at`, `updated_at`) with Row-Level Security (`nava_app_all`) and explicit denial on `anon` and `authenticated` roles (43 total RLS policies).
 - Rehearsal & rollback: tested forward + rollback twice against isolated `nava_scratch_test` restored from `D:\nava-db-backup\nava_gateb_test_pre_2026121402.dump`. Emergency rollback SQL lives at `packages/db/prisma/migrations/2026121402_v5_notification_deliveries/rollback.sql`.
+
+---
+
+## Migration 2026121403: Customer Portal, Saved Bangle Size Profiles & Persistent Wishlist
+
+Migration folder: `packages/db/prisma/migrations/2026121403_v5_customer_portal_wishlist_size_profiles`
+
+Apply safely with `DIRECT_URL`:
+
+```bash
+DIRECT_URL="$DIRECT_URL" pnpm --filter @nava/db exec prisma migrate deploy --schema=prisma/schema.prisma
+```
+
+- Adds nullable `recipient_name`, `phone`, and `label` (`'Home'`) onto `customer_addresses` plus nullable `user_id` FK (`ON DELETE SET NULL`) onto `enquiries`.
+- Creates `bangle_size_profiles` (strict `TEXT` `bangle_size`, `inner_diameter_mm`, `folded_hand_circumference_cm`, `measurement_method`, `fit_preference`, `is_default`) and `wishlist_items` (unique `[user_id, product_id]`), both protected with Row-Level Security (`nava_app_all`) and strict `anon` / `authenticated` denial (45 total RLS policies).
+- Rehearsal & rollback: tested forward + rollback twice against isolated `nava_scratch_test` restored from `D:\nava-db-backup\nava_gateb_test_pre_2026121403.dump`. Emergency rollback SQL lives at `packages/db/prisma/migrations/2026121403_v5_customer_portal_wishlist_size_profiles/rollback.sql`.

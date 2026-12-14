@@ -9,6 +9,7 @@ import { resolveClientIp } from '@/lib/proxy-trust';
 import { isValidGstin } from '@/lib/bulk-pricing';
 import { SettingsService } from '@/lib/settings-service';
 import { hasZzTestPrefix } from '@/lib/test-markers';
+import { verifyCustomerSession } from '@/lib/customer-auth';
 
 const enquiryRateLimiter = new MemoryRateLimiter();
 
@@ -69,6 +70,16 @@ function sanitizeText(input: string): string {
     .replace(/<[^>]*>/g, '') // Strip any remaining HTML tags
     .replace(/javascript:/gi, '')
     .trim();
+}
+
+export async function GET(request: NextRequest) {
+  const session = await verifyCustomerSession(request).catch(() => null);
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const { CustomerPortalService } = await import('@/lib/customer-portal-service');
+  const enquiries = await CustomerPortalService.listCustomerEnquiries(session.userId);
+  return NextResponse.json({ success: true, enquiries });
 }
 
 export async function POST(request: NextRequest) {
@@ -205,6 +216,7 @@ export async function POST(request: NextRequest) {
     });
 
     const isTestEnquiry = Boolean(body.isTest) || hasZzTestPrefix(name, companyName, notes);
+    const customerSession = await verifyCustomerSession(request).catch(() => null);
 
     // 7. Persist to PostgreSQL if database connection is available
     let persistedToDb = false;
@@ -213,6 +225,7 @@ export async function POST(request: NextRequest) {
         const createdEnquiry = await prisma.enquiry.create({
           data: {
             enquiryNumber: enquiryId,
+            userId: customerSession?.userId || null,
             enquiryCategory,
             name,
             phone,

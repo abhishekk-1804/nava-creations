@@ -17,6 +17,12 @@ import {
 } from '@/components/icons';
 import { formatIndianDate } from '@/lib/format-utils';
 import { StudioAdminLink } from '@/components/studio-admin-link';
+import { AccountShell, type AccountNavCounts } from './account-shell';
+import {
+  readGuestWishlist,
+  clearGuestWishlist,
+  notifyWishlistChanged,
+} from '@/lib/wishlist-client';
 
 interface CustomerUser {
   id: string;
@@ -92,8 +98,15 @@ interface Order {
   items: OrderItem[];
 }
 
-export function CustomerAccountClient({ initialUser }: { initialUser: CustomerUser }) {
+export function CustomerAccountClient({
+  initialUser,
+  initialCounts,
+}: {
+  initialUser: CustomerUser;
+  initialCounts?: AccountNavCounts;
+}) {
   const [user, setUser] = useState<CustomerUser | null>(initialUser);
+  const [overviewCounts, setOverviewCounts] = useState<AccountNavCounts | undefined>(initialCounts);
   const [loading] = useState(false);
   const [activeTab, setActiveTab] = useState<'orders' | 'wallet' | 'addresses' | 'profile'>('orders');
 
@@ -193,6 +206,40 @@ export function CustomerAccountClient({ initialUser }: { initialUser: CustomerUs
       active = false;
     };
   }, [initialUser]);
+
+  // Merge guest wishlist entries into DB on signed-in visit and refresh overview counts
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    (async () => {
+      try {
+        const guest = readGuestWishlist();
+        if (guest.length > 0) {
+          const mergeRes = await fetch('/api/wishlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: guest }),
+          });
+          if (mergeRes.ok) {
+            clearGuestWishlist();
+            notifyWishlistChanged();
+          }
+        }
+        const ovRes = await fetch('/api/account/overview', { cache: 'no-store' });
+        if (ovRes.ok) {
+          const ovData = await ovRes.json();
+          if (active && ovData?.counts) {
+            setOverviewCounts(ovData.counts);
+          }
+        }
+      } catch {
+        // Non-blocking sync
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
 
   // Load orders when orders tab active
   useEffect(() => {
@@ -366,8 +413,8 @@ export function CustomerAccountClient({ initialUser }: { initialUser: CustomerUs
   }
 
   return (
-    <div className="min-h-screen bg-brand-cream/20 py-10 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-6xl mx-auto space-y-8">
+    <AccountShell user={{ name: user?.name, email: user?.email }} counts={overviewCounts}>
+      <div className="space-y-6">
         {/* Header Section */}
         <div className="bg-white border border-brand-sand rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
           <div className="flex items-center gap-4">
@@ -378,7 +425,7 @@ export function CustomerAccountClient({ initialUser }: { initialUser: CustomerUs
               <h1 className="text-xl sm:text-2xl font-serif font-semibold text-stone-900">
                 Welcome back, {user?.name || user?.email || 'Customer'}
               </h1>
-              <p className="text-xs text-stone-500 mt-0.5">
+              <p className="text-[13px] text-stone-600 mt-0.5">
                 {user?.email || 'Customer Account'} {user?.phone ? `\u2022 ${user.phone}` : ''}
               </p>
             </div>
@@ -388,11 +435,51 @@ export function CustomerAccountClient({ initialUser }: { initialUser: CustomerUs
             <StudioAdminLink variant="account" />
             <button
               onClick={handleLogout}
-              className="px-4 py-2 text-xs text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-lg transition-colors font-medium min-h-[44px]"
+              className="px-4 py-2 text-[13px] text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-lg transition-colors font-medium min-h-[44px]"
             >
               Log Out
             </button>
           </div>
+        </div>
+
+        {/* Account Hub Quick Stats & Portal Shortcuts */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" data-testid="account-overview-stats">
+          <Link
+            href="/account/orders"
+            className="bg-white border border-stone-200 hover:border-brand-maroon/40 rounded-xl p-4 transition-colors min-h-[44px]"
+          >
+            <p className="text-[12px] uppercase tracking-wider text-stone-500 font-medium">Orders</p>
+            <p className="text-xl font-serif font-semibold text-stone-900 mt-1">
+              {overviewCounts?.orders ?? orders.length}
+            </p>
+          </Link>
+          <Link
+            href="/account/size-profiles"
+            className="bg-white border border-stone-200 hover:border-brand-maroon/40 rounded-xl p-4 transition-colors min-h-[44px]"
+          >
+            <p className="text-[12px] uppercase tracking-wider text-stone-500 font-medium">Saved Sizes</p>
+            <p className="text-xl font-serif font-semibold text-stone-900 mt-1">
+              {overviewCounts?.sizeProfiles ?? 0}
+            </p>
+          </Link>
+          <Link
+            href="/account/wishlist"
+            className="bg-white border border-stone-200 hover:border-brand-maroon/40 rounded-xl p-4 transition-colors min-h-[44px]"
+          >
+            <p className="text-[12px] uppercase tracking-wider text-stone-500 font-medium">Wishlist</p>
+            <p className="text-xl font-serif font-semibold text-stone-900 mt-1">
+              {overviewCounts?.wishlist ?? 0}
+            </p>
+          </Link>
+          <Link
+            href="/account/addresses"
+            className="bg-white border border-stone-200 hover:border-brand-maroon/40 rounded-xl p-4 transition-colors min-h-[44px]"
+          >
+            <p className="text-[12px] uppercase tracking-wider text-stone-500 font-medium">Addresses</p>
+            <p className="text-xl font-serif font-semibold text-stone-900 mt-1">
+              {overviewCounts?.addresses ?? addresses.length}
+            </p>
+          </Link>
         </div>
 
         {/* NAVA Atelier Wallet Quick Summary Card */}
@@ -412,7 +499,7 @@ export function CustomerAccountClient({ initialUser }: { initialUser: CustomerUs
             </div>
             <div className="flex items-baseline gap-3">
               <span data-testid="wallet-balance" className="font-serif text-3xl sm:text-4xl font-bold text-amber-200">
-                {wallet?.balanceFormatted || '₹150.00'}
+                {wallet ? wallet.balanceFormatted : '₹0.00'}
               </span>
               <span className="text-xs text-stone-300">
                 Available Atelier Balance
@@ -1370,6 +1457,6 @@ export function CustomerAccountClient({ initialUser }: { initialUser: CustomerUs
           </div>
         )}
       </div>
-    </div>
+    </AccountShell>
   );
 }

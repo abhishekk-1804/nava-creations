@@ -1,18 +1,21 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCart } from '@/lib/cart-context';
 import { buildWhatsAppLink } from '@/lib/config';
+import { readGuestWishlist, WISHLIST_UPDATED_EVENT } from '@/lib/wishlist-client';
 import {
   ShoppingBagIcon,
   SearchIcon,
   MenuIcon,
   CloseIcon,
   ChevronRightIcon,
+  ChevronDownIcon,
   WhatsAppIcon,
   UserIcon,
+  HeartIcon,
 } from './icons';
 import { StudioAdminLink } from './studio-admin-link';
 
@@ -25,21 +28,84 @@ export function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isCustomerSignedIn, setIsCustomerSignedIn] = useState(false);
+  const [customerFirstName, setCustomerFirstName] = useState<string | null>(null);
+  const [wishlistCount, setWishlistCount] = useState<number>(0);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [studioWhatsappNumber, setStudioWhatsappNumber] = useState<string | undefined>(undefined);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const refreshHeaderState = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/session-status', {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      const data: {
+        authenticated?: boolean;
+        user?: { firstName?: string | null; name?: string | null } | null;
+        wishlistCount?: number;
+      } = res.ok ? await res.json() : { authenticated: false };
+
+      const signedIn = Boolean(data?.authenticated);
+      setIsCustomerSignedIn(signedIn);
+      const first =
+        data?.user?.firstName ||
+        (data?.user?.name ? String(data.user.name).trim().split(/\s+/)[0] : null);
+      setCustomerFirstName(first || null);
+      if (signedIn) {
+        setWishlistCount(typeof data.wishlistCount === 'number' ? data.wishlistCount : 0);
+      } else {
+        setWishlistCount(readGuestWishlist().length);
+      }
+    } catch {
+      setIsCustomerSignedIn(false);
+      setCustomerFirstName(null);
+      setWishlistCount(readGuestWishlist().length);
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    fetch('/api/auth/session-status', { method: 'GET', cache: 'no-store', credentials: 'same-origin' })
-      .then((res) => (res.ok ? res.json() : { authenticated: false }))
-      .then((data: { authenticated?: boolean }) => {
-        if (active) setIsCustomerSignedIn(Boolean(data?.authenticated));
-      })
-      .catch(() => {
-        if (active) setIsCustomerSignedIn(false);
-      });
-    return () => {
-      active = false;
+    refreshHeaderState();
+    setAccountMenuOpen(false);
+  }, [pathname, refreshHeaderState]);
+
+  useEffect(() => {
+    const onWishlistUpdated = () => {
+      refreshHeaderState();
     };
-  }, [pathname]);
+    window.addEventListener(WISHLIST_UPDATED_EVENT, onWishlistUpdated);
+    return () => window.removeEventListener(WISHLIST_UPDATED_EVENT, onWishlistUpdated);
+  }, [refreshHeaderState]);
+
+  useEffect(() => {
+    fetch('/api/settings', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.settings?.whatsappDisplay) {
+          setStudioWhatsappNumber(data.settings.whatsappDisplay);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAccountMenuOpen(false);
+    };
+    const onClick = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onClick);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onClick);
+    };
+  }, [accountMenuOpen]);
 
   const navLinks = [
     { label: 'Shop All', href: '/shop' },
@@ -66,8 +132,8 @@ export function Header() {
           isContactPage ? 'relative' : 'sticky top-0'
         } z-40 bg-brand-ivory border-b border-brand-sand/80 shadow-sm transition-colors print:hidden`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20 gap-2 xl:gap-4">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-20 gap-1 sm:gap-2 xl:gap-4">
             {/* Mobile menu trigger */}
             <div className="flex items-center lg:hidden flex-shrink-0">
               <button
@@ -86,7 +152,7 @@ export function Header() {
                 href="/"
                 className="inline-block group focus:outline-none cursor-pointer"
               >
-                <span className="font-serif text-base sm:text-xl xl:text-2xl tracking-[0.08em] sm:tracking-[0.15em] font-medium text-brand-maroon block whitespace-nowrap group-hover:text-stone-800 transition-colors">
+                <span className="font-serif text-[15px] sm:text-xl xl:text-2xl tracking-[0.06em] sm:tracking-[0.15em] font-medium text-brand-maroon block whitespace-nowrap group-hover:text-stone-800 transition-colors">
                   NAVA CREATIONS
                 </span>
                 <span className="text-[10px] tracking-[0.24em] sm:tracking-[0.3em] uppercase text-brand-darkGold font-medium block -mt-0.5 whitespace-nowrap">
@@ -116,7 +182,7 @@ export function Header() {
             </nav>
 
             {/* Right Action Icons */}
-            <div className="flex items-center space-x-1 sm:space-x-2 flex-shrink-0">
+            <div className="flex items-center gap-0.5 sm:gap-1.5 flex-shrink-0">
               {/* Search Toggle (hidden on /contact to avoid sticky/floating search distraction) */}
               {!isContactPage && (
                 <button
@@ -130,25 +196,108 @@ export function Header() {
                 </button>
               )}
 
-              {/* Customer Account */}
+              {/* Wishlist Shortcut & Live Counter */}
               <Link
-                href="/account"
+                href="/account/wishlist"
                 prefetch={false}
-                data-testid="header-account-link"
-                data-authenticated={isCustomerSignedIn ? 'true' : 'false'}
+                data-testid="header-wishlist-link"
                 className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-stone-700 hover:text-brand-maroon hover:bg-brand-cream/80 transition-colors focus:outline-none"
-                aria-label="My Account"
-                title={isCustomerSignedIn ? 'My Account (Signed in)' : 'My Account / Sign in'}
+                aria-label="Saved Wishlist"
+                title="Saved Wishlist"
               >
-                <UserIcon className="w-5 h-5" />
-                {isCustomerSignedIn && (
+                <HeartIcon className="w-5 h-5" />
+                {wishlistCount > 0 && (
                   <span
+                    data-testid="header-wishlist-count"
                     aria-hidden="true"
-                    data-testid="header-account-active-dot"
-                    className="absolute top-2 right-2 w-2 h-2 rounded-full bg-emerald-600 ring-2 ring-brand-ivory"
-                  />
+                    className="pointer-events-none absolute top-1 right-0 inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-bold leading-none text-white transform translate-x-1/4 -translate-y-1/4 bg-brand-maroon rounded-full"
+                  >
+                    {wishlistCount}
+                  </span>
                 )}
               </Link>
+
+              {/* Customer Account + Signed-in Portal Menu */}
+              <div className="relative flex items-center" ref={accountMenuRef}>
+                <Link
+                  href="/account"
+                  prefetch={false}
+                  data-testid="header-account-link"
+                  data-authenticated={isCustomerSignedIn ? 'true' : 'false'}
+                  className="relative min-w-[44px] min-h-[44px] px-1.5 flex items-center justify-center gap-1.5 rounded-full text-stone-700 hover:text-brand-maroon hover:bg-brand-cream/80 transition-colors focus:outline-none"
+                  aria-label={
+                    isCustomerSignedIn
+                      ? `My Account${customerFirstName ? ` (${customerFirstName})` : ''}`
+                      : 'My Account'
+                  }
+                  title={isCustomerSignedIn ? 'My Account (Signed in)' : 'My Account / Sign in'}
+                >
+                  <UserIcon className="w-5 h-5 flex-shrink-0" />
+                  {isCustomerSignedIn && customerFirstName && (
+                    <span
+                      data-testid="header-account-first-name"
+                      className="hidden md:inline text-[13px] font-medium text-stone-800 max-w-[96px] truncate"
+                    >
+                      {customerFirstName}
+                    </span>
+                  )}
+                  {isCustomerSignedIn && (
+                    <span
+                      aria-hidden="true"
+                      data-testid="header-account-active-dot"
+                      className="absolute top-2 right-1.5 w-2 h-2 rounded-full bg-emerald-600 ring-2 ring-brand-ivory"
+                    />
+                  )}
+                </Link>
+
+                {isCustomerSignedIn && (
+                  <button
+                    type="button"
+                    onClick={() => setAccountMenuOpen((o) => !o)}
+                    aria-expanded={accountMenuOpen}
+                    aria-label="Toggle account shortcuts menu"
+                    data-testid="header-account-menu-trigger"
+                    className="hidden md:flex min-w-[32px] min-h-[44px] items-center justify-center rounded-full text-stone-600 hover:text-brand-maroon hover:bg-brand-cream/80 transition-colors"
+                  >
+                    <ChevronDownIcon className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {accountMenuOpen && isCustomerSignedIn && (
+                  <div
+                    data-testid="header-account-dropdown"
+                    className="absolute right-0 top-full mt-2 w-56 bg-white rounded-xl border border-brand-sand shadow-lg py-2 z-50"
+                  >
+                    <div className="px-4 py-2 border-b border-stone-100">
+                      <p className="text-[11px] uppercase tracking-wider text-stone-500 font-medium">
+                        Patron Portal
+                      </p>
+                      <p className="text-[13px] font-semibold text-stone-900 truncate">
+                        {customerFirstName || 'My Account'}
+                      </p>
+                    </div>
+                    {[
+                      { href: '/account', label: 'Overview' },
+                      { href: '/account/orders', label: 'My Orders' },
+                      { href: '/account/size-profiles', label: 'Saved Bangle Sizes' },
+                      { href: '/account/wishlist', label: `Wishlist (${wishlistCount})` },
+                      { href: '/account/addresses', label: 'Addresses' },
+                      { href: '/account/enquiries', label: 'Bridal & Bulk Enquiries' },
+                      { href: '/account/rewards', label: 'Wallet & Referrals' },
+                      { href: '/account/profile', label: 'Profile & Security' },
+                    ].map((item) => (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="block px-4 py-2 text-[13px] text-stone-700 hover:bg-brand-cream/60 hover:text-brand-maroon transition-colors"
+                      >
+                        {item.label}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               {/* Studio Admin Link (Hydrated only for signed-in Admin sessions) */}
               <StudioAdminLink variant="desktop" />
@@ -166,6 +315,7 @@ export function Header() {
                 </button>
                 {totalItems > 0 && (
                   <span
+                    data-testid="header-bag-count"
                     aria-hidden="true"
                     className="pointer-events-none absolute top-1 right-0 inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-bold leading-none text-white transform translate-x-1/4 -translate-y-1/4 bg-brand-maroon rounded-full"
                   >
@@ -244,14 +394,41 @@ export function Header() {
                   href="/account"
                   prefetch={false}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center justify-between py-3 px-3 rounded bg-brand-cream/50 hover:bg-brand-cream text-brand-maroon font-medium text-base transition-colors"
+                  className="flex items-center justify-between py-3 px-3 rounded bg-brand-cream/50 hover:bg-brand-cream text-brand-maroon font-medium text-base transition-colors min-h-[44px]"
                 >
                   <span className="flex items-center gap-2.5">
                     <UserIcon className="w-4 h-4 text-brand-maroon" />
-                    <span>{isCustomerSignedIn ? 'My Account' : 'My Account / Login'}</span>
+                    <span>
+                      {isCustomerSignedIn
+                        ? `My Account${customerFirstName ? ` (${customerFirstName})` : ''}`
+                        : 'My Account / Login'}
+                    </span>
                   </span>
                   <ChevronRightIcon className="w-4 h-4 text-brand-maroon" />
                 </Link>
+                <Link
+                  href="/account/wishlist"
+                  prefetch={false}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center justify-between py-3 px-3 rounded hover:bg-brand-cream text-stone-800 hover:text-brand-maroon text-base font-medium transition-colors min-h-[44px]"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <HeartIcon className="w-4 h-4 text-brand-maroon" />
+                    <span>Saved Wishlist ({wishlistCount})</span>
+                  </span>
+                  <ChevronRightIcon className="w-4 h-4 text-stone-400" />
+                </Link>
+                {isCustomerSignedIn && (
+                  <Link
+                    href="/account/size-profiles"
+                    prefetch={false}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-between py-3 px-3 rounded hover:bg-brand-cream text-stone-800 hover:text-brand-maroon text-base font-medium transition-colors min-h-[44px]"
+                  >
+                    <span>Saved Bangle Sizes</span>
+                    <ChevronRightIcon className="w-4 h-4 text-stone-400" />
+                  </Link>
+                )}
                 <StudioAdminLink
                   variant="mobile"
                   onNavigate={() => setMobileMenuOpen(false)}
@@ -313,10 +490,13 @@ export function Header() {
 
             <div className="pt-6 border-t border-brand-sand space-y-3">
               <a
-                href={buildWhatsAppLink('Hello NAVA Creations Bengaluru, I would like to enquire about your handcrafted accessories')}
+                href={buildWhatsAppLink(
+                  'Hello NAVA Creations Bengaluru, I would like to enquire about your handcrafted accessories',
+                  studioWhatsappNumber
+                )}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-emerald-700 text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 transition-colors shadow-sm"
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 bg-emerald-700 text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 transition-colors shadow-sm"
               >
                 <WhatsAppIcon className="w-4 h-4" />
                 <span>WhatsApp Bridal Concierge</span>

@@ -1,16 +1,11 @@
 import React from 'react';
-import { redirect } from 'next/navigation';
-import { verifyCustomerServerSession } from '@/lib/customer-auth';
+import { loadAuthenticatedAccountContext } from '@/lib/account-page-helper';
 import { CustomerAccountClient } from '@/components/account/customer-account-client';
 
 export const dynamic = 'force-dynamic';
 
 export default async function CustomerAccountPage() {
-  const session = await verifyCustomerServerSession();
-
-  if (!session) {
-    redirect('/login?redirect=%2Faccount&reauth=1');
-  }
+  const { session, counts } = await loadAuthenticatedAccountContext('/account');
 
   return (
     <CustomerAccountClient
@@ -21,6 +16,7 @@ export default async function CustomerAccountPage() {
         phone: session.phone,
         role: session.role,
       }}
+      initialCounts={counts}
     />
   );
 }
