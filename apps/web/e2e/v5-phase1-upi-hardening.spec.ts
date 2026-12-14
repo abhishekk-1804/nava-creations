@@ -182,7 +182,7 @@ test.describe('Phase 1 — UPI Payment Hardening, Canonical QR, Collision Preser
         expect(stdParams.get('pn')).toBe('NAVA Studio & Atelier');
         expect(stdParams.get('cu')).toBe('INR');
         expect(stdParams.get('am')).toBe((ord1.totalPaise / 100).toFixed(2));
-        expect(stdParams.get('tn')).toBe(`NAVA-${ord1.orderNumber}`);
+        expect(stdParams.get('tn')).toBe(ord1.orderNumber);
         expect(stdParams.has('mc')).toBe(false);
         expect(stdParams.has('mode')).toBe(false);
         expect(stdParams.has('orgid')).toBe(false);

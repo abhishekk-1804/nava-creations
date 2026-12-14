@@ -36,14 +36,14 @@ test.describe('Sprint 2J.1: Sovereign India-First Payment & Commerce Integration
 
     expect(orderResult.amountPaise).toBe(349900);
     expect(orderResult.amountRupees).toBe('3499.00');
-    expect(orderResult.orderReferenceTag).toBe('NAVA-ORD-2026-BLR01');
+    expect(orderResult.orderReferenceTag).toBe('NAV-ORD-2026-BLR01');
     expect(orderResult.upiIntentUrl).toContain('upi://pay?');
     expect(orderResult.upiIntentUrl).toContain('pa=');
     expect(orderResult.upiIntentUrl).toContain('am=3499.00');
     expect(orderResult.upiIntentUrl).toContain('cu=INR');
     expect(orderResult.status).toBe('AWAITING_PAYMENT_VERIFICATION');
     expect(orderResult.customerState).toBe('AWAITING_PAYMENT');
-    expect(orderResult.instructions).toContain('NAVA-ORD-2026-BLR01');
+    expect(orderResult.instructions).toContain('NAV-ORD-2026-BLR01');
   });
 
   test('P.2: Rejects non-positive or non-integer order amounts', () => {

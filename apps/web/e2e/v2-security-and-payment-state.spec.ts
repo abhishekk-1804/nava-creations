@@ -755,9 +755,9 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     const timerText1 = await countdownBanner.innerText();
     expect(timerText1).toMatch(/(10|11):[0-5]\d/);
 
-    // Payment details collapsed & no vendor jargon anywhere
-    await expect(page.locator('[data-testid="payment-details-toggle"]')).toBeVisible();
-    await expect(page.locator('text=Beneficiary UPI ID')).toBeHidden();
+    // Redundant accordion removed in Part 1 luxury checkout cleanup; inline Payment Note visible & no vendor jargon anywhere
+    await expect(page.locator('[data-testid="payment-details-toggle"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="payment-note-value"]')).toBeVisible();
     await expect(page.locator('[data-testid="delayed-utr-nudge"]')).toBeVisible();
     const pageText = await page.locator('body').innerText();
     expect(pageText).not.toContain('Fast2SMS');

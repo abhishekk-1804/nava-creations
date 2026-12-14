@@ -165,8 +165,8 @@ test.describe('NAVA V3 Section 6 — B2B, Event Gifting, Private Saree Uploads &
       await custPage.click('[data-testid="accept-quote-submit-btn"]');
 
       await expect(custPage).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
-      orderNumber = (await custPage.locator('h1:has-text("Order NAV-")').innerText())
-        .replace('Order ', '')
+      orderNumber = (await custPage.locator('[data-testid="order-number-value"]').innerText())
+        .replace(/^Order Number:\s*/i, '')
         .trim();
 
       // Bank transfer instructions displayed; timeline remains hidden until payment verified

@@ -68,6 +68,48 @@ export function buildVerifiedCreditKey(verifiedTransactionId: string): string {
  * Mode 2 (`VERIFIED_MERCHANT`):
  *   Appends only genuinely configured verified merchant parameters (never fabricated values).
  */
+function stripControlChars(value: string): string {
+  return value.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+}
+
+function stripUnsafeMerchantNameChars(value: string): string {
+  // Keep `&` for business names like "NAVA Creations & Studio" (encoded safely as %26),
+  // while stripping control chars and `=?#` delimiters.
+  return stripControlChars(value).replace(/[=?#]/g, '').trim();
+}
+
+function stripUnsafeNoteChars(value: string): string {
+  // Strip ASCII control characters and UPI query/URI delimiters (&=?#) from payment notes.
+  return stripControlChars(value).replace(/[&=?#]/g, '').trim();
+}
+
+/**
+ * RFC 3986 percent-encoding (`%20` for spaces, never `+`, plus escaping `!'()*`).
+ */
+export function encodeRfc3986Component(value: string): string {
+  const sanitized = stripControlChars(String(value ?? ''));
+  return encodeURIComponent(sanitized).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
+/**
+ * Canonical single-prefix UPI payment note (`tn`) for an order number without creating `NAVA-NAV-...`.
+ */
+export function normalizeUpiReferenceNote(orderNumber: string, explicitNote?: string | null): string {
+  const rawExplicit = explicitNote ? stripUnsafeNoteChars(explicitNote) : '';
+  if (rawExplicit) {
+    const collapsed = rawExplicit.replace(/^NAVA-(?=NAV-)/i, '');
+    return collapsed.slice(0, 35);
+  }
+  const safeOrderSuffix = stripUnsafeNoteChars(orderNumber).replace(/[^A-Za-z0-9-]/g, '');
+  const collapsed = safeOrderSuffix.replace(/^NAVA-(?=NAV-)/i, '');
+  if (!collapsed) return 'NAV-ORDER';
+  const normalized = /^NAV-/i.test(collapsed) ? `NAV-${collapsed.slice(4)}` : `NAV-${collapsed}`;
+  return normalized.slice(0, 35);
+}
+
 export function buildUpiPaymentUri(input: BuildUpiPaymentUriInput): {
   upiUri: string;
   queryString: string;
@@ -90,10 +132,9 @@ export function buildUpiPaymentUri(input: BuildUpiPaymentUriInput): {
 
   const mode: UpiAccountMode =
     input.upiMode === 'VERIFIED_MERCHANT' ? 'VERIFIED_MERCHANT' : 'STANDARD_VPA';
-  const cleanName = (input.merchantName || 'NAVA CREATIONS').trim().slice(0, 80) || 'NAVA CREATIONS';
+  const cleanName = stripUnsafeMerchantNameChars(input.merchantName || 'NAVA CREATIONS').slice(0, 80) || 'NAVA CREATIONS';
   const amountRupees = (input.amountPaise / 100).toFixed(2);
-  const safeOrderSuffix = cleanOrderNum.replace(/[^A-Za-z0-9-]/g, '');
-  const orderReferenceTag = (input.note || `NAVA-${safeOrderSuffix}`).trim().slice(0, 35);
+  const orderReferenceTag = normalizeUpiReferenceNote(cleanOrderNum, input.note);
 
   const pairs: Array<[string, string]> = [
     ['pa', cleanVpa],
@@ -109,7 +150,8 @@ export function buildUpiPaymentUri(input: BuildUpiPaymentUriInput): {
     if (cleanAcqMode && /^[A-Za-z0-9]{1,8}$/.test(cleanAcqMode)) {
       pairs.push(['mode', cleanAcqMode]);
     }
-    const cleanTr = (input.transactionRef || safeOrderSuffix).trim().slice(0, 35);
+    const safeTrOrder = stripUnsafeNoteChars(cleanOrderNum).replace(/[^A-Za-z0-9-]/g, '');
+    const cleanTr = stripUnsafeNoteChars(input.transactionRef || safeTrOrder).slice(0, 35);
     if (cleanTr) {
       pairs.push(['tr', cleanTr]);
     }
@@ -117,9 +159,13 @@ export function buildUpiPaymentUri(input: BuildUpiPaymentUriInput): {
 
   pairs.push(['am', amountRupees], ['cu', 'INR'], ['tn', orderReferenceTag]);
 
-  // Preserve literal '@' inside validated `pa=` while cleanly percent-encoding all parameter values via encodeURIComponent.
+  // Preserve literal '@' inside validated `pa=` while RFC 3986 encoding all parameters (%20 for spaces, no '+').
   const encodedQuery = pairs
-    .map(([key, val]) => (key === 'pa' ? `pa=${val}` : `${encodeURIComponent(key)}=${encodeURIComponent(val)}`))
+    .map(([key, val]) =>
+      key === 'pa'
+        ? `pa=${encodeRfc3986Component(val).replace(/%40/g, '@')}`
+        : `${encodeRfc3986Component(key)}=${encodeRfc3986Component(val)}`
+    )
     .join('&');
 
   const upiUri = `upi://pay?${encodedQuery}`;

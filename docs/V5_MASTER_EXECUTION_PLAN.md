@@ -262,3 +262,59 @@ Used across sizing utilities (`apps/web/lib/bangle-sizing.ts`), Phase 2 Saved Ba
 ### Phase-Specific Acceptance Criteria
 - **Phase 0**: Git/branch verified, baseline executed & recorded, master plan preserved & updated, no unapproved edits.
 - **Phase 1**: Canonical UPI builder supporting `STANDARD_VPA` (clean `pa/pn/am/cu/tn`, zero fabricated MCC/mode/orgid) & `VERIFIED_MERCHANT`, Admin config & immutable snapshots, honest `/orders/[orderNumber]` copy, QR + Copy UPI ID + Copy Exact Amount + Copy Order Reference + Open UPI App + fallback text visible at `390px`/`430px` with toast feedback, UTR form expanded by default (`inputMode="numeric"`, `maxLength={12}`), `DUPLICATE_RRN_COLLISION` evidence preservation + admin resolution panel + strict single bank-credit DB lock, `Late (Post-Hold)` preserved, direct customer cancellation blocked (`HTTP 409`) + race-safe lock + cancellation request flow, backup/scratch-twice migration verified, all unit + Playwright + Gate B RLS/build/audit checks green, committed on `feat/nava-v2`, **STOP**.
+
+
+---
+
+## V5 Checkout Payment De-Slop, Order Security Hardening & Gateway Contract (Audit & Execution Plan)
+
+*Appended after inspecting codebase at `feat/nava-v2` HEAD `53cec25` against `nava_gateb_test`.*
+
+### 1. Root-Cause Audit Findings
+1. **Doubled `NAVA-NAV-...` Payment Note Prefix & Non-Canonical Encoding**:
+   - `packages/domain/src/payment/upi-uri.ts` constructs `\`NAVA-\${safeOrderSuffix}\`` even when `orderNumber` already begins with `NAV-`, producing `tn=NAVA-NAV-...`.
+   - `apps/web/components/orders/order-detail-client.tsx` and `apps/web/components/checkout/live-upi-modal.tsx` also hardcode `NAVA-${orderNumber}` in display/QR helpers.
+   - URL encoding currently preserves spaces via `encodeURIComponent` (`%20`), which must be formalized with explicit RFC 3986 escaping (`!'()*` percent-encoded, control chars `\u0000-\u001F\u007F` and `&=?#` stripped, no double encoding, no `+`).
+2. **Checkout Payment UX Clutter & Premature "Placed" Copy (`/orders/[orderNumber]`)**:
+   - Header currently renders `"Order {order.orderNumber}"` and `"Placed on ... • Handcrafted in Bengaluru"` even when a UPI order is unpaid.
+   - Missing 3-step indicator (`1. Details ✓ → 2. Complete Payment → 3. Studio Verification`) for unpaid orders.
+   - Desktop renders a dead `Open UPI App to Pay` button, a bulky 3-button copy row, a redundant `<details data-testid="payment-details-toggle">` accordion, and a standalone white `Customer Action Bar` card between the header and payment card.
+3. **Order & Tracking Security Gaps**:
+   - `apps/web/lib/order-service.ts` (`generateGuestAccessToken` / `verifyGuestAccessToken`) uses deterministic HMAC over `orderNumber + createdAt` without DB storage, hash lookup, expiry, revocation, or scope (`FULL` vs `TRACK_READ`).
+   - `apps/web/app/api/orders/[orderNumber]/cancel/route.ts` and `return-request/route.ts` permit unauthenticated requests supplying raw matching `phone` or `email` in the JSON body (IDOR / contact-enumeration risk).
+   - `apps/web/app/api/orders/track-lookup/route.ts` verifies raw `phone`/`email` equality without OTP, distinguishes missing vs unverified orders (`404` vs `403`), and exposes `shippingAddress` + `claimedUtr` / `verifiedTransactionId`.
+   - Missing dedicated `/api/orders/[orderNumber]/invoice` endpoint and CSRF `Origin` / `Sec-Fetch-Site` validation on cookie-authorized order mutations.
+   - Checkout lacks a session-first stock-hoarding cap (`userId` / signed `nava_checkout_sid` cookie / normalized contact capped at max 3 concurrent `PENDING` holds, while raising raw IP burst allowance for shared Indian NAT).
+
+### 2. Exact Files to Modify & Add
+- **Part 1 (UPI Encoding & Luxury Payment UX — Commit 1)**:
+  - `packages/domain/src/payment/upi-uri.ts` (`encodeRfc3986Component`, `normalizeUpiReferenceNote`, canonical single `NAV-` prefix)
+  - `packages/domain/tests/upi-uri.test.ts`
+  - `apps/web/lib/payment-service.ts`
+  - `apps/web/components/checkout/live-upi-modal.tsx`
+  - `apps/web/components/orders/order-detail-client.tsx` (device-aware QR/UPI layout, inline copies, honest 5-stage lifecycle & 3-step bar, remove redundant accordion & toolbar)
+  - `apps/web/e2e/commerce-foundation.spec.ts`, `payment-integration.spec.ts`, `v3-real-upi-config.spec.ts`, `v2-security-and-payment-state.spec.ts`, `upi-notifications-and-parallel-tracking.spec.ts` (updated strictly for clean `NAV-` note & honest header copy)
+- **Part 2 (Security Hardening, Migration, Track OTP & Gateway Contract — Commit 2)**:
+  - `packages/db/prisma/schema.prisma` & `packages/db/prisma/migrations/2026121401_v5_guest_capabilities_and_reservation_session/`
+  - `packages/domain/src/payment/gateway-contract.ts`, `packages/domain/src/index.ts`, `packages/domain/tests/gateway-contract.test.ts`, `docs/PAYMENT_GATEWAY_CONTRACT.md`
+  - `apps/web/lib/order-access.ts` (DB-backed SHA-256 `GuestOrderCapability`, `FULL` vs `TRACK_READ` scopes, CSRF same-origin helper, fail-closed `401`/`403`)
+  - `apps/web/lib/order-service.ts` (issue random 32-byte guest capability token hashed in DB, enforce session-first active hold cap of 3, remove deterministic token acceptance)
+  - `apps/web/lib/inventory-reservation-service.ts` (persist `checkoutSessionKey` on `InventoryReservation`)
+  - `apps/web/app/api/orders/route.ts`, `apps/web/app/api/orders/[orderNumber]/**`, `apps/web/app/api/orders/[orderNumber]/invoice/route.ts`
+  - `apps/web/app/api/orders/track-lookup/route.ts` & `apps/web/app/track/page.tsx` (`ORDER_TRACK` 6-digit OTP verification, anti-enumeration parity, redacted tracking response, `TRACK_READ` cookie)
+  - `apps/web/app/api/payments/create-intent/route.ts`, `apps/web/app/orders/[orderNumber]/page.tsx`, `apps/web/components/orders/order-access-gate.tsx`, `apps/web/next.config.mjs` (confirm security headers)
+  - `apps/web/e2e/v5-checkout-security-and-ux.spec.ts` + targeted security E2E updates + `docs/APPLY_TO_REAL_DB.md`, `docs/V5_FINAL_STATUS.md`, `docs/V5_FINAL_ACCEPTANCE.md`, `docs/MANUAL_TEST_PLAN.md`
+
+### 3. Schema Migration & Rollback Plan (`2026121401_v5_guest_capabilities_and_reservation_session`)
+- **Forward**:
+  - Create `guest_order_capabilities` (`id`, `orderId` FK `CASCADE`, `tokenHash` UNIQUE, `scope` `TEXT`, `expiresAt`, `revokedAt`, `createdAt`; index `(orderId, scope)`) with `ENABLE ROW LEVEL SECURITY` and `nava_app_all` policy matching existing V5 tables.
+  - Add `checkoutSessionKey` (`TEXT`, indexed) to `inventory_reservations`.
+- **Rollback**:
+  - Drop `inventory_reservations` index & column `checkoutSessionKey`; drop policy, triggers/indexes, and `guest_order_capabilities` table cleanly.
+- **Safety Gate**: Back up `nava_gateb_test` to `D:\nava-db-backup\`, verify backup archive, run forward + rollback twice on isolated scratch DB before applying to `nava_gateb_test`.
+
+### 4. Security Threat Model & Regression Risks
+- **Order IDOR / Enumeration**: Enforced fail-closed `401`/`403` before leaking order existence or PII; raw phone/email mutations eliminated; `/track` uses hashed OTP with uniform anti-enumeration responses.
+- **Token Theft / Replay**: CSPRNG 32-byte tokens stored only as SHA-256 digests (`guest_order_capabilities`); per-order `HttpOnly` cookies never appear in URLs, JSON bodies, or logs; CSRF origin validation protects cookie-based mutations.
+- **Unpaid Inventory DoS vs Shared Indian NAT**: Capping active `PENDING` holds per `userId`/`nava_checkout_sid`/contact (max 3) stops scripted hoarding loops (`429 + Retry-After`) without blocking multi-buyer Wi-Fi/carrier NATs.
+- **Regression Watchlist**: Legacy E2E specs asserting `tn=NAVA-NAV-...`, `Order NAV-` header before payment, `404` instead of `401` on unauthorized API reads, or 1-step `/track` contact lookup must be updated cleanly with documented justification and zero assertion weakening.

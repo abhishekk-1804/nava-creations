@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckIcon, AlertCircleIcon } from '@/components/icons';
+import { normalizeUpiReferenceNote } from '@nava/domain';
 
 export interface LiveUpiModalProps {
   isOpen: boolean;
@@ -261,7 +262,7 @@ export function LiveUpiModal({
                     </div>
                     <div>
                       <span className="text-stone-600 block uppercase tracking-wider text-xs font-semibold">Transfer Reference</span>
-                      <span className="font-mono font-bold text-stone-900 select-all">NAVA-{orderNumber}</span>
+                      <span className="font-mono font-bold text-stone-900 select-all">{normalizeUpiReferenceNote(orderNumber)}</span>
                     </div>
                   </div>
                 </div>

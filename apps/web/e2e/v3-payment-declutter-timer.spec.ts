@@ -73,11 +73,11 @@ test.describe('NAVA V3 Section 2 — Payment Page Declutter, Calm Timer & Return
       await expect(page.locator('[data-testid="utr-submission-section"]')).toBeVisible();
       await expect(page.locator('[data-testid="modal-utr-input"]')).toBeVisible();
 
-      // 3. Discreet Need Help? + Copy UPI ID + collapsed Payment Details present
+      // 3. Discreet Need Help? + Copy UPI ID + redundant payment-details-toggle removed in Part 1 UX cleanup
       await expect(page.locator('[data-testid="whatsapp-help-btn"]')).toContainText('Need Help?');
       await expect(page.locator('[data-testid="copy-upi-id-btn"]')).toBeVisible();
-      await expect(page.locator('[data-testid="payment-details-toggle"]')).toBeVisible();
-      await expect(page.locator('text=Beneficiary UPI ID')).toBeHidden();
+      await expect(page.locator('[data-testid="payment-details-toggle"]')).toHaveCount(0);
+      await expect(page.locator('[data-testid="payment-note-value"]')).toBeVisible();
 
       // 4. Advance order createdAt >= 120s -> delayed-utr-nudge banner appears cleanly
       await prisma.order.update({

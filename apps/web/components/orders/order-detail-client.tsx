@@ -13,6 +13,7 @@ import {
   CloseIcon,
   PrinterIcon,
   SparklesIcon,
+  CopyIcon,
 } from '@/components/icons';
 import QRCode from 'qrcode';
 import { buildWhatsAppLink, CONFIG } from '@/lib/config';
@@ -23,6 +24,7 @@ import { humanizeOrderStatus } from '@/lib/human-labels';
 import { trackFunnelEvent } from '@/lib/analytics';
 import {
   buildUpiPaymentUri,
+  normalizeUpiReferenceNote,
   normalizeUtrReference,
   isValidNumericRrn,
   OrderStateMachine,
@@ -452,11 +454,19 @@ export function OrderDetailClient({
     setTimeout(() => setCopiedAmount(false), 2000);
   };
 
+  const paymentNoteTag = useMemo(
+    () =>
+      normalizeUpiReferenceNote(
+        order?.orderNumber || orderNumber,
+        canonicalUpi?.orderReferenceTag || upiIntent?.orderReferenceTag
+      ),
+    [order?.orderNumber, orderNumber, canonicalUpi?.orderReferenceTag, upiIntent?.orderReferenceTag]
+  );
+
   const handleCopyOrderReferenceTag = () => {
-    const refTag = canonicalUpi?.orderReferenceTag || upiIntent?.orderReferenceTag || `NAVA-${orderNumber}`;
-    navigator.clipboard?.writeText(refTag).catch(() => {});
+    navigator.clipboard?.writeText(paymentNoteTag).catch(() => {});
     setCopiedOrderRef(true);
-    showCopyToast(`Order reference ${refTag} copied`);
+    showCopyToast(`Payment note ${paymentNoteTag} copied`);
     setTimeout(() => setCopiedOrderRef(false), 2000);
   };
 
@@ -762,46 +772,131 @@ export function OrderDetailClient({
       </nav>
 
       {/* Header Banner */}
-      <div className="bg-white rounded-xl border border-stone-200 p-6 sm:p-8 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-serif text-2xl sm:text-3xl font-medium text-stone-900">
-              Order {order.orderNumber}
-            </h1>
-            <button
-              type="button"
-              onClick={handleCopyOrderId}
-              data-testid="copy-order-id-btn"
-              className="px-2.5 py-1 text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-md border border-stone-300 font-medium transition-colors"
-            >
-              {copiedOrder ? 'Copied!' : 'Copy ID'}
-            </button>
-            <span
-              data-testid="order-status-badge"
-              className={`text-xs px-2.5 py-1 rounded-full font-semibold tracking-wide ${
-                order.status === 'CANCELLED' || isFailed
-                  ? 'bg-red-100 text-red-900 border border-red-200'
-                  : isPaymentVerified || order.status === 'PAYMENT_CONFIRMED' || order.status === 'PROCESSING'
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : isUnderReview
-                  ? 'bg-amber-100 text-amber-900'
-                  : 'bg-stone-100 text-stone-800'
-              }`}
-            >
-              {isUnderReview ? 'Payment Under Verification' : humanizeOrderStatus(order.status)}
+      <div className="bg-white rounded-xl border border-stone-200 p-6 sm:p-8 shadow-sm space-y-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-2">
+            {isPaid || isCod ? (
+              <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <h1 className="font-serif text-2xl sm:text-3xl font-medium text-stone-900">
+                    Order {order.orderNumber}
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={handleCopyOrderId}
+                    data-testid="copy-order-id-btn"
+                    aria-label="Copy Order Number"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 text-[13px] bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg border border-stone-300 font-medium transition-colors"
+                  >
+                    <CopyIcon className="w-3.5 h-3.5" />
+                    <span>{copiedOrder ? 'Copied' : 'Copy ID'}</span>
+                  </button>
+                  <span
+                    data-testid="order-status-badge"
+                    className={`text-xs px-2.5 py-1 rounded-full font-semibold tracking-wide ${
+                      order.status === 'CANCELLED' || isFailed
+                        ? 'bg-red-100 text-red-900 border border-red-200'
+                        : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    {humanizeOrderStatus(order.status)}
+                  </span>
+                </div>
+                <p className="text-[13px] text-stone-600">
+                  Placed on {formatIndianDate(order.createdAt, { dateStyle: 'long' })} &bull; Handcrafted in Bengaluru
+                </p>
+              </>
+            ) : (
+              <>
+                <h1 className="font-serif text-2xl sm:text-3xl font-medium text-stone-900">
+                  {order.status === 'CANCELLED'
+                    ? 'Order Cancelled'
+                    : isUnderReview
+                    ? 'Payment Under Verification'
+                    : isFailed
+                    ? 'Payment Reference Not Confirmed'
+                    : isAmountMismatch
+                    ? 'Payment Amount Mismatch'
+                    : isPaidLate
+                    ? 'Late Payment Under Review'
+                    : isExpired
+                    ? 'Reservation Hold Expired'
+                    : 'Complete Payment to Confirm Order'}
+                </h1>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span
+                    data-testid="order-number-value"
+                    className="text-[13px] font-medium text-stone-700"
+                  >
+                    Order Number:{' '}
+                    <span className="font-mono font-semibold text-stone-900 select-all">
+                      {order.orderNumber}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyOrderId}
+                    data-testid="copy-order-id-btn"
+                    aria-label="Copy Order Number"
+                    className="inline-flex items-center gap-1 min-h-[44px] px-2.5 py-1 text-[13px] bg-stone-50 hover:bg-stone-100 text-stone-700 rounded-lg border border-stone-200 font-medium transition-colors"
+                  >
+                    <CopyIcon className="w-3.5 h-3.5" />
+                    <span>{copiedOrder ? 'Copied' : 'Copy'}</span>
+                  </button>
+                  <span
+                    data-testid="order-status-badge"
+                    className={`text-xs px-2.5 py-1 rounded-full font-semibold tracking-wide ${
+                      order.status === 'CANCELLED' || isFailed
+                        ? 'bg-red-100 text-red-900 border border-red-200'
+                        : isUnderReview
+                        ? 'bg-amber-100 text-amber-900'
+                        : 'bg-stone-100 text-stone-800'
+                    }`}
+                  >
+                    {isUnderReview ? 'Payment Under Verification' : humanizeOrderStatus(order.status)}
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="text-left md:text-right">
+            <span className="text-[13px] text-stone-500 block">Total Amount</span>
+            <span className="font-serif text-2xl font-bold text-brand-maroon">
+              {formatPrice(order.totalPaise)}
             </span>
           </div>
-          <p className="text-xs text-stone-600">
-            Placed on {formatIndianDate(order.createdAt, { dateStyle: 'long' })} &bull; Handcrafted in Bengaluru
-          </p>
         </div>
 
-        <div className="text-left md:text-right">
-          <span className="text-xs text-stone-500 block">Total Amount</span>
-          <span className="font-serif text-2xl font-bold text-brand-maroon">
-            {formatPrice(order.totalPaise)}
-          </span>
-        </div>
+        {!isPaid && !isCod && order.status !== 'CANCELLED' && (
+          <nav
+            aria-label="Payment steps"
+            data-testid="payment-step-indicator"
+            className="pt-4 border-t border-stone-100 flex flex-wrap items-center gap-2 sm:gap-4 text-[13px]"
+          >
+            <span className="inline-flex items-center gap-1.5 font-medium text-emerald-800">
+              <span>1. Details</span>
+              <CheckIcon className="w-3.5 h-3.5 text-emerald-700" />
+            </span>
+            <ChevronRightIcon className="w-3.5 h-3.5 text-stone-400" />
+            <span
+              className={`inline-flex items-center gap-1.5 font-semibold ${
+                isUnderReview ? 'text-emerald-800' : 'text-brand-maroon'
+              }`}
+            >
+              <span>2. Complete Payment</span>
+              {isUnderReview && <CheckIcon className="w-3.5 h-3.5 text-emerald-700" />}
+            </span>
+            <ChevronRightIcon className="w-3.5 h-3.5 text-stone-400" />
+            <span
+              className={`inline-flex items-center gap-1.5 font-medium ${
+                isUnderReview ? 'text-brand-maroon font-semibold' : 'text-stone-500'
+              }`}
+            >
+              <span>3. Studio Verification</span>
+            </span>
+          </nav>
+        )}
       </div>
 
       {copyToastMsg && (
@@ -851,79 +946,6 @@ export function OrderDetailClient({
           <span>{returnSuccess}</span>
         </div>
       )}
-
-      {/* Customer Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-white rounded-xl border border-stone-200 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={waHelpUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="whatsapp-help-btn"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-semibold transition-colors min-h-[40px]"
-          >
-            <WhatsAppIcon className="w-4 h-4 text-emerald-600" />
-            <span>{isPaymentVerified ? 'Need Help with This Order?' : 'Need Help?'}</span>
-          </a>
-
-          {canShowOrderReceipt && (
-            <button
-              type="button"
-              data-testid="print-invoice-btn"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-stone-50 hover:bg-stone-100 text-stone-800 border border-stone-300 rounded-lg text-xs font-semibold transition-colors min-h-[40px]"
-            >
-              <PrinterIcon className="w-4 h-4 text-stone-600" />
-              <span>Download / Print Order Receipt</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {isCancellable && (
-            <button
-              type="button"
-              data-testid="cancel-order-btn"
-              onClick={() => {
-                setCancelError(null);
-                setShowCancelModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[13px] font-semibold transition-colors min-h-[44px]"
-            >
-              <span>Cancel Order</span>
-            </button>
-          )}
-
-          {canRequestCancellation && !order.cancellationRequestedAt && (
-            <button
-              type="button"
-              data-testid="request-cancellation-btn"
-              onClick={() => {
-                setCancelRequestError(null);
-                setCancelRequestReason('');
-                setShowCancelRequestModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-[13px] font-semibold transition-colors min-h-[44px]"
-            >
-              <span>Request Cancellation</span>
-            </button>
-          )}
-
-          {isReturnable && (
-            <button
-              type="button"
-              data-testid="request-return-btn"
-              onClick={() => {
-                setReturnError(null);
-                setShowReturnModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-brand-cream hover:bg-brand-sand text-brand-maroon border border-brand-sand rounded-lg text-xs font-semibold transition-colors min-h-[40px]"
-            >
-              <span>Request Size Exchange / Return</span>
-            </button>
-          )}
-        </div>
-      </div>
 
       {/* Cancel Order Modal */}
       {showCancelModal && (
@@ -1700,7 +1722,7 @@ export function OrderDetailClient({
                       <p className="leading-relaxed text-stone-700">
                         Transfer exact amount{' '}
                         <strong className="text-brand-maroon">{formatPrice(order.totalPaise)}</strong> using reference{' '}
-                        <span className="font-mono font-bold">NAVA-{order.orderNumber}</span>, then share the 12-digit UTR/reference below so our team can verify bank credit.
+                        <span className="font-mono font-bold">{paymentNoteTag}</span>, then share the 12-digit UPI Reference / RRN below so our team can verify bank credit.
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-3.5 rounded-lg border border-stone-200">
                         <div>
@@ -1730,45 +1752,9 @@ export function OrderDetailClient({
                     </div>
                   ) : (
                   <div className="bg-brand-cream/60 rounded-xl border border-brand-sand/70 p-4 sm:p-5 space-y-4">
-                    {/* C3 & C4: QR Code + Honest Verification Copy visible across ALL viewports (including 390px and 430px mobile) */}
-                    <div className="flex flex-col md:flex-row items-center justify-between gap-5">
-                      <div className="space-y-2 text-[13px] text-stone-700 max-w-md w-full">
-                        <p className="font-semibold text-sm text-stone-900">
-                          Pay via UPI QR or UPI ID ({formatPrice(activePayablePaise)})
-                        </p>
-                        <p className="leading-relaxed" data-testid="honest-payment-instructions">
-                          {order.paymentInstructionSnapshot?.upiInstructions ||
-                            upiIntent?.upiInstructions ||
-                            studioSettings.upiInstructions ||
-                            'Pay using the UPI QR code or UPI ID below. After completing your payment, enter your 12-digit UPI reference number (RRN). Our Bengaluru studio verifies payments against its bank records.'}
-                          {studioSettings.underReviewEtaText
-                            ? ` Verification usually takes ${studioSettings.underReviewEtaText}.`
-                            : ''}{' '}
-                          <span className="font-medium text-stone-900">
-                            A submitted reference number is not confirmed payment.
-                          </span>
-                        </p>
-                      </div>
-                      <div className="flex flex-col items-center justify-center p-3 bg-white rounded-lg border border-stone-200 text-center flex-shrink-0">
-                        {upiIntent?.qrDataUrl || clientQrDataUrl ? (
-                          /* eslint-disable-next-line @next/next/no-img-element */
-                          <img
-                            src={upiIntent?.qrDataUrl || clientQrDataUrl}
-                            alt="UPI payment QR code"
-                            data-testid="upi-qr-image"
-                            className="w-40 h-40 rounded-lg"
-                          />
-                        ) : (
-                          <div className="w-40 h-40 bg-stone-50 border border-stone-200 rounded flex items-center justify-center text-[13px] text-stone-500">
-                            Generating QR...
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Unified Open UPI App Button + Mobile 1-Tap App Launchers */}
+                    {/* Mobile-only 1-tap UPI app launcher (hidden on desktop to prevent dead desktop button) */}
                     {canonicalUpi ? (
-                      <div className="space-y-2.5">
+                      <div className="md:hidden space-y-2.5">
                         <a
                           href={upiIntent?.upiUri || canonicalUpi.upiUri}
                           data-testid="open-upi-app-btn"
@@ -1778,7 +1764,7 @@ export function OrderDetailClient({
                           Open UPI App to Pay {formatPrice(activePayablePaise)}
                         </a>
 
-                        <div className="md:hidden space-y-2" data-testid="mobile-open-upi-apps">
+                        <div className="space-y-2" data-testid="mobile-open-upi-apps">
                           <div className="grid grid-cols-2 gap-2">
                             <a
                               href={upiIntent?.appDeepLinks?.gpay || canonicalUpi.appDeepLinks.gpay}
@@ -1810,7 +1796,7 @@ export function OrderDetailClient({
                               onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'bhim', orderNumber: order.orderNumber })}
                               className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-emerald-700 text-white rounded-lg text-[13px] font-semibold hover:bg-emerald-800"
                             >
-                              Other UPI App
+                              BHIM / Other UPI
                             </a>
                           </div>
                         </div>
@@ -1824,106 +1810,121 @@ export function OrderDetailClient({
                       </div>
                     )}
 
-                    {/* Manual Payment Fallback Guidance + 3 Accessible Copy Controls */}
-                    <div className="space-y-3 pt-2 border-t border-brand-sand/70 text-[13px]">
-                      <p className="text-stone-700 leading-relaxed" data-testid="upi-manual-fallback-copy">
-                        If your UPI app blocks direct payment links, copy the UPI ID and exact amount, complete your payment manually, and enter your reference number below.
-                      </p>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-white p-3 rounded-lg border border-stone-200">
-                        <div className="min-w-0">
-                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">UPI ID</span>
-                          <span className="font-mono font-semibold text-stone-900 text-[13px] break-all select-all">
-                            {activeUpiVpa || 'Not configured'}
-                          </span>
-                        </div>
-                        <div className="min-w-0">
-                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">Exact Amount</span>
-                          <span className="font-mono font-bold text-brand-maroon text-[13px] select-all">
-                            {formatPrice(activePayablePaise)}
-                          </span>
-                        </div>
-                        <div className="min-w-0">
-                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">Order Reference</span>
-                          <span className="font-mono font-semibold text-stone-900 text-[13px] break-all select-all">
-                            {canonicalUpi?.orderReferenceTag || `NAVA-${order.orderNumber}`}
-                          </span>
-                        </div>
+                    {/* Primary Desktop Focal QR + Mobile Manual Fallback QR */}
+                    <div className="flex flex-col md:flex-row items-center justify-between gap-5">
+                      <div className="flex flex-col items-center justify-center p-3.5 bg-white rounded-xl border border-stone-200 text-center flex-shrink-0 shadow-xs">
+                        {upiIntent?.qrDataUrl || clientQrDataUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={upiIntent?.qrDataUrl || clientQrDataUrl}
+                            alt="UPI payment QR code"
+                            data-testid="upi-qr-image"
+                            className="w-44 h-44 rounded-lg"
+                          />
+                        ) : (
+                          <div className="w-44 h-44 bg-stone-50 border border-stone-200 rounded flex items-center justify-center text-[13px] text-stone-500">
+                            Generating QR...
+                          </div>
+                        )}
+                        <span className="mt-2 text-[13px] font-medium text-stone-700 max-w-[200px]">
+                          Scan with GPay, PhonePe, Paytm, or BHIM on your phone
+                        </span>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <button
-                          type="button"
-                          data-testid="copy-upi-id-btn"
-                          disabled={!activeUpiVpa}
-                          onClick={handleCopyUpiId}
-                          className="min-h-[44px] px-3 py-2 bg-white hover:bg-stone-50 disabled:opacity-50 border border-stone-300 rounded-lg text-[13px] font-semibold text-stone-800 transition-colors"
-                        >
-                          {copiedUpiId ? 'UPI ID Copied!' : 'Copy UPI ID'}
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="copy-upi-amount-btn"
-                          onClick={handleCopyExactAmount}
-                          className="min-h-[44px] px-3 py-2 bg-white hover:bg-stone-50 border border-stone-300 rounded-lg text-[13px] font-semibold text-stone-800 transition-colors"
-                        >
-                          {copiedAmount ? 'Amount Copied!' : 'Copy Exact Amount'}
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="copy-order-ref-btn"
-                          onClick={handleCopyOrderReferenceTag}
-                          className="min-h-[44px] px-3 py-2 bg-white hover:bg-stone-50 border border-stone-300 rounded-lg text-[13px] font-semibold text-stone-800 transition-colors"
-                        >
-                          {copiedOrderRef ? 'Reference Copied!' : 'Copy Order Reference'}
-                        </button>
+                      {/* Clean Manual Details + Compact Inline Copy Icons */}
+                      <div className="flex-1 w-full space-y-3 text-[13px] text-stone-700">
+                        <div className="space-y-1">
+                          <p className="font-semibold text-sm text-stone-900">
+                            Pay {formatPrice(activePayablePaise)} via UPI
+                          </p>
+                          <p className="leading-relaxed" data-testid="honest-payment-instructions">
+                            {order.paymentInstructionSnapshot?.upiInstructions ||
+                              upiIntent?.upiInstructions ||
+                              studioSettings.upiInstructions ||
+                              'Pay using the UPI QR code or UPI ID below. After completing your payment, enter your 12-digit UPI reference number (RRN). Our Bengaluru studio verifies payments against its bank records.'}
+                            {studioSettings.underReviewEtaText
+                              ? ` Verification usually takes ${studioSettings.underReviewEtaText}.`
+                              : ''}{' '}
+                            <span className="font-medium text-stone-900">
+                              A submitted reference number is not confirmed payment.
+                            </span>
+                          </p>
+                        </div>
+
+                        <div className="bg-white rounded-xl border border-stone-200 divide-y divide-stone-100">
+                          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                            <div className="min-w-0">
+                              <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">
+                                UPI ID
+                              </span>
+                              <span className="font-mono font-semibold text-stone-900 text-[13px] break-all select-all">
+                                {activeUpiVpa || 'Not configured'}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              data-testid="copy-upi-id-btn"
+                              aria-label="Copy UPI ID"
+                              disabled={!activeUpiVpa}
+                              onClick={handleCopyUpiId}
+                              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 bg-stone-50 hover:bg-stone-100 disabled:opacity-50 border border-stone-200 rounded-lg text-[13px] font-medium text-stone-800 flex-shrink-0 transition-colors"
+                            >
+                              <CopyIcon className="w-3.5 h-3.5" />
+                              <span>{copiedUpiId ? 'Copied' : 'Copy'}</span>
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                            <div className="min-w-0">
+                              <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">
+                                Exact Amount
+                              </span>
+                              <span className="font-mono font-bold text-brand-maroon text-[13px] select-all">
+                                {formatPrice(activePayablePaise)}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              data-testid="copy-upi-amount-btn"
+                              aria-label="Copy Exact Amount"
+                              onClick={handleCopyExactAmount}
+                              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 bg-stone-50 hover:bg-stone-100 border border-stone-200 rounded-lg text-[13px] font-medium text-stone-800 flex-shrink-0 transition-colors"
+                            >
+                              <CopyIcon className="w-3.5 h-3.5" />
+                              <span>{copiedAmount ? 'Copied' : 'Copy'}</span>
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                            <div className="min-w-0">
+                              <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">
+                                Payment Note
+                              </span>
+                              <span
+                                data-testid="payment-note-value"
+                                className="font-mono font-semibold text-stone-900 text-[13px] break-all select-all"
+                              >
+                                {paymentNoteTag}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              data-testid="copy-order-ref-btn"
+                              aria-label="Copy Payment Note"
+                              onClick={handleCopyOrderReferenceTag}
+                              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 bg-stone-50 hover:bg-stone-100 border border-stone-200 rounded-lg text-[13px] font-medium text-stone-800 flex-shrink-0 transition-colors"
+                            >
+                              <CopyIcon className="w-3.5 h-3.5" />
+                              <span>{copiedOrderRef ? 'Copied' : 'Copy'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <p className="text-[13px] text-stone-600 leading-relaxed" data-testid="upi-manual-fallback-copy">
+                          If your UPI app blocks direct links, copy the UPI ID, exact amount, and payment note above, complete payment manually, then enter your 12-digit UPI Reference / RRN below.
+                        </p>
                       </div>
                     </div>
-
-                    {/* Collapsed Secondary Merchant Details Accordion */}
-                    <details
-                      data-testid="payment-details-toggle"
-                      className="border-t border-brand-sand/70 pt-3 text-[13px] group"
-                    >
-                      <summary className="font-semibold text-stone-700 hover:text-stone-900 cursor-pointer flex items-center justify-between list-none py-1 min-h-[44px]">
-                        <span>Payment details (UPI ID &amp; reference)</span>
-                        <span className="text-stone-400 group-open:rotate-180 transition-transform">&#9660;</span>
-                      </summary>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3">
-                        <div>
-                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">
-                            Beneficiary UPI ID
-                          </span>
-                          <span className="font-mono font-bold text-stone-900 text-[13px] select-all">
-                            {activeUpiVpa || 'Not configured'}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">
-                            Payee Name
-                          </span>
-                          <span className="font-medium text-stone-800">
-                            {activeMerchantName}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">
-                            Exact Payable Amount
-                          </span>
-                          <span className="font-serif font-bold text-brand-maroon text-base">
-                            {formatPrice(activePayablePaise)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[11px] uppercase tracking-wider text-stone-500 block font-semibold">
-                            Order Remarks Tag
-                          </span>
-                          <span className="font-mono bg-white px-2 py-0.5 rounded border border-stone-200 text-stone-700 font-semibold select-all">
-                            {canonicalUpi?.orderReferenceTag || `NAVA-${order.orderNumber}`}
-                          </span>
-                        </div>
-                      </div>
-                    </details>
                   </div>
                   )}
 
@@ -2082,6 +2083,75 @@ export function OrderDetailClient({
                 <span>AWB / Reference: <span className="font-mono font-bold">{order.courierAwb}</span></span>
               </div>
             )}
+
+            {/* Subtle Secondary Order Actions inside Summary Card */}
+            <div className="border-t border-stone-100 pt-3 flex flex-wrap items-center gap-2">
+              <a
+                href={waHelpUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="whatsapp-help-btn"
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 bg-stone-50 hover:bg-stone-100 text-stone-800 border border-stone-200 rounded-lg text-[13px] font-medium transition-colors"
+              >
+                <WhatsAppIcon className="w-4 h-4 text-emerald-700" />
+                <span>{isPaymentVerified ? 'Need Help? Order Support' : 'Need Help? Chat on WhatsApp'}</span>
+              </a>
+
+              {canShowOrderReceipt && (
+                <button
+                  type="button"
+                  data-testid="print-invoice-btn"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 bg-stone-50 hover:bg-stone-100 text-stone-800 border border-stone-200 rounded-lg text-[13px] font-medium transition-colors"
+                >
+                  <PrinterIcon className="w-4 h-4 text-stone-600" />
+                  <span>Download / Print Order Receipt</span>
+                </button>
+              )}
+
+              {isCancellable && (
+                <button
+                  type="button"
+                  data-testid="cancel-order-btn"
+                  onClick={() => {
+                    setCancelError(null);
+                    setShowCancelModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 text-rose-700 hover:bg-rose-50 border border-stone-200 rounded-lg text-[13px] font-medium transition-colors"
+                >
+                  <span>{isCod || isPaid ? 'Cancel Order' : 'Cancel reservation'}</span>
+                </button>
+              )}
+
+              {canRequestCancellation && !order.cancellationRequestedAt && (
+                <button
+                  type="button"
+                  data-testid="request-cancellation-btn"
+                  onClick={() => {
+                    setCancelRequestError(null);
+                    setCancelRequestReason('');
+                    setShowCancelRequestModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 text-amber-900 hover:bg-amber-50 border border-amber-200 rounded-lg text-[13px] font-medium transition-colors"
+                >
+                  <span>Request Cancellation</span>
+                </button>
+              )}
+
+              {isReturnable && (
+                <button
+                  type="button"
+                  data-testid="request-return-btn"
+                  onClick={() => {
+                    setReturnError(null);
+                    setShowReturnModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 bg-brand-cream hover:bg-brand-sand text-brand-maroon border border-brand-sand rounded-lg text-[13px] font-medium transition-colors"
+                >
+                  <span>Request Size Exchange / Return</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {isPaymentVerified && (
@@ -2107,8 +2177,8 @@ export function OrderDetailClient({
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-full bg-brand-maroon text-brand-gold flex items-center justify-center flex-shrink-0 text-xl shadow-sm">
-              ✨
+            <div className="w-12 h-12 rounded-full bg-brand-maroon text-brand-gold flex items-center justify-center flex-shrink-0 shadow-sm">
+              <SparklesIcon className="w-5 h-5" />
             </div>
             <div>
               <h3 className="font-serif text-lg font-bold text-stone-900">

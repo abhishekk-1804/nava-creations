@@ -140,9 +140,9 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
     const submitBtn = page.locator('[data-testid="checkout-submit-btn"], button:has-text("Confirm & Place Order")');
     await submitBtn.click();
 
-    // Should land on order tracking page
+    // Should land on order payment/tracking page
     await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
-    await expect(page.locator('h1:has-text("Order NAV-")')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="order-number-value"]')).toContainText('NAV-', { timeout: 10000 });
 
     // Temporarily set alreadyPaidDelaySeconds=0 for immediate manual UTR UI submission without mutating order.createdAt
     const { PrismaClient } = require('@prisma/client');

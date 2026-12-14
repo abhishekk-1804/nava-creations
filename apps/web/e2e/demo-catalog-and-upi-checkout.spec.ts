@@ -131,12 +131,11 @@ test.describe('NAVA CREATIONS — Navigation Routes, Demo Catalog & End-to-End U
     const submitBtn = page.locator('[data-testid="checkout-submit-btn"], button:has-text("Confirm & Place Order")');
     await submitBtn.click();
 
-    // 4. Verify landing on order confirmation page (/orders/NAV-...)
+    // 4. Verify landing on order payment/confirmation page (/orders/NAV-...)
     await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
-    const orderHeading = page.locator('h1:has-text("Order NAV-")');
-    await expect(orderHeading).toBeVisible({ timeout: 10000 });
-    const orderTitle = await orderHeading.innerText();
-    const orderNumber = orderTitle.replace('Order ', '').trim();
+    const orderNumberLoc = page.locator('[data-testid="order-number-value"]');
+    await expect(orderNumberLoc).toBeVisible({ timeout: 10000 });
+    const orderNumber = (await orderNumberLoc.innerText()).replace(/^Order Number:\s*/i, '').trim();
     expect(orderNumber).toMatch(/^NAV-/);
 
     // Temporarily set alreadyPaidDelaySeconds=0 for immediate manual UTR UI test without mutating order.createdAt

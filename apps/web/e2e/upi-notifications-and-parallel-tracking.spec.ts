@@ -112,8 +112,9 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
     // Submit via single primary CTA -> lands on /orders/[orderNumber]
     await page.click('[data-testid="checkout-submit-btn"]');
     await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
-    const headingText = await page.locator('h1:has-text("Order NAV-")').innerText();
-    orderNumber = headingText.replace('Order ', '').trim();
+    const orderNumberLoc = page.locator('[data-testid="order-number-value"]');
+    await expect(orderNumberLoc).toBeVisible({ timeout: 10000 });
+    orderNumber = (await orderNumberLoc.innerText()).replace(/^Order Number:\s*/i, '').trim();
 
     // Verify Google Pay deep link exists in DOM (hidden on desktop >= 768px, visible on mobile) and QR is visible on desktop
     const gpayLink = page.locator('[data-testid="gpay-deep-link"]');
@@ -122,7 +123,7 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
     expect(href).toContain('tez://upi/pay');
     expect(href).toContain('pa=nava.creations@bharatpe');
     expect(href).toContain('cu=INR');
-    expect(href).toContain(`tn=${encodeURIComponent(`NAVA-${orderNumber}`)}`);
+    expect(href).toContain(`tn=${encodeURIComponent(orderNumber)}`);
     expect(href).toContain('am=1.00');
 
     const qrImage = page.locator('[data-testid="upi-qr-image"]');

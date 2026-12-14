@@ -100,8 +100,8 @@ test.describe('NAVA V3 Section 5 — Real UPI Configuration & Dynamic QR Only', 
         await custPage.click('[data-testid="checkout-submit-btn"]');
 
         await expect(custPage).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
-        const orderNumber = (await custPage.locator('h1:has-text("Order NAV-")').innerText())
-          .replace('Order ', '')
+        const orderNumber = (await custPage.locator('[data-testid="order-number-value"]').innerText())
+          .replace(/^Order Number:\s*/i, '')
           .trim();
 
         // Mobile view displays 1-tap UPI links bound strictly to atelier.nava@okicici & orderNumber
@@ -110,7 +110,7 @@ test.describe('NAVA V3 Section 5 — Real UPI Configuration & Dynamic QR Only', 
         const gpayHref = (await gpay.getAttribute('href')) || '';
         expect(gpayHref).toContain('pa=atelier.nava@okicici');
         expect(gpayHref).toContain('pn=NAVA%20BENGALURU');
-        expect(gpayHref).toContain(`tn=${encodeURIComponent(`NAVA-${orderNumber}`)}`);
+        expect(gpayHref).toContain(`tn=${encodeURIComponent(orderNumber)}`);
         expect(gpayHref).toContain('cu=INR');
         // Standard UPI VPA mode must never fabricate merchant parameters (`mc`, `mode`, `orgid`, `sign`)
         expect(gpayHref).not.toContain('mc=');

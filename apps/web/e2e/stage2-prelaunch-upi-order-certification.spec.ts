@@ -118,12 +118,11 @@ test.describe('STAGE 2 — PRE-LAUNCH CERTIFICATION: End-to-End UPI Checkout & O
     const submitBtn = page.locator('[data-testid="checkout-submit-btn"], button:has-text("Confirm & Place Order")');
     await submitBtn.click();
 
-    // Land on order tracking page
+    // Land on order payment page
     await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
-    const orderHeading = page.locator('h1:has-text("Order NAV-")');
-    await expect(orderHeading).toBeVisible({ timeout: 10000 });
-    const orderTitle = await orderHeading.innerText();
-    const orderNumber = orderTitle.replace('Order ', '').trim();
+    const orderNumberLoc = page.locator('[data-testid="order-number-value"]');
+    await expect(orderNumberLoc).toBeVisible({ timeout: 10000 });
+    const orderNumber = (await orderNumberLoc.innerText()).replace(/^Order Number:\s*/i, '').trim();
     expect(orderNumber).toMatch(/^NAV-/);
 
     // Temporarily set alreadyPaidDelaySeconds=0 for immediate manual UTR UI submission without pushing order off /admin/orders page 1

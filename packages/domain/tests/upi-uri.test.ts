@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildUpiPaymentUri,
+  encodeRfc3986Component,
+  normalizeUpiReferenceNote,
   normalizeUtrReference,
   isValidNumericRrn,
   buildVerifiedCreditKey,
@@ -19,7 +21,7 @@ describe('Canonical UPI Payment URI Builder & RRN Helpers', () => {
 
     expect(result.upiMode).toBe('STANDARD_VPA');
     expect(result.amountRupees).toBe('3499.50');
-    expect(result.orderReferenceTag).toBe('NAVA-NAV-ABC123456');
+    expect(result.orderReferenceTag).toBe('NAV-ABC123456');
     expect(result.upiUri.startsWith('upi://pay?')).toBe(true);
 
     const parsed = new URLSearchParams(result.queryString);
@@ -27,7 +29,7 @@ describe('Canonical UPI Payment URI Builder & RRN Helpers', () => {
     expect(parsed.get('pn')).toBe('NAVA Creations & Studio');
     expect(parsed.get('am')).toBe('3499.50');
     expect(parsed.get('cu')).toBe('INR');
-    expect(parsed.get('tn')).toBe('NAVA-NAV-ABC123456');
+    expect(parsed.get('tn')).toBe('NAV-ABC123456');
 
     // Never invent merchant parameters in standard mode
     expect(parsed.has('mc')).toBe(false);
@@ -98,5 +100,33 @@ describe('Canonical UPI Payment URI Builder & RRN Helpers', () => {
     expect(isValidNumericRrn('43128911009A')).toBe(false);
     expect(isValidNumericRrn('12345')).toBe(false);
     expect(buildVerifiedCreditKey(' utr-431289110099 ')).toBe('BANKCREDIT:UTR-431289110099');
+  });
+
+  it('uses RFC 3986 %20 encoding without +, never double-prefix NAVA-NAV-, and sanitizes parameter injection', () => {
+    expect(encodeRfc3986Component("NAVA Studio! (Bengaluru)")).toBe('NAVA%20Studio%21%20%28Bengaluru%29');
+    expect(encodeRfc3986Component('NAVA Studio')).not.toContain('+');
+
+    expect(normalizeUpiReferenceNote('NAV-ABC123456')).toBe('NAV-ABC123456');
+    expect(normalizeUpiReferenceNote('NAVA-NAV-ABC123456')).toBe('NAV-ABC123456');
+    expect(normalizeUpiReferenceNote('NAV-1', 'NAVA-NAV-XYZ99')).toBe('NAV-XYZ99');
+    expect(normalizeUpiReferenceNote('ORD-2026-BLR-88')).toBe('NAV-ORD-2026-BLR-88');
+
+    const injected = buildUpiPaymentUri({
+      upiVpa: 'studio@okaxis',
+      merchantName: "NAVA Studio\r\nJewels=Fake?pa=bad@upi#frag!",
+      amountPaise: 250000,
+      orderNumber: 'NAV-99887766',
+      note: 'NAV-99887766&am=1.00=hack?#\n',
+    });
+
+    expect(injected.queryString).not.toContain('+');
+    expect(injected.queryString).not.toContain('%2520');
+    expect(injected.queryString).toContain('%20');
+    expect(injected.queryString).toContain('NAVA%20StudioJewelsFake');
+    const parsed = new URLSearchParams(injected.queryString);
+    expect(parsed.get('am')).toBe('2500.00');
+    expect(parsed.get('pa')).toBe('studio@okaxis');
+    expect(parsed.get('tn')).toBe('NAV-99887766am1.00hack');
+    expect(parsed.get('tn')).not.toContain('NAVA-NAV-');
   });
 });

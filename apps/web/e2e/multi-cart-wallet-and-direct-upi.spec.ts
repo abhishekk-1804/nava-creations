@@ -232,11 +232,11 @@ test.describe.serial('NAVA Creations — Multi-Item Cart, Atelier Wallet & Direc
     await expect(submitBtn).toBeVisible();
     await submitBtn.click();
 
-    // Lands on /orders/[orderNumber] pending screen with QR & UTR accordion
+    // Lands on /orders/[orderNumber] pending payment screen with QR & UTR input
     await expect(page).toHaveURL(/\/orders\/NAV-/, { timeout: 15000 });
-    const orderHeading = page.locator('h1:has-text("Order NAV-")');
-    await expect(orderHeading).toBeVisible({ timeout: 10000 });
-    const createdOrderNumber = (await orderHeading.innerText()).replace('Order ', '').trim();
+    const orderNumberLoc = page.locator('[data-testid="order-number-value"]');
+    await expect(orderNumberLoc).toBeVisible({ timeout: 10000 });
+    const createdOrderNumber = (await orderNumberLoc.innerText()).replace(/^Order Number:\s*/i, '').trim();
 
     // Verify UTR form is visible and expanded immediately, while delayed-utr-nudge appears after alreadyPaidDelaySeconds (C5)
     await expect(page.locator('[data-testid="modal-utr-input"]')).toBeVisible({ timeout: 10000 });
