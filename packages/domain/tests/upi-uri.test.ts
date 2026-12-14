@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildUpiPaymentUri,
+  buildUpiAppIntentUrls,
   encodeRfc3986Component,
   normalizeUpiReferenceNote,
   normalizeUtrReference,
@@ -43,10 +44,21 @@ describe('Canonical UPI Payment URI Builder & RRN Helpers', () => {
     expect(result.queryString).not.toContain('%40');
 
     // QR and app deep links share the exact canonical query string
+    const explicitLinks = buildUpiAppIntentUrls(result.queryString);
+    expect(result.appDeepLinks).toEqual(explicitLinks);
     expect(result.appDeepLinks.genericUpi).toBe(result.upiUri);
     expect(result.appDeepLinks.gpay).toBe(`tez://upi/pay?${result.queryString}`);
     expect(result.appDeepLinks.phonepe).toBe(`phonepe://pay?${result.queryString}`);
     expect(result.appDeepLinks.paytm).toBe(`paytmmp://pay?${result.queryString}`);
+    expect(result.appDeepLinks.bhim).toBe(result.upiUri);
+    for (const uri of Object.values(result.appDeepLinks)) {
+      expect(uri).not.toContain('+');
+      expect(uri).toContain('%20');
+      expect(uri).toContain('tn=NAV-ABC123456');
+      expect(uri).not.toContain('mc=');
+      expect(uri).not.toContain('orgid=');
+      expect(uri).not.toContain('sign=');
+    }
   });
 
   it('builds VERIFIED_MERCHANT URI with configured merchant params and never invents unconfigured fields', () => {

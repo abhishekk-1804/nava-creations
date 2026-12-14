@@ -318,3 +318,33 @@ Used across sizing utilities (`apps/web/lib/bangle-sizing.ts`), Phase 2 Saved Ba
 - **Token Theft / Replay**: CSPRNG 32-byte tokens stored only as SHA-256 digests (`guest_order_capabilities`); per-order `HttpOnly` cookies never appear in URLs, JSON bodies, or logs; CSRF origin validation protects cookie-based mutations.
 - **Unpaid Inventory DoS vs Shared Indian NAT**: Capping active `PENDING` holds per `userId`/`nava_checkout_sid`/contact (max 3) stops scripted hoarding loops (`429 + Retry-After`) without blocking multi-buyer Wi-Fi/carrier NATs.
 - **Regression Watchlist**: Legacy E2E specs asserting `tn=NAVA-NAV-...`, `Order NAV-` header before payment, `404` instead of `401` on unauthorized API reads, or 1-step `/track` contact lookup must be updated cleanly with documented justification and zero assertion weakening.
+
+
+---
+
+## V5 Mobile UPI Launchers, Human Payment UX & Multi-Channel Transactional Notifications (Execution Plan)
+
+*Appended after inspecting codebase at `feat/nava-v2` HEAD `77c275a` against `nava_gateb_test`.*
+
+### 1. Audit Summary
+1. **UPI Intent & Payment Screen (`upi-uri.ts`, `order-detail-client.tsx`)**:
+   - `buildUpiPaymentUri` already builds `appDeepLinks` (`genericUpi`, `gpay`, `phonepe`, `paytm`, `bhim`) using RFC 3986 `%20` encoding and single `NAV-` `tn` note. We will export `buildUpiAppIntentUrls` cleanly and surface crisp mobile-only **Pay with UPI App (₹X)** + **GPay / PhonePe / Paytm / BHIM** launchers (`< 768px`) while keeping ALL mobile redirect buttons and mobile-only fallback helper copy hidden on desktop (`>= 768px`).
+   - Replace dense legalistic payment copy with 3 warm steps and friendly Indian UTR terminology (`Enter 12-Digit UTR / UPI Transaction ID` + app hint), and move `Shipping Destination` into the desktop right column directly under `Order Breakdown`.
+2. **Existing Notification Infrastructure (`notification-service.ts`, `email-service.ts`, `whatsapp-concierge.ts`, `nodemailer`)**:
+   - `nodemailer` (`^10.6.1`) is already installed. `NotificationService` currently logs to `audit_logs` (`ORDER_NOTIFICATION`) across 4 legacy events (`ORDER_CONFIRMED`, `SHIPMENT_DISPATCHED`, `ORDER_CANCELLED`, `DELIVERY_CARE_REVIEW`) and lacks lifecycle triggers for `ORDER_CREATED_UPI_PENDING`, `PAYMENT_UTR_SUBMITTED`, `PAYMENT_REJECTED`, `ORDER_DELIVERED`, and `CANCELLATION_REQUESTED`, plus lacks a dedicated DB delivery table with unique idempotency constraint, honest `SKIPPED_UNCONFIGURED` status, India DLT SMS adapter, and Admin Order Detail resend/inspection UI.
+
+### 2. Exact Files to Modify & Add
+- **Part 1 (`Commit 1`)**:
+  - `packages/domain/src/payment/upi-uri.ts` & `packages/domain/tests/upi-uri.test.ts`
+  - `apps/web/components/orders/order-detail-client.tsx`
+- **Part 2 (`Commit 2`)**:
+  - `packages/db/prisma/schema.prisma` & `packages/db/prisma/migrations/2026121402_v5_notification_deliveries/` (+ `rollback.sql`, RLS `nava_app_all`, `verify-gateb-roles-and-rls.js`, `docs/APPLY_TO_REAL_DB.md`)
+  - `apps/web/lib/notification-templates.ts` (pure HTML/text email, WhatsApp Meta/fallback, and <160-char DLT SMS builders + masking helpers — zero raw capability tokens or unmasked UTRs; safe `/track?order=<orderNumber>` links)
+  - `apps/web/lib/notification-service.ts` (Resend, SMTP/Gmail `nodemailer`, Meta WhatsApp Cloud API, MSG91/Generic DLT SMS adapters; DB-backed `notification_deliveries` persistence with unique `idempotency_key`; honest `SENT | FAILED | SKIPPED_UNCONFIGURED | TEST_CAPTURED`)
+  - `apps/web/lib/order-service.ts`, `apps/web/app/api/orders/[orderNumber]/cancel-request/route.ts`, `apps/web/app/api/orders/[orderNumber]/cancel/route.ts`, `apps/web/app/api/orders/[orderNumber]/payment-status/route.ts`, `apps/web/app/api/orders/track-lookup/route.ts`, `apps/web/app/track/page.tsx` (`?order=` query prefill)
+  - `apps/web/app/api/admin/orders/[id]/resend-notification/route.ts`, `apps/web/components/admin/admin-order-notifications-card.tsx`, `apps/web/app/admin/orders/[id]/page.tsx`, `apps/web/components/admin/admin-payments-client.tsx`, `apps/web/app/api/admin/settings/route.ts`, `apps/web/components/admin/admin-settings-client.tsx`
+  - `.env.example`, `docs/NOTIFICATION_SETUP.md`, unit tests (`apps/web/lib/__tests__/notification-templates.test.ts` or `packages/domain/tests/`), E2E spec `apps/web/e2e/v5-upi-redirects-and-notifications.spec.ts`, `docs/screenshots/v5-payment-notifications/`, `docs/V5_FINAL_STATUS.md`, `docs/V5_FINAL_ACCEPTANCE.md`, `docs/MANUAL_TEST_PLAN.md`
+
+### 3. Security, Privacy & Migration Safety
+- **Zero Token / PII Leakage**: All outbound templates & `payloadPreview` columns mask phones/emails/UTRs (`••••••••1234`), never include `guestAccessToken`, raw capability tokens, `?token=`, or credentials, and route links cleanly to `/track?order=<orderNumber>` or `/account`.
+- **DB Safety**: Backup `nava_gateb_test` -> `D:\nava-db-backup\`, scratch-test forward + RLS + rollback twice before `prisma migrate deploy`, update `verify-gateb-roles-and-rls.js` (43 RLS policies).

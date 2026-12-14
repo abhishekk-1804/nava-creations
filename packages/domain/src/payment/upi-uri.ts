@@ -169,13 +169,7 @@ export function buildUpiPaymentUri(input: BuildUpiPaymentUriInput): {
     .join('&');
 
   const upiUri = `upi://pay?${encodedQuery}`;
-  const appDeepLinks: UpiAppDeepLinks = {
-    gpay: `tez://upi/pay?${encodedQuery}`,
-    phonepe: `phonepe://pay?${encodedQuery}`,
-    paytm: `paytmmp://pay?${encodedQuery}`,
-    bhim: upiUri,
-    genericUpi: upiUri,
-  };
+  const appDeepLinks = buildUpiAppIntentUrls(encodedQuery);
 
   return {
     upiUri,
@@ -184,5 +178,19 @@ export function buildUpiPaymentUri(input: BuildUpiPaymentUriInput): {
     orderReferenceTag,
     upiMode: mode,
     appDeepLinks,
+  };
+}
+
+/**
+ * Builds canonical app-specific UPI intent URIs from an already RFC 3986 encoded query string.
+ */
+export function buildUpiAppIntentUrls(encodedQuery: string): UpiAppDeepLinks {
+  const genericUpi = `upi://pay?${encodedQuery}`;
+  return {
+    gpay: `tez://upi/pay?${encodedQuery}`,
+    phonepe: `phonepe://pay?${encodedQuery}`,
+    paytm: `paytmmp://pay?${encodedQuery}`,
+    bhim: genericUpi,
+    genericUpi,
   };
 }

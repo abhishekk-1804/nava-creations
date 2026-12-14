@@ -1761,7 +1761,7 @@ export function OrderDetailClient({
                     </div>
                   ) : (
                   <div className="bg-brand-cream/60 rounded-xl border border-brand-sand/70 p-4 sm:p-5 space-y-4">
-                    {/* Mobile-only 1-tap UPI app launcher (hidden on desktop to prevent dead desktop button) */}
+                    {/* Mobile-only 1-tap UPI app launcher (hidden on desktop >= 768px) */}
                     {canonicalUpi ? (
                       <div className="md:hidden space-y-2.5">
                         <a
@@ -1770,44 +1770,42 @@ export function OrderDetailClient({
                           onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'generic', orderNumber: order.orderNumber })}
                           className="w-full min-h-[44px] flex items-center justify-center px-4 py-2.5 bg-brand-maroon hover:bg-brand-deepMaroon text-white rounded-lg text-[13px] font-semibold transition-colors"
                         >
-                          Open UPI App to Pay {formatPrice(activePayablePaise)}
+                          Pay with UPI App ({formatPrice(activePayablePaise)})
                         </a>
 
-                        <div className="space-y-2" data-testid="mobile-open-upi-apps">
-                          <div className="grid grid-cols-2 gap-2">
-                            <a
-                              href={upiIntent?.appDeepLinks?.gpay || canonicalUpi.appDeepLinks.gpay}
-                              data-testid="gpay-deep-link"
-                              onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'gpay', orderNumber: order.orderNumber })}
-                              className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-stone-900 text-white rounded-lg text-[13px] font-semibold hover:bg-stone-800"
-                            >
-                              Google Pay
-                            </a>
-                            <a
-                              href={upiIntent?.appDeepLinks?.phonepe || canonicalUpi.appDeepLinks.phonepe}
-                              data-testid="phonepe-deep-link"
-                              onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'phonepe', orderNumber: order.orderNumber })}
-                              className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-purple-700 text-white rounded-lg text-[13px] font-semibold hover:bg-purple-800"
-                            >
-                              PhonePe
-                            </a>
-                            <a
-                              href={upiIntent?.appDeepLinks?.paytm || canonicalUpi.appDeepLinks.paytm}
-                              data-testid="paytm-deep-link"
-                              onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'paytm', orderNumber: order.orderNumber })}
-                              className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-blue-600 text-white rounded-lg text-[13px] font-semibold hover:bg-blue-700"
-                            >
-                              Paytm
-                            </a>
-                            <a
-                              href={upiIntent?.appDeepLinks?.bhim || canonicalUpi.appDeepLinks.bhim}
-                              data-testid="bhim-deep-link"
-                              onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'bhim', orderNumber: order.orderNumber })}
-                              className="min-h-[44px] flex items-center justify-center px-3 py-2 bg-emerald-700 text-white rounded-lg text-[13px] font-semibold hover:bg-emerald-800"
-                            >
-                              BHIM / Other UPI
-                            </a>
-                          </div>
+                        <div className="flex flex-wrap gap-2" data-testid="mobile-open-upi-apps">
+                          <a
+                            href={upiIntent?.appDeepLinks?.gpay || canonicalUpi.appDeepLinks.gpay}
+                            data-testid="gpay-deep-link"
+                            onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'gpay', orderNumber: order.orderNumber })}
+                            className="flex-1 min-w-[74px] min-h-[44px] flex items-center justify-center px-3 py-2 bg-stone-900 text-white rounded-lg text-[13px] font-semibold hover:bg-stone-800"
+                          >
+                            GPay
+                          </a>
+                          <a
+                            href={upiIntent?.appDeepLinks?.phonepe || canonicalUpi.appDeepLinks.phonepe}
+                            data-testid="phonepe-deep-link"
+                            onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'phonepe', orderNumber: order.orderNumber })}
+                            className="flex-1 min-w-[74px] min-h-[44px] flex items-center justify-center px-3 py-2 bg-purple-700 text-white rounded-lg text-[13px] font-semibold hover:bg-purple-800"
+                          >
+                            PhonePe
+                          </a>
+                          <a
+                            href={upiIntent?.appDeepLinks?.paytm || canonicalUpi.appDeepLinks.paytm}
+                            data-testid="paytm-deep-link"
+                            onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'paytm', orderNumber: order.orderNumber })}
+                            className="flex-1 min-w-[74px] min-h-[44px] flex items-center justify-center px-3 py-2 bg-blue-600 text-white rounded-lg text-[13px] font-semibold hover:bg-blue-700"
+                          >
+                            Paytm
+                          </a>
+                          <a
+                            href={upiIntent?.appDeepLinks?.bhim || canonicalUpi.appDeepLinks.bhim}
+                            data-testid="bhim-deep-link"
+                            onClick={() => trackFunnelEvent('upi_intent_clicked', { app: 'bhim', orderNumber: order.orderNumber })}
+                            className="flex-1 min-w-[74px] min-h-[44px] flex items-center justify-center px-3 py-2 bg-emerald-700 text-white rounded-lg text-[13px] font-semibold hover:bg-emerald-800"
+                          >
+                            BHIM
+                          </a>
                         </div>
                       </div>
                     ) : (
@@ -1842,21 +1840,25 @@ export function OrderDetailClient({
 
                       {/* Clean Manual Details + Compact Inline Copy Icons */}
                       <div className="flex-1 w-full space-y-3 text-[13px] text-stone-700">
-                        <div className="space-y-1">
+                        <div className="space-y-2" data-testid="honest-payment-instructions">
                           <p className="font-semibold text-sm text-stone-900">
-                            Pay {formatPrice(activePayablePaise)} via UPI
+                            How to complete payment
                           </p>
-                          <p className="leading-relaxed" data-testid="honest-payment-instructions">
-                            {order.paymentInstructionSnapshot?.upiInstructions ||
-                              upiIntent?.upiInstructions ||
-                              studioSettings.upiInstructions ||
-                              'Pay using the UPI QR code or UPI ID below. After completing your payment, enter your 12-digit UPI reference number (RRN). Our Bengaluru studio verifies payments against its bank records.'}
-                            {studioSettings.underReviewEtaText
-                              ? ` Verification usually takes ${studioSettings.underReviewEtaText}.`
-                              : ''}{' '}
-                            <span className="font-medium text-stone-900">
-                              A submitted reference number is not confirmed payment.
-                            </span>
+                          <ol className="space-y-1 text-[13px] text-stone-700 leading-relaxed">
+                            <li>
+                              <strong className="text-stone-900">1. Pay {formatPrice(activePayablePaise)}</strong> via QR scan
+                              <span className="md:hidden"> or UPI app above</span>
+                            </li>
+                            <li>
+                              <strong className="text-stone-900">2. Copy the 12-digit UTR / UPI Transaction ID</strong> from your payment receipt
+                            </li>
+                            <li>
+                              <strong className="text-stone-900">3. Enter it below</strong> &mdash; our Bengaluru studio confirms within{' '}
+                              {studioSettings.underReviewEtaText || '2–4 business hours'}
+                            </li>
+                          </ol>
+                          <p className="text-[13px] text-stone-600">
+                            Your order is confirmed once our studio verifies your payment. A submitted reference number is not confirmed payment.
                           </p>
                         </div>
 
@@ -1929,8 +1931,8 @@ export function OrderDetailClient({
                           </div>
                         </div>
 
-                        <p className="text-[13px] text-stone-600 leading-relaxed" data-testid="upi-manual-fallback-copy">
-                          If your UPI app blocks direct links, copy the UPI ID, exact amount, and payment note above, complete payment manually, then enter your 12-digit UPI Reference / RRN below.
+                        <p className="md:hidden text-[13px] text-stone-600 leading-relaxed" data-testid="upi-manual-fallback-copy">
+                          If your UPI app blocks direct links, copy the UPI ID and amount above, pay manually, and enter your 12-digit UTR below.
                         </p>
                       </div>
                     </div>
@@ -1953,7 +1955,7 @@ export function OrderDetailClient({
                       className="border-t border-stone-200 pt-4 space-y-3"
                     >
                       <h3 className="text-sm font-semibold text-stone-900">
-                        Submit Your 12-Digit UPI Reference Number (RRN / UTR)
+                        Enter 12-Digit UTR / UPI Transaction ID
                       </h3>
 
                       {utrSuccessMsg && (
@@ -1973,8 +1975,8 @@ export function OrderDetailClient({
                       )}
 
                       <form onSubmit={handleSubmitUtr} noValidate className="space-y-3">
-                        <label htmlFor="upi-utr-input" className="block text-[13px] text-stone-700">
-                          Find the 12-digit numeric UPI Transaction ID / RRN in your UPI app payment receipt and enter it below:
+                        <label htmlFor="upi-utr-input" className="block text-[13px] text-stone-600">
+                          GPay: UPI Transaction ID &middot; PhonePe: UTR &middot; Paytm: UPI Ref No
                         </label>
                         <div className="flex flex-col sm:flex-row gap-2">
                           <input
@@ -1990,7 +1992,7 @@ export function OrderDetailClient({
                               setUtrErrorMsg(null);
                               setUtrInput(e.target.value);
                             }}
-                            placeholder="e.g. 431289110099 (12 digits RRN)"
+                            placeholder="e.g. 431289110099 (12 digits)"
                             data-testid="modal-utr-input"
                             className="flex-1 text-base sm:text-[13px] font-mono border border-stone-300 rounded px-3 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon min-h-[44px]"
                           />
@@ -2011,26 +2013,9 @@ export function OrderDetailClient({
             </div>
           )}
 
-          {/* Delivery Address Card */}
-          <div className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm space-y-3">
-            <h2 className="font-serif text-base font-medium text-stone-900 border-b border-stone-100 pb-2">
-              Shipping Destination
-            </h2>
-            <div className="text-xs text-stone-700 space-y-1">
-              <span className="font-semibold text-stone-900 block">{order.shippingAddress.name}</span>
-              <span>{order.shippingAddress.addressLine1}</span>
-              {order.shippingAddress.addressLine2 && <span>, {order.shippingAddress.addressLine2}</span>}
-              <span className="block">
-                {order.shippingAddress.city}, {order.shippingAddress.stateName} &mdash; {order.shippingAddress.postalCode}
-              </span>
-              <span className="block text-stone-500 pt-1">
-                Contact: {order.shippingAddress.phone}
-              </span>
-            </div>
-          </div>
         </div>
 
-        {/* Right: Item Breakdown */}
+        {/* Right: Order Breakdown + Shipping Destination */}
         <div className="lg:col-span-5 space-y-6">
           <div className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm space-y-4">
             <h2 className="font-serif text-lg font-medium text-stone-900 border-b border-stone-100 pb-3">
@@ -2175,6 +2160,27 @@ export function OrderDetailClient({
             </div>
           </div>
           )}
+
+          {/* Shipping Destination Card (Balanced in Right Column on Desktop >=1024px) */}
+          <div
+            data-testid="shipping-destination-card"
+            className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm space-y-3"
+          >
+            <h2 className="font-serif text-base font-medium text-stone-900 border-b border-stone-100 pb-2">
+              Shipping Destination
+            </h2>
+            <div className="text-[13px] text-stone-700 space-y-1">
+              <span className="font-semibold text-stone-900 block">{order.shippingAddress.name}</span>
+              <span>{order.shippingAddress.addressLine1}</span>
+              {order.shippingAddress.addressLine2 && <span>, {order.shippingAddress.addressLine2}</span>}
+              <span className="block">
+                {order.shippingAddress.city}, {order.shippingAddress.stateName} &mdash; {order.shippingAddress.postalCode}
+              </span>
+              <span className="block text-stone-600 pt-1">
+                Contact: {order.shippingAddress.phone}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 
