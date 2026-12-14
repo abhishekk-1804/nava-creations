@@ -120,7 +120,7 @@ test.describe('Phase 1 — UPI Payment Hardening, Canonical QR, Collision Preser
 
     try {
       // Configure STANDARD_VPA draft -> verify -> activate via Admin Payment Config Centre UI
-      await page.goto(`${BASE}/admin/payments`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${BASE}/admin/payments`, { waitUntil: 'load' });
       await page.getByTestId('open-create-payment-version-btn').first().click();
       await page.getByTestId('draft-upi-mode-select').first().selectOption('STANDARD_VPA');
       await page.getByTestId('draft-upi-vpa-input').first().fill(stdVpa);

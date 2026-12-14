@@ -173,6 +173,13 @@ export default function AdminSettingsPage() {
   const [modalError, setModalError] = useState<string | null>(null);
   const [isConflictError, setIsConflictError] = useState(false);
   const [activePaymentVersionNumber, setActivePaymentVersionNumber] = useState<number | null>(null);
+  const [messagingStatus, setMessagingStatus] = useState<{
+    emailConfigured: boolean;
+    emailProvider: 'RESEND' | 'SMTP' | 'NONE';
+    whatsappCloudConfigured: boolean;
+    dltSmsConfigured: boolean;
+    smsProvider: 'MSG91' | 'FAST2SMS' | 'GENERIC_DLT' | 'NONE';
+  } | null>(null);
   const modalPasswordRef = useRef<HTMLInputElement | null>(null);
 
   const applySettingsToForm = useCallback((s: StudioSettingsDto, versionNum?: number | null) => {
@@ -280,6 +287,9 @@ export default function AdminSettingsPage() {
       const res = await fetch('/api/admin/settings', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
+        if (data.messagingStatus) {
+          setMessagingStatus(data.messagingStatus);
+        }
         applySettingsToForm(
           data.settings,
           data.activePaymentVersionNumber ?? data.settings?.activePaymentVersionNumber ?? null
@@ -1724,6 +1734,77 @@ export default function AdminSettingsPage() {
         {/* Tab 4: WhatsApp & Alerts */}
         {activeTab === 'alerts' && (
           <div className="space-y-6" data-testid="settings-panel-alerts">
+            {messagingStatus && (
+              <div
+                className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden"
+                data-testid="messaging-channel-status-card"
+              >
+                <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
+                  <h2 className="font-serif text-base font-semibold text-stone-900">
+                    Customer Messaging Channels (Environment Status)
+                  </h2>
+                  <p className="text-[13px] text-stone-600 mt-0.5">
+                    Reflects server environment credentials honestly. Unconfigured channels record as skipped and never fabricate delivery.
+                  </p>
+                </div>
+                <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-4 text-[13px]">
+                  <div className="p-3.5 rounded-lg border border-stone-200 bg-stone-50/60 space-y-1.5" data-testid="channel-status-email">
+                    <div className="font-semibold text-stone-900">Transactional Email</div>
+                    <span
+                      className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                        messagingStatus.emailConfigured
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {messagingStatus.emailConfigured
+                        ? `Configured (${messagingStatus.emailProvider})`
+                        : 'Not Configured — Preview Logged Only'}
+                    </span>
+                    <p className="text-xs text-stone-600">
+                      Supports Resend API or SMTP (Gmail App Password).
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 rounded-lg border border-stone-200 bg-stone-50/60 space-y-1.5" data-testid="channel-status-whatsapp">
+                    <div className="font-semibold text-stone-900">WhatsApp Automation</div>
+                    <span
+                      className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                        messagingStatus.whatsappCloudConfigured
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {messagingStatus.whatsappCloudConfigured
+                        ? 'Configured (Meta Cloud API)'
+                        : 'Not Configured — Manual Quick-Send Active'}
+                    </span>
+                    <p className="text-xs text-stone-600">
+                      1-tap studio WhatsApp buttons in Orders &amp; Payments remain ready anytime.
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 rounded-lg border border-stone-200 bg-stone-50/60 space-y-1.5" data-testid="channel-status-sms">
+                    <div className="font-semibold text-stone-900">India TRAI DLT SMS</div>
+                    <span
+                      className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                        messagingStatus.dltSmsConfigured
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {messagingStatus.dltSmsConfigured
+                        ? `Configured (${messagingStatus.smsProvider})`
+                        : 'Not Configured — Skipped Until DLT Set'}
+                    </span>
+                    <p className="text-xs text-stone-600">
+                      Requires registered PE Entity ID, Header &amp; approved DLT templates.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
               <div className="px-4 sm:px-6 py-4 bg-stone-50 border-b border-stone-200">
                 <h2 className="font-serif text-base font-semibold text-stone-900">

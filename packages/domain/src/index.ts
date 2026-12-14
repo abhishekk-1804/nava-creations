@@ -15,3 +15,4 @@ export * from './inventory/reservation-state-machine.js';
 export * from './catalog/index.js';
 export * from './promotion/types.js';
 export * from './promotion/engine.js';
+export * from './notifications/templates.js';

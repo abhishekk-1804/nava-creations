@@ -743,6 +743,8 @@ export function OrderDetailClient({
       ? 'Sent'
       : whatsappNotif?.status === 'FAILED'
       ? 'Not delivered'
+      : whatsappNotif?.status === 'SKIPPED_UNCONFIGURED'
+      ? 'Available via WhatsApp'
       : 'Queued';
 
   const maskedVerifiedRef = maskPaymentRef(

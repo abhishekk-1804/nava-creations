@@ -107,6 +107,16 @@ export async function POST(
       metadata: { orderNumber: order.orderNumber, isTest: order.isTestOrder },
     }).catch(() => {});
 
+    try {
+      const { NotificationService } = await import('@/lib/notification-service');
+      await NotificationService.dispatchLifecycleNotification('CANCELLATION_REQUESTED', order, {
+        reason: cleanReason,
+        hasSubmittedPaymentProof: Boolean(order.payment?.claimedUtr || order.payment?.verifiedTransactionId),
+      });
+    } catch {
+      // Non-blocking notification dispatch
+    }
+
     return NextResponse.json({
       success: true,
       orderNumber: order.orderNumber,

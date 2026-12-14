@@ -1089,13 +1089,15 @@ export class OrderService {
       }
     );
 
-    if (isFullyPaidByWallet || createdOrderDto.paymentMethod === 'COD') {
-      try {
-        const { NotificationService } = await import('./notification-service');
-        await NotificationService.sendOrderConfirmationNotifications(createdOrderDto);
-      } catch (_notifErr) {
-        console.warn('[OrderService:createOrder] Failed to dispatch instant order confirmation notification:', _notifErr);
+    try {
+      const { NotificationService } = await import('./notification-service');
+      if (isFullyPaidByWallet || createdOrderDto.paymentMethod === 'COD') {
+        await NotificationService.dispatchLifecycleNotification('ORDER_CREATED_COD_CONFIRMED', createdOrderDto);
+      } else {
+        await NotificationService.dispatchLifecycleNotification('ORDER_CREATED_UPI_PENDING', createdOrderDto);
       }
+    } catch (_notifErr) {
+      console.warn('[OrderService:createOrder] Non-blocking notification error:', _notifErr);
     }
 
     return createdOrderDto;
@@ -1311,6 +1313,18 @@ export class OrderService {
 
     const dto = (await this.getOrder(createdOrder.orderNumber))!;
     dto.guestAccessToken = rawQuoteCapabilityToken;
+
+    try {
+      const { NotificationService } = await import('./notification-service');
+      if (dto.paymentMethod === 'COD') {
+        await NotificationService.dispatchLifecycleNotification('ORDER_CREATED_COD_CONFIRMED', dto);
+      } else {
+        await NotificationService.dispatchLifecycleNotification('ORDER_CREATED_UPI_PENDING', dto);
+      }
+    } catch (_notifErr) {
+      // Non-blocking notification dispatch
+    }
+
     return dto;
   }
 
@@ -1698,6 +1712,16 @@ export class OrderService {
     order.updatedAt = now;
 
     memoryOrders.set(order.orderNumber, order);
+
+    try {
+      const { NotificationService } = await import('./notification-service');
+      await NotificationService.dispatchLifecycleNotification('PAYMENT_UTR_SUBMITTED', order, {
+        idempotencySuffix: normUtr.slice(-4),
+      });
+    } catch (_notifErr) {
+      // Non-blocking notification dispatch
+    }
+
     return order;
   }
 
@@ -2058,9 +2082,9 @@ export class OrderService {
     try {
       if (finalPaymentState === 'paid') {
         const { NotificationService } = await import('./notification-service');
-        await NotificationService.sendOrderConfirmationNotifications(order);
+        await NotificationService.dispatchLifecycleNotification('PAYMENT_VERIFIED_CONFIRMED', order);
         if (order.status === 'SHIPPED' || order.status === 'OUT_FOR_DELIVERY' || order.payment?.courierAwb) {
-          await NotificationService.sendShipmentDispatchedNotifications(order);
+          await NotificationService.dispatchLifecycleNotification('ORDER_DISPATCHED', order);
         }
       }
       // Note: Cashback & referral rewards are intentionally deferred until DELIVERED + returnWindowDays.
@@ -2076,7 +2100,12 @@ export class OrderService {
    */
   static async rejectPayment(
     orderNumber: string,
-    input: { reason: string; rejectedByUserId: string; notes?: string }
+    input: {
+      reason: string;
+      rejectedByUserId: string;
+      notes?: string;
+      eventType?: 'PAYMENT_REJECTED' | 'ORDER_CANCELLED';
+    }
   ): Promise<OrderDto> {
     const cleanReason = (input.reason || '').trim();
     if (!cleanReason) {
@@ -2214,6 +2243,19 @@ export class OrderService {
     }
     order.updatedAt = new Date();
     memoryOrders.set(order.orderNumber, order);
+
+    try {
+      const { NotificationService } = await import('./notification-service');
+      const targetEvent =
+        input.eventType || (order.payment?.claimedUtr ? 'PAYMENT_REJECTED' : 'ORDER_CANCELLED');
+      await NotificationService.dispatchLifecycleNotification(targetEvent, order, {
+        reason: cleanReason,
+        hasSubmittedPaymentProof: Boolean(order.payment?.claimedUtr || order.payment?.verifiedTransactionId),
+      });
+    } catch (_notifErr) {
+      // Non-blocking notification dispatch
+    }
+
     return order;
   }
 
@@ -2338,9 +2380,14 @@ export class OrderService {
 
     try {
       const { NotificationService } = await import('./notification-service');
-      await NotificationService.sendOrderConfirmationNotifications(order);
-      if (order.status === 'SHIPPED' || order.status === 'OUT_FOR_DELIVERY' || order.payment?.courierAwb) {
-        await NotificationService.sendShipmentDispatchedNotifications(order);
+      if (newStatus === 'PAYMENT_CONFIRMED') {
+        await NotificationService.dispatchLifecycleNotification('PAYMENT_VERIFIED_CONFIRMED', order);
+      } else if (newStatus === 'SHIPPED' || newStatus === 'OUT_FOR_DELIVERY' || Boolean(metadata?.courierAwb)) {
+        await NotificationService.dispatchLifecycleNotification('ORDER_DISPATCHED', order);
+      } else if (newStatus === 'DELIVERED') {
+        await NotificationService.dispatchLifecycleNotification('ORDER_DELIVERED', order);
+      } else if (newStatus === 'CANCELLED') {
+        await NotificationService.dispatchLifecycleNotification('ORDER_CANCELLED', order);
       }
       // Note: Cashback & referral rewards are intentionally deferred until DELIVERED + returnWindowDays.
     } catch (_notifErr) {}

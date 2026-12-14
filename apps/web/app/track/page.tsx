@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ChevronRightIcon,
@@ -59,6 +59,18 @@ export default function TrackOrderPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [trackedOrder, setTrackedOrder] = useState<TrackedOrder | null>(null);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qOrder = (params.get('order') || '').trim().toUpperCase();
+      if (qOrder) {
+        setOrderNumberInput(qOrder);
+      }
+    } catch {
+      // Ignore query parsing failure
+    }
+  }, []);
 
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();

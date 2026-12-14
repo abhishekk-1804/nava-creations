@@ -1,14 +1,37 @@
-import { prisma } from '@nava/db';
+import crypto from 'crypto';
 import nodemailer from 'nodemailer';
-import { formatWhatsAppNumber, formatPaiseToRupees } from './format-utils';
+import { prisma } from '@nava/db';
+import {
+  renderNotificationTemplates,
+  normalizeNotificationEventType,
+  normalizeIndianPhoneForMessaging,
+  maskUtrLast4,
+  redactSensitiveText,
+  type NotificationLifecycleEvent,
+} from '@nava/domain';
+import { formatWhatsAppNumber } from './format-utils';
 
 export type NotificationChannel = 'SMS' | 'WHATSAPP' | 'EMAIL';
 export type NotificationEventType =
+  | NotificationLifecycleEvent
   | 'ORDER_CONFIRMED'
-  | 'SHIPMENT_DISPATCHED'
-  | 'ORDER_CANCELLED'
-  | 'DELIVERY_CARE_REVIEW';
-export type NotificationStatus = 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED';
+  | 'SHIPMENT_DISPATCHED';
+
+export type NotificationStatus =
+  | 'SENT'
+  | 'FAILED'
+  | 'SKIPPED_UNCONFIGURED'
+  | 'TEST_CAPTURED'
+  | 'QUEUED'
+  | 'DELIVERED';
+
+export interface ChannelConfigurationStatus {
+  emailConfigured: boolean;
+  emailProvider: 'RESEND' | 'SMTP' | 'NONE';
+  whatsappCloudConfigured: boolean;
+  dltSmsConfigured: boolean;
+  smsProvider: 'MSG91' | 'FAST2SMS' | 'GENERIC_DLT' | 'NONE';
+}
 
 export interface OrderNotificationRecord {
   id: string;
@@ -16,7 +39,11 @@ export interface OrderNotificationRecord {
   eventType: NotificationEventType;
   recipient: string;
   status: NotificationStatus;
+  provider?: string | null;
+  providerMessageId?: string | null;
   messagePreview: string;
+  errorMessage?: string | null;
+  attemptCount?: number;
   whatsappShareUrl?: string;
   sentAt: string;
   deliveryReceiptAt?: string;
@@ -25,6 +52,9 @@ export interface OrderNotificationRecord {
 export interface NotificationOrderPayload {
   id: string;
   orderNumber: string;
+  userId?: string | null;
+  status?: string | null;
+  paymentState?: string | null;
   totalPaise: number;
   customer?: {
     name?: string | null;
@@ -42,6 +72,7 @@ export interface NotificationOrderPayload {
   } | null;
   items?: Array<{
     title: string;
+    sku?: string;
     quantity: number;
     unitPricePaise: number;
     totalPaise: number;
@@ -49,34 +80,101 @@ export interface NotificationOrderPayload {
   paymentMethod?: string | null;
   courierName?: string | null;
   trackingNumber?: string | null;
+  courierAwb?: string | null;
+  trackingUrl?: string | null;
+  payment?: {
+    claimedUtr?: string | null;
+    verifiedTransactionId?: string | null;
+    courierAwb?: string | null;
+  } | null;
+  createdAt?: Date | string | null;
+}
+
+export interface DispatchLifecycleOptions {
+  reason?: string;
+  hasSubmittedPaymentProof?: boolean;
+  channels?: NotificationChannel[];
+  forceResend?: boolean;
+  idempotencySuffix?: string;
+}
+
+function isConfiguredSecret(raw?: string | null): boolean {
+  const v = String(raw || '').trim();
+  if (!v || v.length < 6) return false;
+  const lower = v.toLowerCase();
+  return !(
+    lower.includes('placeholder') ||
+    lower.includes('example') ||
+    lower.includes('changeme') ||
+    lower.includes('your_') ||
+    lower.includes('replace_') ||
+    lower.includes('dummy') ||
+    lower === 'test' ||
+    lower === 'none'
+  );
 }
 
 export class NotificationService {
+  static getChannelConfigurationStatus(): ChannelConfigurationStatus {
+    const hasResend = isConfiguredSecret(process.env.RESEND_API_KEY);
+    const hasSmtp =
+      isConfiguredSecret(process.env.SMTP_HOST) &&
+      Boolean((process.env.SMTP_USER || '').trim()) &&
+      isConfiguredSecret(process.env.SMTP_PASS);
+    const emailProvider: ChannelConfigurationStatus['emailProvider'] = hasResend
+      ? 'RESEND'
+      : hasSmtp
+      ? 'SMTP'
+      : 'NONE';
+
+    const waToken = process.env.WHATSAPP_CLOUD_ACCESS_TOKEN || process.env.WHATSAPP_CLOUD_TOKEN;
+    const waPhoneId = process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID || process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const whatsappCloudConfigured = isConfiguredSecret(waToken) && isConfiguredSecret(waPhoneId);
+
+    const smsKey = process.env.SMS_API_KEY;
+    const smsSender = (process.env.SMS_SENDER_ID || '').trim();
+    const rawSmsProvider = (process.env.SMS_PROVIDER || '').trim().toUpperCase();
+    const smsEntity = process.env.SMS_DLT_ENTITY_ID;
+    const dltSmsConfigured =
+      isConfiguredSecret(smsKey) &&
+      smsSender.length >= 3 &&
+      (isConfiguredSecret(smsEntity) || rawSmsProvider === 'FAST2SMS');
+
+    let smsProvider: ChannelConfigurationStatus['smsProvider'] = 'NONE';
+    if (dltSmsConfigured) {
+      if (rawSmsProvider === 'FAST2SMS') smsProvider = 'FAST2SMS';
+      else if (rawSmsProvider === 'GENERIC_DLT' || process.env.SMS_DLT_ENDPOINT_URL) smsProvider = 'GENERIC_DLT';
+      else smsProvider = 'MSG91';
+    }
+
+    return {
+      emailConfigured: emailProvider !== 'NONE',
+      emailProvider,
+      whatsappCloudConfigured,
+      dltSmsConfigured,
+      smsProvider,
+    };
+  }
+
   private static getBaseUrl(): string {
     const raw = (
       process.env.NEXT_PUBLIC_SITE_URL ||
       process.env.NEXT_PUBLIC_APP_URL ||
-      'https://navacreations.com'
+      process.env.APP_BASE_URL ||
+      'https://navacreations.in'
     )
       .trim()
       .replace(/\/+$/, '');
     if (!raw || /localhost|127\.0\.0\.1/i.test(raw)) {
-      return 'https://navacreations.com';
+      return 'https://navacreations.in';
     }
     return raw;
-  }
-
-  private static formatRupees(paise: number): string {
-    return formatPaiseToRupees(paise, true);
   }
 
   private static cleanPhone(phone?: string | null): string {
     return formatWhatsAppNumber(phone);
   }
 
-  /**
-   * Returns a genuine customer email only when supplied. Never synthesizes placeholder emails.
-   */
   private static resolveRealEmail(order: NotificationOrderPayload): string | null {
     const raw = (order.customer?.email || order.shippingAddress?.email || '').trim();
     if (!raw || !raw.includes('@')) return null;
@@ -85,6 +183,32 @@ export class NotificationService {
       return null;
     }
     return raw;
+  }
+
+  private static resolveRecipientName(order: NotificationOrderPayload): string {
+    return (order.customer?.name || order.shippingAddress?.name || 'Valued Patron').trim();
+  }
+
+  private static resolvePhone(order: NotificationOrderPayload): string | null {
+    const candidate = order.customer?.phone || order.shippingAddress?.phone || '';
+    const digits = normalizeIndianPhoneForMessaging(candidate) || this.cleanPhone(candidate);
+    return digits || null;
+  }
+
+  private static async loadStudioMessagingMeta(): Promise<{
+    studioSupportPhone: string | null;
+    underReviewEtaText: string | null;
+  }> {
+    try {
+      const { SettingsService } = await import('./settings-service');
+      const settings = await SettingsService.getSettings();
+      return {
+        studioSupportPhone: settings.whatsappNumber || null,
+        underReviewEtaText: settings.underReviewEtaText || null,
+      };
+    } catch {
+      return { studioSupportPhone: null, underReviewEtaText: null };
+    }
   }
 
   static async isWhatsAppOptedOut(phone: string): Promise<boolean> {
@@ -115,511 +239,732 @@ export class NotificationService {
         entityId: clean,
         newValues: {
           phone: clean,
-          whatsappOptedOut: Boolean(optedOut),
+          whatsappOptedOut: optedOut,
           updatedAt: new Date().toISOString(),
         },
       },
     });
   }
 
-  private static maskAuditRecipient(recipient: string): string {
-    const val = (recipient || '').trim();
-    if (!val) return '';
-    if (val.includes('@')) {
-      const [local, domain] = val.split('@');
-      return `${(local || '').slice(0, 1)}***@${domain || ''}`;
+  private static async sendEmailAdapter(params: {
+    to: string;
+    subject: string;
+    html: string;
+    text: string;
+  }): Promise<{
+    status: NotificationStatus;
+    provider: string;
+    providerMessageId?: string | null;
+    errorMessage?: string | null;
+  }> {
+    const cfg = this.getChannelConfigurationStatus();
+    const fromEmail = (process.env.EMAIL_FROM || process.env.SMTP_FROM || 'orders@navacreations.in').trim();
+
+    if (cfg.emailProvider === 'RESEND') {
+      try {
+        const res = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: fromEmail,
+            to: [params.to],
+            subject: params.subject,
+            html: params.html,
+            text: params.text,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        const data = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
+        if (!res.ok) {
+          return {
+            status: 'FAILED',
+            provider: 'RESEND',
+            errorMessage: redactSensitiveText(data.message || `Resend HTTP ${res.status}`),
+          };
+        }
+        return { status: 'SENT', provider: 'RESEND', providerMessageId: data.id || null };
+      } catch (err) {
+        return {
+          status: 'FAILED',
+          provider: 'RESEND',
+          errorMessage: err instanceof Error ? err.message : 'Resend request timed out',
+        };
+      }
     }
-    const digits = val.replace(/\D/g, '');
-    if (digits.length >= 6) {
-      return `******${digits.slice(-4)}`;
+
+    if (cfg.emailProvider === 'SMTP') {
+      try {
+        const port = Number(process.env.SMTP_PORT || 587);
+        const transporter = nodemailer.createTransport({
+          host: process.env.SMTP_HOST,
+          port,
+          secure: port === 465,
+          auth: {
+            user: process.env.SMTP_USER,
+            pass: process.env.SMTP_PASS,
+          },
+          connectionTimeout: 8000,
+          greetingTimeout: 8000,
+          socketTimeout: 8000,
+        });
+        const info = await transporter.sendMail({
+          from: fromEmail,
+          to: params.to,
+          subject: params.subject,
+          html: params.html,
+          text: params.text,
+        });
+        return { status: 'SENT', provider: 'SMTP', providerMessageId: info.messageId || null };
+      } catch (err) {
+        return {
+          status: 'FAILED',
+          provider: 'SMTP',
+          errorMessage: err instanceof Error ? err.message : 'SMTP delivery failed',
+        };
+      }
     }
-    return '***';
+
+    return { status: 'SKIPPED_UNCONFIGURED', provider: 'NONE' };
   }
 
-  /**
-   * Persists a notification dispatch entry into the audit_logs table for traceability.
-   */
-  private static async logNotification(
-    order: NotificationOrderPayload,
-    record: Omit<OrderNotificationRecord, 'id'>
-  ): Promise<OrderNotificationRecord> {
-    const id = `notif_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const maskedRecord: OrderNotificationRecord = {
-      id,
-      ...record,
-      recipient: this.maskAuditRecipient(record.recipient),
-    };
+  private static async sendWhatsAppCloudAdapter(params: {
+    toDigits: string;
+    templateName: string;
+    bodyParams: string[];
+  }): Promise<{
+    status: NotificationStatus;
+    provider: string;
+    providerMessageId?: string | null;
+    errorMessage?: string | null;
+  }> {
+    const cfg = this.getChannelConfigurationStatus();
+    if (!cfg.whatsappCloudConfigured) {
+      return { status: 'SKIPPED_UNCONFIGURED', provider: 'NONE' };
+    }
+
+    const accessToken = (process.env.WHATSAPP_CLOUD_ACCESS_TOKEN || process.env.WHATSAPP_CLOUD_TOKEN || '').trim();
+    const phoneNumberId = (process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID || process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+    const langCode = (process.env.WHATSAPP_CLOUD_TEMPLATE_LANG || 'en').trim();
 
     try {
-      await prisma.auditLog.create({
-        data: {
-          action: `${record.eventType}_${record.channel}`,
-          entity: 'ORDER_NOTIFICATION',
-          entityId: order.id,
-          newValues: {
-            ...maskedRecord,
-            orderNumber: order.orderNumber,
-          },
+      const res = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(phoneNumberId)}/messages`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
         },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: params.toDigits,
+          type: 'template',
+          template: {
+            name: params.templateName,
+            language: { code: langCode },
+            components: [
+              {
+                type: 'body',
+                parameters: params.bodyParams.map((text) => ({ type: 'text', text })),
+              },
+            ],
+          },
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        messages?: Array<{ id?: string }>;
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        return {
+          status: 'FAILED',
+          provider: 'META_CLOUD',
+          errorMessage: redactSensitiveText(data.error?.message || `WhatsApp Cloud HTTP ${res.status}`),
+        };
+      }
+      return {
+        status: 'SENT',
+        provider: 'META_CLOUD',
+        providerMessageId: data.messages?.[0]?.id || null,
+      };
+    } catch (err) {
+      return {
+        status: 'FAILED',
+        provider: 'META_CLOUD',
+        errorMessage: err instanceof Error ? err.message : 'WhatsApp Cloud request timed out',
+      };
+    }
+  }
+
+  private static async sendDltSmsAdapter(params: {
+    toDigits: string;
+    message: string;
+    dltTemplateEnvKey: string;
+    orderNumber: string;
+  }): Promise<{
+    status: NotificationStatus;
+    provider: string;
+    providerMessageId?: string | null;
+    errorMessage?: string | null;
+  }> {
+    const cfg = this.getChannelConfigurationStatus();
+    if (!cfg.dltSmsConfigured) {
+      return { status: 'SKIPPED_UNCONFIGURED', provider: 'NONE' };
+    }
+
+    const apiKey = (process.env.SMS_API_KEY || '').trim();
+    const senderId = (process.env.SMS_SENDER_ID || 'NAVACR').trim();
+    const entityId = (process.env.SMS_DLT_ENTITY_ID || '').trim();
+    const templateId = (process.env[params.dltTemplateEnvKey] || process.env.SMS_DLT_TEMPLATE_ID || '').trim();
+
+    try {
+      if (cfg.smsProvider === 'FAST2SMS') {
+        const local10 = params.toDigits.slice(-10);
+        const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+          method: 'POST',
+          headers: {
+            authorization: apiKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            route: templateId ? 'dlt' : 'q',
+            sender_id: senderId,
+            message: templateId || params.message,
+            variables_values: templateId ? `${params.orderNumber}|` : undefined,
+            numbers: local10,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        const data = (await res.json().catch(() => ({}))) as { request_id?: string; message?: string[] | string };
+        if (!res.ok) {
+          return {
+            status: 'FAILED',
+            provider: 'FAST2SMS',
+            errorMessage: redactSensitiveText(Array.isArray(data.message) ? data.message.join(', ') : data.message || `Fast2SMS HTTP ${res.status}`),
+          };
+        }
+        return { status: 'SENT', provider: 'FAST2SMS', providerMessageId: data.request_id || null };
+      }
+
+      const endpoint =
+        cfg.smsProvider === 'GENERIC_DLT' && process.env.SMS_DLT_ENDPOINT_URL
+          ? process.env.SMS_DLT_ENDPOINT_URL.trim()
+          : 'https://control.msg91.com/api/v5/flow';
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          authkey: apiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          template_id: templateId,
+          sender: senderId,
+          entity_id: entityId,
+          short_url: '0',
+          recipients: [
+            {
+              mobiles: params.toDigits,
+              order_number: params.orderNumber,
+              message: params.message,
+            },
+          ],
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      const data = (await res.json().catch(() => ({}))) as { request_id?: string; message?: string };
+      if (!res.ok) {
+        return {
+          status: 'FAILED',
+          provider: cfg.smsProvider,
+          errorMessage: redactSensitiveText(data.message || `SMS HTTP ${res.status}`),
+        };
+      }
+      return { status: 'SENT', provider: cfg.smsProvider, providerMessageId: data.request_id || null };
+    } catch (err) {
+      return {
+        status: 'FAILED',
+        provider: cfg.smsProvider,
+        errorMessage: err instanceof Error ? err.message : 'SMS request timed out',
+      };
+    }
+  }
+
+  private static async persistDelivery(params: {
+    orderId?: string | null;
+    orderNumber: string;
+    channel: NotificationChannel;
+    eventType: NotificationLifecycleEvent;
+    recipient: string;
+    status: NotificationStatus;
+    provider?: string | null;
+    providerMessageId?: string | null;
+    idempotencyKey: string;
+    payloadPreview: string;
+    errorMessage?: string | null;
+    whatsappShareUrl?: string;
+    forceResend?: boolean;
+  }): Promise<OrderNotificationRecord> {
+    const now = new Date();
+    const safePreview = redactSensitiveText(params.payloadPreview).slice(0, 500);
+    let recordId = `notif_${crypto.randomUUID()}`;
+    let attemptCount = 1;
+    let sentAtIso = now.toISOString();
+
+    try {
+      const existing = await prisma.notificationDelivery.findUnique({
+        where: { idempotencyKey: params.idempotencyKey },
       });
 
-      // Also log under orderNumber if different from order.id for easier lookup
-      if (order.orderNumber && order.orderNumber !== order.id) {
-        await prisma.auditLog.create({
+      if (existing && !params.forceResend) {
+        return {
+          id: existing.id,
+          channel: existing.channel as NotificationChannel,
+          eventType: existing.eventType as NotificationEventType,
+          recipient: existing.recipient,
+          status: existing.status as NotificationStatus,
+          provider: existing.provider,
+          providerMessageId: existing.providerMessageId,
+          messagePreview: existing.payloadPreview || safePreview,
+          errorMessage: existing.errorMessage,
+          attemptCount: existing.attemptCount,
+          whatsappShareUrl: params.whatsappShareUrl,
+          sentAt: (existing.sentAt || existing.createdAt).toISOString(),
+        };
+      }
+
+      if (existing && params.forceResend) {
+        const updated = await prisma.notificationDelivery.update({
+          where: { id: existing.id },
           data: {
-            action: `${record.eventType}_${record.channel}`,
-            entity: 'ORDER_NOTIFICATION',
-            entityId: order.orderNumber,
-            newValues: {
-              ...maskedRecord,
-              orderId: order.id,
-            },
+            recipient: params.recipient,
+            status: params.status,
+            provider: params.provider || null,
+            providerMessageId: params.providerMessageId || null,
+            payloadPreview: safePreview,
+            errorMessage: params.errorMessage || null,
+            attemptCount: { increment: 1 },
+            sentAt: params.status === 'SENT' ? now : existing.sentAt,
           },
         });
+        recordId = updated.id;
+        attemptCount = updated.attemptCount;
+        sentAtIso = (updated.sentAt || updated.updatedAt).toISOString();
+      } else {
+        const created = await prisma.notificationDelivery.create({
+          data: {
+            orderId: params.orderId || null,
+            orderNumber: params.orderNumber,
+            channel: params.channel,
+            eventType: params.eventType,
+            recipient: params.recipient,
+            status: params.status,
+            provider: params.provider || null,
+            providerMessageId: params.providerMessageId || null,
+            idempotencyKey: params.idempotencyKey,
+            payloadPreview: safePreview,
+            errorMessage: params.errorMessage || null,
+            attemptCount: 1,
+            sentAt: params.status === 'SENT' ? now : null,
+          },
+        });
+        recordId = created.id;
+        attemptCount = created.attemptCount;
+        sentAtIso = (created.sentAt || created.createdAt).toISOString();
+
+        // Mirror notification record in ORDER_NOTIFICATION audit trail for existing downstream consumers
+        await prisma.auditLog
+          .create({
+            data: {
+              action: `${params.eventType}_${params.channel}`,
+              entity: 'ORDER_NOTIFICATION',
+              entityId: params.orderNumber,
+              newValues: {
+                deliveryId: created.id,
+                channel: params.channel,
+                eventType: params.eventType,
+                recipient: params.recipient,
+                status: params.status,
+                provider: params.provider || null,
+                messagePreview: safePreview,
+                whatsappShareUrl: params.whatsappShareUrl,
+                sentAt: sentAtIso,
+              },
+            },
+          })
+          .catch(() => {});
       }
-    } catch (_err) {
-      // In-memory or safe fallback if DB write is unavailable
+    } catch (dbErr) {
+      console.warn(
+        '[NotificationService:persistDelivery] Non-blocking DB log warning:',
+        dbErr instanceof Error ? dbErr.message : String(dbErr)
+      );
     }
 
-    return maskedRecord;
+    return {
+      id: recordId,
+      channel: params.channel,
+      eventType: params.eventType,
+      recipient: params.recipient,
+      status: params.status,
+      provider: params.provider || null,
+      providerMessageId: params.providerMessageId || null,
+      messagePreview: safePreview,
+      errorMessage: params.errorMessage || null,
+      attemptCount,
+      whatsappShareUrl: params.whatsappShareUrl,
+      sentAt: sentAtIso,
+    };
   }
 
   /**
-   * Checks if an order + eventType + channel notification was already successfully dispatched.
+   * Unified non-blocking, DB-idempotent dispatcher across Email, WhatsApp Cloud, and India DLT SMS.
+   * Never blocks or rolls back an order transaction on provider failures or missing keys.
    */
-  private static async isAlreadyDispatched(
-    orderId: string,
-    orderNumber: string,
-    eventType: NotificationEventType,
-    channel: NotificationChannel
-  ): Promise<boolean> {
-    try {
-      const existing = await prisma.auditLog.findFirst({
-        where: {
-          entity: 'ORDER_NOTIFICATION',
-          entityId: { in: [orderId, orderNumber] },
-          action: `${eventType}_${channel}`,
-        },
-      });
-      return Boolean(existing);
-    } catch {
-      return false;
+  static async dispatchLifecycleNotification(
+    rawEvent: NotificationEventType | string,
+    order: NotificationOrderPayload,
+    options?: DispatchLifecycleOptions
+  ): Promise<OrderNotificationRecord[]> {
+    const eventType = normalizeNotificationEventType(rawEvent);
+    const channels = options?.channels?.length
+      ? options.channels
+      : (['EMAIL', 'WHATSAPP', 'SMS'] as NotificationChannel[]);
+    const studioMeta = await this.loadStudioMessagingMeta();
+    const customerEmail = this.resolveRealEmail(order);
+    const phoneDigits = this.resolvePhone(order);
+    const customerName = this.resolveRecipientName(order);
+    const trackingNumber = order.trackingNumber || order.courierAwb || order.payment?.courierAwb || null;
+    const claimedUtr = order.payment?.claimedUtr || null;
+    const verifiedTxId = order.payment?.verifiedTransactionId || null;
+
+    const rendered = renderNotificationTemplates({
+      eventType,
+      orderNumber: order.orderNumber,
+      totalPaise: order.totalPaise,
+      paymentMethod: order.paymentMethod,
+      customerName,
+      hasUserAccount: Boolean(order.userId),
+      items: (order.items || []).map((i) => ({
+        title: i.title,
+        sku: i.sku,
+        quantity: i.quantity,
+        unitPricePaise: i.unitPricePaise,
+        totalPaise: i.totalPaise,
+      })),
+      claimedUtr,
+      verifiedTransactionId: verifiedTxId,
+      courierName: order.courierName || (trackingNumber ? 'BlueDart Express' : null),
+      trackingNumber,
+      trackingUrl: order.trackingUrl,
+      reason: options?.reason,
+      hasSubmittedPaymentProof:
+        typeof options?.hasSubmittedPaymentProof === 'boolean'
+          ? options.hasSubmittedPaymentProof
+          : Boolean(claimedUtr || verifiedTxId),
+      underReviewEtaText: studioMeta.underReviewEtaText,
+      createdAt: order.createdAt,
+      storefrontOrigin: this.getBaseUrl(),
+      studioSupportPhone: studioMeta.studioSupportPhone,
+    });
+
+    const results: OrderNotificationRecord[] = [];
+    const suffix = options?.idempotencySuffix ? `:${options.idempotencySuffix}` : '';
+
+    for (const channel of channels) {
+      const idempotencyKey = `notif:${order.orderNumber}:${eventType}:${channel}${suffix}`;
+
+      if (!options?.forceResend) {
+        try {
+          const existing = await prisma.notificationDelivery.findUnique({
+            where: { idempotencyKey },
+          });
+          if (existing) {
+            results.push({
+              id: existing.id,
+              channel: existing.channel as NotificationChannel,
+              eventType: existing.eventType as NotificationEventType,
+              recipient: existing.recipient,
+              status: existing.status as NotificationStatus,
+              provider: existing.provider,
+              providerMessageId: existing.providerMessageId,
+              messagePreview: existing.payloadPreview || rendered.payloadPreview,
+              errorMessage: existing.errorMessage,
+              attemptCount: existing.attemptCount,
+              whatsappShareUrl:
+                channel === 'WHATSAPP' && phoneDigits
+                  ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(rendered.whatsappMessage)}`
+                  : undefined,
+              sentAt: (existing.sentAt || existing.createdAt).toISOString(),
+            });
+            continue;
+          }
+        } catch {
+          // Proceed cleanly if DB unavailable in offline mode
+        }
+      }
+
+      if (channel === 'EMAIL') {
+        if (!customerEmail) continue;
+        const emailResult = await this.sendEmailAdapter({
+          to: customerEmail,
+          subject: rendered.emailSubject,
+          html: rendered.emailHtml,
+          text: rendered.emailText,
+        });
+        results.push(
+          await this.persistDelivery({
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            channel: 'EMAIL',
+            eventType,
+            recipient: customerEmail,
+            status: emailResult.status,
+            provider: emailResult.provider,
+            providerMessageId: emailResult.providerMessageId,
+            idempotencyKey,
+            payloadPreview: `${rendered.emailSubject}${
+              claimedUtr || verifiedTxId ? ` (Ref ${maskUtrLast4(verifiedTxId || claimedUtr)})` : ''
+            } | ${rendered.safeTrackUrl}`,
+            errorMessage: emailResult.errorMessage,
+            forceResend: options?.forceResend,
+          })
+        );
+      } else if (channel === 'WHATSAPP') {
+        if (!phoneDigits) continue;
+        const shareUrl = `https://wa.me/${phoneDigits}?text=${encodeURIComponent(rendered.whatsappMessage)}`;
+        const optedOut = await this.isWhatsAppOptedOut(phoneDigits);
+        if (optedOut) {
+          results.push(
+            await this.persistDelivery({
+              orderId: order.id,
+              orderNumber: order.orderNumber,
+              channel: 'WHATSAPP',
+              eventType,
+              recipient: phoneDigits,
+              status: 'SKIPPED_UNCONFIGURED',
+              provider: 'OPT_OUT',
+              idempotencyKey,
+              payloadPreview: 'Skipped per customer WhatsApp opt-out preference',
+              whatsappShareUrl: shareUrl,
+              forceResend: options?.forceResend,
+            })
+          );
+          continue;
+        }
+        const waResult = await this.sendWhatsAppCloudAdapter({
+          toDigits: phoneDigits,
+          templateName: rendered.whatsappMetaTemplateName,
+          bodyParams: rendered.whatsappMetaBodyParams,
+        });
+        results.push(
+          await this.persistDelivery({
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            channel: 'WHATSAPP',
+            eventType,
+            recipient: phoneDigits,
+            status: waResult.status,
+            provider: waResult.provider,
+            providerMessageId: waResult.providerMessageId,
+            idempotencyKey,
+            payloadPreview: rendered.whatsappMessage,
+            errorMessage: waResult.errorMessage,
+            whatsappShareUrl: shareUrl,
+            forceResend: options?.forceResend,
+          })
+        );
+      } else if (channel === 'SMS') {
+        if (!phoneDigits) continue;
+        const smsResult = await this.sendDltSmsAdapter({
+          toDigits: phoneDigits,
+          message: rendered.smsDltText,
+          dltTemplateEnvKey: rendered.dltTemplateEnvKey,
+          orderNumber: order.orderNumber,
+        });
+        results.push(
+          await this.persistDelivery({
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            channel: 'SMS',
+            eventType,
+            recipient: phoneDigits,
+            status: smsResult.status,
+            provider: smsResult.provider,
+            providerMessageId: smsResult.providerMessageId,
+            idempotencyKey,
+            payloadPreview: rendered.smsDltText,
+            errorMessage: smsResult.errorMessage,
+            forceResend: options?.forceResend,
+          })
+        );
+      }
     }
+
+    return results;
   }
 
   /**
-   * Dispatches automated multi-channel notifications (SMS, WhatsApp, Email) upon order payment confirmation.
+   * Backwards-compatible order confirmation router.
+   * Crucially distinguishes unpaid UPI pending vs COD/verified confirmed so an unpaid UPI order is NEVER labelled "Confirmed".
    */
   static async sendOrderConfirmationNotifications(
     order: NotificationOrderPayload
   ): Promise<OrderNotificationRecord[]> {
-    const results: OrderNotificationRecord[] = [];
-    const origin = this.getBaseUrl();
-    const recipientPhone = order.customer?.phone || order.shippingAddress?.phone || '';
-    const cleanPhone = this.cleanPhone(recipientPhone);
-    const recipientEmail = this.resolveRealEmail(order);
-    const optedOutWa = cleanPhone ? await this.isWhatsAppOptedOut(cleanPhone) : false;
-    const customerName = order.customer?.name || order.shippingAddress?.name || 'Valued Patron';
-    const amountStr = this.formatRupees(order.totalPaise);
-    const amountRupees = (order.totalPaise / 100).toFixed(2);
-    const trackingUrl = `${origin}/orders/${order.orderNumber}`;
+    const status = String(order.status || '').toUpperCase();
+    const paymentState = String(order.paymentState || '').toLowerCase();
+    const method = String(order.paymentMethod || '').toUpperCase();
 
-    // 1. SMS Dispatcher
-    if (recipientPhone && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'ORDER_CONFIRMED', 'SMS'))) {
-      const smsMessage = `NAVA Creations: Order ${order.orderNumber} of Rs.${amountRupees} is CONFIRMED! Track live: ${trackingUrl} (Bangle Tip: Store in keepsake box away from moisture)`;
-      let smsStatus: NotificationStatus = 'QUEUED';
-
-      if (process.env.FAST2SMS_API_KEY) {
-        try {
-          const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
-            method: 'POST',
-            headers: {
-              authorization: process.env.FAST2SMS_API_KEY,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              route: process.env.FAST2SMS_ROUTE || 'q',
-              message: smsMessage,
-              language: 'english',
-              flash: 0,
-              numbers: recipientPhone.replace(/\D/g, '').slice(-10),
-            }),
-          });
-          smsStatus = res.ok ? 'SENT' : 'FAILED';
-        } catch {
-          smsStatus = 'FAILED';
-        }
-      }
-
-      const smsLog = await this.logNotification(order, {
-        channel: 'SMS',
-        eventType: 'ORDER_CONFIRMED',
-        recipient: recipientPhone,
-        status: smsStatus,
-        messagePreview: smsMessage,
-        sentAt: new Date().toISOString(),
-      });
-      results.push(smsLog);
+    if (status === 'DELIVERED') {
+      return this.dispatchLifecycleNotification('ORDER_DELIVERED', order);
     }
-
-    // 2. WhatsApp Dispatcher
-    if (recipientPhone && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'ORDER_CONFIRMED', 'WHATSAPP'))) {
-      const waText = `*NAVA CREATIONS — Order Confirmed* ✨\n\nDear ${customerName},\nThank you for choosing NAVA Creations. Your royal artisanal order *${order.orderNumber}* for *${amountStr}* has been successfully verified and confirmed!\n\n📦 *Live Tracking:* ${trackingUrl}\n\nOur Bengaluru master karigars are now preparing your handcrafted bangle ensemble.\n\n✨ *Atelier Bangle Care Tip:* Keep Kundan, Lac & Silk Thread bangles strictly away from direct perfumes, water, and heat. Store flat in your velvet keepsake box to preserve gemstone luster for generations.`;
-      const waShareUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(waText)}`;
-      let waStatus: NotificationStatus = 'QUEUED';
-      let waPreview = waText.slice(0, 140) + '...';
-
-      if (optedOutWa) {
-        waStatus = 'QUEUED';
-        waPreview = 'Skipped per customer WhatsApp opt-out preference';
-      } else if (process.env.WHATSAPP_CLOUD_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
-        try {
-          const res = await fetch(`https://graph.facebook.com/v21.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${process.env.WHATSAPP_CLOUD_TOKEN}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              messaging_product: 'whatsapp',
-              to: cleanPhone,
-              type: 'text',
-              text: { body: waText },
-            }),
-          });
-          waStatus = res.ok ? 'SENT' : 'FAILED';
-        } catch {
-          waStatus = 'FAILED';
-        }
-      }
-
-      const waLog = await this.logNotification(order, {
-        channel: 'WHATSAPP',
-        eventType: 'ORDER_CONFIRMED',
-        recipient: recipientPhone,
-        status: waStatus,
-        messagePreview: waPreview,
-        whatsappShareUrl: waShareUrl,
-        sentAt: new Date().toISOString(),
-      });
-      results.push(waLog);
+    if (status === 'CANCELLED') {
+      return this.dispatchLifecycleNotification('ORDER_CANCELLED', order);
     }
-
-    // 3. HTML Email Dispatcher
-    if (recipientEmail && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'ORDER_CONFIRMED', 'EMAIL'))) {
-      const emailSubject = `NAVA Creations — Royal Order Confirmation (${order.orderNumber})`;
-      const emailHtml = `
-        <!DOCTYPE html>
-        <html>
-        <head><meta charset="utf-8"><title>${emailSubject}</title></head>
-        <body style="font-family: 'Georgia', serif; background-color: #FAF8F5; margin: 0; padding: 24px; color: #1C1917;">
-          <table width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border: 1px solid #E7E5E4; border-radius: 12px; overflow: hidden;">
-            <tr>
-              <td style="background-color: #4A1525; padding: 24px; text-align: center;">
-                <h1 style="color: #F5E6D3; font-size: 24px; margin: 0; letter-spacing: 0.15em;">NAVA CREATIONS</h1>
-                <p style="color: #D6B478; font-size: 11px; margin: 4px 0 0 0; text-transform: uppercase; letter-spacing: 0.1em;">Bengaluru Bespoke Atelier &bull; Order Confirmation</p>
-              </td>
-            </tr>
-            <tr>
-              <td style="padding: 32px 24px;">
-                <h2 style="font-size: 18px; color: #4A1525; margin-top: 0;">Namaste ${customerName},</h2>
-                <p style="font-size: 14px; line-height: 1.6; color: #44403C;">
-                  Your artisanal order <strong>${order.orderNumber}</strong> has been confirmed. Our Bengaluru atelier has begun handcrafting your ceremonial pieces with heritage devotion.
-                </p>
-                <div style="background-color: #FBF9F6; border: 1px solid #E7E5E4; border-radius: 8px; padding: 16px; margin: 24px 0;">
-                  <table width="100%" cellpadding="0" cellspacing="0" style="font-size: 13px;">
-                    <tr>
-                      <td style="color: #78716C; padding-bottom: 8px;">Order Reference:</td>
-                      <td style="text-align: right; font-weight: bold; color: #1C1917; padding-bottom: 8px;">${order.orderNumber}</td>
-                    </tr>
-                    <tr>
-                      <td style="color: #78716C; padding-bottom: 8px;">Total Payable:</td>
-                      <td style="text-align: right; font-weight: bold; color: #4A1525; padding-bottom: 8px;">${amountStr}</td>
-                    </tr>
-                    <tr>
-                      <td style="color: #78716C;">Payment Method:</td>
-                      <td style="text-align: right; color: #1C1917;">${order.paymentMethod === 'COD' ? 'Cash on Delivery (COD)' : 'Direct UPI Payment'}</td>
-                    </tr>
-                  </table>
-                </div>
-                <div style="background-color: #FFFDF9; border: 1px dashed #D6B478; border-radius: 8px; padding: 16px; margin: 24px 0; font-size: 12px; color: #57534E; line-height: 1.6;">
-                  <strong style="color: #4A1525; font-size: 13px; display: block; margin-bottom: 8px;">✦ Atelier Bangle Care &amp; Preservation Guide:</strong>
-                  &bull; <strong>Fragrance &amp; Cosmetics:</strong> Always wear your bangles after applying perfumes, lotions, or hairspray to protect stone settings from chemical reactions.<br/>
-                  &bull; <strong>Moisture Protection:</strong> Keep Kundan, Lac, and Silk Thread pieces strictly away from direct water; do not submerge.<br/>
-                  &bull; <strong>Keepsake Storage:</strong> Store pieces flat inside your provided NAVA velvet keepsake box to prevent stone scratching or velvet flattening.
-                </div>
-                <div style="text-align: center; margin: 32px 0;">
-                  <a href="${trackingUrl}" style="background-color: #4A1525; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 13px; display: inline-block;">
-                    Track Order Live &rarr;
-                  </a>
-                </div>
-                <p style="font-size: 12px; color: #57534E; text-align: center; margin-top: 24px; border-top: 1px solid #F5F5F4; padding-top: 16px;">
-                  NAVA Creations Atelier &bull; Bengaluru, Karnataka &bull; +91 72046 28513<br/>
-                  <a href="${origin}/account" style="color: #4A1525; text-decoration: underline;">Manage WhatsApp &amp; notification preferences</a> &bull; <a href="${origin}/policies/privacy" style="color: #57534E; text-decoration: underline;">Privacy Policy</a>
-                </p>
-              </td>
-            </tr>
-          </table>
-        </body>
-        </html>
-      `;
-
-      let emailStatus: NotificationStatus = 'QUEUED';
-
-      if (process.env.RESEND_API_KEY) {
-        try {
-          const res = await fetch('https://api.resend.com/emails', {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              from: 'NAVA Creations <orders@navacreations.com>',
-              to: recipientEmail,
-              subject: emailSubject,
-              html: emailHtml,
-            }),
-          });
-          emailStatus = res.ok ? 'SENT' : 'FAILED';
-        } catch {
-          emailStatus = 'FAILED';
-        }
-      } else if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
-        try {
-          const transporter = nodemailer.createTransport({
-            host: process.env.SMTP_HOST,
-            port: Number(process.env.SMTP_PORT) || 587,
-            secure: process.env.SMTP_SECURE === 'true',
-            auth: {
-              user: process.env.SMTP_USER,
-              pass: process.env.SMTP_PASS,
-            },
-          });
-          await transporter.sendMail({
-            from: process.env.SMTP_FROM || '"NAVA Creations" <orders@navacreations.com>',
-            to: recipientEmail,
-            subject: emailSubject,
-            html: emailHtml,
-          });
-          emailStatus = 'SENT';
-        } catch {
-          emailStatus = 'FAILED';
-        }
-      }
-
-      const emailLog = await this.logNotification(order, {
-        channel: 'EMAIL',
-        eventType: 'ORDER_CONFIRMED',
-        recipient: recipientEmail,
-        status: emailStatus,
-        messagePreview: `HTML Order Confirmation receipt sent to ${recipientEmail}`,
-        sentAt: new Date().toISOString(),
-      });
-      results.push(emailLog);
+    if (status === 'AWAITING_PAYMENT_VERIFICATION' || paymentState === 'under_review') {
+      return this.dispatchLifecycleNotification('PAYMENT_UTR_SUBMITTED', order);
     }
-
-    return results;
+    if (method === 'COD' && (status === 'PAYMENT_CONFIRMED' || status === 'PROCESSING' || status === 'CONFIRMED')) {
+      return this.dispatchLifecycleNotification('ORDER_CREATED_COD_CONFIRMED', order);
+    }
+    if ((status === 'PENDING_PAYMENT' || status === 'PAYMENT_PENDING') && paymentState !== 'paid') {
+      return this.dispatchLifecycleNotification('ORDER_CREATED_UPI_PENDING', order);
+    }
+    if (paymentState === 'paid' || status === 'PAYMENT_CONFIRMED' || status === 'CONFIRMED' || status === 'PACKED') {
+      return this.dispatchLifecycleNotification('PAYMENT_VERIFIED_CONFIRMED', order);
+    }
+    return [];
   }
 
-  /**
-   * Dispatches automated multi-channel notifications (SMS, WhatsApp, Email) upon order courier dispatch.
-   */
   static async sendShipmentDispatchedNotifications(
     order: NotificationOrderPayload
   ): Promise<OrderNotificationRecord[]> {
-    const results: OrderNotificationRecord[] = [];
-    const origin = this.getBaseUrl();
-    const recipientPhone = order.customer?.phone || order.shippingAddress?.phone || '';
-    const cleanPhone = this.cleanPhone(recipientPhone);
-    const recipientEmail = this.resolveRealEmail(order);
-    const optedOutWa = cleanPhone ? await this.isWhatsAppOptedOut(cleanPhone) : false;
-    const customerName = order.customer?.name || order.shippingAddress?.name || 'Valued Patron';
-    const courierName = order.courierName || 'BlueDart Express';
-    const awb = order.trackingNumber || 'AWB-PENDING';
-    const trackingUrl = `${origin}/orders/${order.orderNumber}`;
-
-    // 1. SMS Dispatcher
-    if (recipientPhone && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'SHIPMENT_DISPATCHED', 'SMS'))) {
-      const smsMessage = `NAVA Creations: Order ${order.orderNumber} has been DISPATCHED via ${courierName} (AWB: ${awb})! Track live: ${trackingUrl}`;
-      const smsLog = await this.logNotification(order, {
-        channel: 'SMS',
-        eventType: 'SHIPMENT_DISPATCHED',
-        recipient: recipientPhone,
-        status: 'QUEUED',
-        messagePreview: smsMessage,
-        sentAt: new Date().toISOString(),
-      });
-      results.push(smsLog);
-    }
-
-    // 2. WhatsApp Dispatcher
-    if (recipientPhone && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'SHIPMENT_DISPATCHED', 'WHATSAPP'))) {
-      const waText = `*NAVA CREATIONS — Order Dispatched* 🚚\n\nDear ${customerName},\nYour bespoke bangle order *${order.orderNumber}* has been dispatched via *${courierName}*!\n\n🏷️ *AWB Tracking:* ${awb}\n📦 *Track Live:* ${trackingUrl}\n\nYour luxury keepsake box is carefully packed and en route to your doorstep.`;
-      const waShareUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(waText)}`;
-      const waPreview = optedOutWa
-        ? 'Skipped per customer WhatsApp opt-out preference'
-        : waText.slice(0, 140) + '...';
-
-      const waLog = await this.logNotification(order, {
-        channel: 'WHATSAPP',
-        eventType: 'SHIPMENT_DISPATCHED',
-        recipient: recipientPhone,
-        status: 'QUEUED',
-        messagePreview: waPreview,
-        whatsappShareUrl: waShareUrl,
-        sentAt: new Date().toISOString(),
-      });
-      results.push(waLog);
-    }
-
-    // 3. Email Dispatcher
-    if (recipientEmail && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'SHIPMENT_DISPATCHED', 'EMAIL'))) {
-      const emailLog = await this.logNotification(order, {
-        channel: 'EMAIL',
-        eventType: 'SHIPMENT_DISPATCHED',
-        recipient: recipientEmail,
-        status: 'QUEUED',
-        messagePreview: `Dispatched via ${courierName} (AWB: ${awb}) sent to ${recipientEmail}`,
-        sentAt: new Date().toISOString(),
-      });
-      results.push(emailLog);
-    }
-
-    return results;
+    return this.dispatchLifecycleNotification('ORDER_DISPATCHED', order);
   }
 
-  /**
-   * Dispatches automated multi-channel notifications (SMS, WhatsApp, Email) upon order cancellation.
-   */
   static async sendOrderCancellationNotifications(
     order: NotificationOrderPayload,
     reason?: string
   ): Promise<OrderNotificationRecord[]> {
-    const results: OrderNotificationRecord[] = [];
-    const origin = this.getBaseUrl();
-    const recipientPhone = order.customer?.phone || order.shippingAddress?.phone || '';
-    const cleanPhone = this.cleanPhone(recipientPhone);
-    const recipientEmail = this.resolveRealEmail(order);
-    const optedOutWa = cleanPhone ? await this.isWhatsAppOptedOut(cleanPhone) : false;
-    const customerName = order.customer?.name || order.shippingAddress?.name || 'Valued Patron';
-    const amountStr = this.formatRupees(order.totalPaise);
-    const orderUrl = `${origin}/orders/${order.orderNumber}`;
-
-    // 1. SMS Dispatcher
-    if (recipientPhone && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'ORDER_CANCELLED', 'SMS'))) {
-      const smsMessage = `NAVA Creations: Order ${order.orderNumber} has been CANCELLED. Any reservation/stock has been released. Details: ${orderUrl}`;
-      const smsLog = await this.logNotification(order, {
-        channel: 'SMS',
-        eventType: 'ORDER_CANCELLED',
-        recipient: recipientPhone,
-        status: 'QUEUED',
-        messagePreview: smsMessage,
-        sentAt: new Date().toISOString(),
-      });
-      results.push(smsLog);
-    }
-
-    // 2. WhatsApp Dispatcher
-    if (cleanPhone && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'ORDER_CANCELLED', 'WHATSAPP'))) {
-      const waText = `Hi ${customerName}, your NAVA Creations Order *${order.orderNumber}* (${amountStr}) has been successfully cancelled.${reason ? ` Reason: ${reason}.` : ''} Review details: ${orderUrl}`;
-      const waShareUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(waText)}`;
-      const waPreview = optedOutWa ? 'Skipped per customer WhatsApp opt-out preference' : waText;
-
-      const waLog = await this.logNotification(order, {
-        channel: 'WHATSAPP',
-        eventType: 'ORDER_CANCELLED',
-        recipient: `+${cleanPhone}`,
-        status: 'QUEUED',
-        messagePreview: waPreview,
-        whatsappShareUrl: waShareUrl,
-        sentAt: new Date().toISOString(),
-      });
-      results.push(waLog);
-    }
-
-    // 3. Email Dispatcher
-    if (recipientEmail && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'ORDER_CANCELLED', 'EMAIL'))) {
-      const emailLog = await this.logNotification(order, {
-        channel: 'EMAIL',
-        eventType: 'ORDER_CANCELLED',
-        recipient: recipientEmail,
-        status: 'QUEUED',
-        messagePreview: `Order ${order.orderNumber} cancellation confirmed for ${recipientEmail}`,
-        sentAt: new Date().toISOString(),
-      });
-      results.push(emailLog);
-    }
-
-    return results;
+    return this.dispatchLifecycleNotification('ORDER_CANCELLED', order, { reason });
   }
 
-  /**
-   * Queues or dispatches Day+7 post-delivery care guide + verified review request.
-   * Email sends ONLY if customer supplied a genuine email; WhatsApp respects opt-out and Cloud credentials.
-   */
   static async sendDeliveryCareAndReviewReminder(
-    order: NotificationOrderPayload,
-    productSlug = 'regal-kundan-bridal-chuda-kada-set'
+    order: NotificationOrderPayload
   ): Promise<OrderNotificationRecord[]> {
-    const results: OrderNotificationRecord[] = [];
-    const origin = this.getBaseUrl();
-    const recipientPhone = order.customer?.phone || order.shippingAddress?.phone || '';
-    const cleanPhone = this.cleanPhone(recipientPhone);
-    const recipientEmail = this.resolveRealEmail(order);
-    const optedOutWa = cleanPhone ? await this.isWhatsAppOptedOut(cleanPhone) : false;
-    const customerName = order.customer?.name || order.shippingAddress?.name || 'Valued Patron';
-    const reviewUrl = `${origin}/products/${productSlug}?verified=1&orderNumber=${encodeURIComponent(order.orderNumber)}#reviews`;
-
-    if (cleanPhone && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'DELIVERY_CARE_REVIEW', 'WHATSAPP'))) {
-      const waText = `Namaste ${customerName}, we hope your NAVA CREATIONS bangles from order ${order.orderNumber} arrived safely! Store flat in your velvet box away from moisture & perfume. Share your wrist fit review here: ${reviewUrl}`;
-      const waLog = await this.logNotification(order, {
-        channel: 'WHATSAPP',
-        eventType: 'DELIVERY_CARE_REVIEW',
-        recipient: `+${cleanPhone}`,
-        status: 'QUEUED',
-        messagePreview: optedOutWa ? 'Skipped per customer WhatsApp opt-out preference' : waText,
-        whatsappShareUrl: `https://wa.me/${cleanPhone}?text=${encodeURIComponent(waText)}`,
-        sentAt: new Date().toISOString(),
-      });
-      results.push(waLog);
-    }
-
-    if (recipientEmail && !(await this.isAlreadyDispatched(order.id, order.orderNumber, 'DELIVERY_CARE_REVIEW', 'EMAIL'))) {
-      const emailLog = await this.logNotification(order, {
-        channel: 'EMAIL',
-        eventType: 'DELIVERY_CARE_REVIEW',
-        recipient: recipientEmail,
-        status: 'QUEUED',
-        messagePreview: `Care Guide & Day+7 Verified Review invitation queued for ${recipientEmail} (${reviewUrl})`,
-        sentAt: new Date().toISOString(),
-      });
-      results.push(emailLog);
-    }
-
-    return results;
+    return this.dispatchLifecycleNotification('DELIVERY_CARE_REVIEW', order);
   }
 
   /**
-   * Retrieves all notification audit logs for a given order (by id or orderNumber).
+   * Builds a safe manual 1-Tap WhatsApp URL for studio operators (₹0 fallback when Meta Cloud API is unconfigured).
+   */
+  static async buildManualWhatsappUrlForEvent(
+    rawEvent: NotificationEventType | string,
+    order: NotificationOrderPayload,
+    reason?: string
+  ): Promise<{ phoneDigits: string | null; url: string | null; message: string }> {
+    const phoneDigits = this.resolvePhone(order);
+    const studioMeta = await this.loadStudioMessagingMeta();
+    const rendered = renderNotificationTemplates({
+      eventType: normalizeNotificationEventType(rawEvent),
+      orderNumber: order.orderNumber,
+      totalPaise: order.totalPaise,
+      paymentMethod: order.paymentMethod,
+      customerName: this.resolveRecipientName(order),
+      hasUserAccount: Boolean(order.userId),
+      items: (order.items || []).map((i) => ({
+        title: i.title,
+        sku: i.sku,
+        quantity: i.quantity,
+        unitPricePaise: i.unitPricePaise,
+        totalPaise: i.totalPaise,
+      })),
+      claimedUtr: order.payment?.claimedUtr || null,
+      verifiedTransactionId: order.payment?.verifiedTransactionId || null,
+      courierName: order.courierName || (order.courierAwb ? 'BlueDart Express' : null),
+      trackingNumber: order.trackingNumber || order.courierAwb || order.payment?.courierAwb || null,
+      trackingUrl: order.trackingUrl,
+      reason,
+      hasSubmittedPaymentProof: Boolean(order.payment?.claimedUtr || order.payment?.verifiedTransactionId),
+      underReviewEtaText: studioMeta.underReviewEtaText,
+      createdAt: order.createdAt,
+      storefrontOrigin: this.getBaseUrl(),
+      studioSupportPhone: studioMeta.studioSupportPhone,
+    });
+    if (!phoneDigits) {
+      return { phoneDigits: null, url: null, message: rendered.whatsappMessage };
+    }
+    return {
+      phoneDigits,
+      url: `https://wa.me/${phoneDigits}?text=${encodeURIComponent(rendered.whatsappMessage)}`,
+      message: rendered.whatsappMessage,
+    };
+  }
+
+  /**
+   * Retrieves notification deliveries from `notification_deliveries` merged cleanly with legacy `ORDER_NOTIFICATION` audit logs.
    */
   static async getOrderNotificationLogs(orderIdOrNumber: string): Promise<OrderNotificationRecord[]> {
+    const records: OrderNotificationRecord[] = [];
+    const seenKeys = new Set<string>();
+
     try {
-      const logs = await prisma.auditLog.findMany({
+      const deliveries = await prisma.notificationDelivery.findMany({
+        where: {
+          OR: [{ orderNumber: orderIdOrNumber }, { orderId: orderIdOrNumber }],
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      });
+
+      for (const row of deliveries) {
+        const key = `${row.eventType}_${row.channel}`;
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+        }
+        const waShareUrl =
+          row.channel === 'WHATSAPP' && row.recipient
+            ? `https://wa.me/${this.cleanPhone(row.recipient) || row.recipient}?text=${encodeURIComponent(
+                redactSensitiveText(row.payloadPreview || `Order update for ${row.orderNumber}`)
+              )}`
+            : undefined;
+        records.push({
+          id: row.id,
+          channel: row.channel as NotificationChannel,
+          eventType: row.eventType as NotificationEventType,
+          recipient: row.recipient,
+          status: row.status as NotificationStatus,
+          provider: row.provider,
+          providerMessageId: row.providerMessageId,
+          messagePreview: redactSensitiveText(row.payloadPreview || ''),
+          errorMessage: row.errorMessage,
+          attemptCount: row.attemptCount,
+          whatsappShareUrl: waShareUrl,
+          sentAt: (row.sentAt || row.createdAt).toISOString(),
+        });
+      }
+    } catch {
+      // Non-blocking fallback to legacy logs
+    }
+
+    try {
+      const legacyLogs = await prisma.auditLog.findMany({
         where: {
           entity: 'ORDER_NOTIFICATION',
           entityId: orderIdOrNumber,
         },
         orderBy: { createdAt: 'desc' },
+        take: 30,
       });
 
-      const uniqueChannels = new Map<string, OrderNotificationRecord>();
-
-      for (const log of logs) {
+      for (const log of legacyLogs) {
         if (log.newValues && typeof log.newValues === 'object') {
           const val = log.newValues as unknown as OrderNotificationRecord;
           const key = `${val.eventType}_${val.channel}`;
-          if (!uniqueChannels.has(key)) {
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
             const normalizedStatus: NotificationStatus =
               val.status === 'DELIVERED' && val.deliveryReceiptAt
                 ? 'DELIVERED'
@@ -627,14 +972,16 @@ export class NotificationService {
                 ? 'SENT'
                 : val.status === 'FAILED'
                 ? 'FAILED'
+                : val.status === 'SKIPPED_UNCONFIGURED'
+                ? 'SKIPPED_UNCONFIGURED'
                 : 'QUEUED';
-            uniqueChannels.set(key, {
+            records.push({
               id: log.id,
               channel: val.channel,
               eventType: val.eventType,
               recipient: val.recipient || 'Customer',
               status: normalizedStatus,
-              messagePreview: val.messagePreview || '',
+              messagePreview: redactSensitiveText(val.messagePreview || ''),
               whatsappShareUrl: val.whatsappShareUrl,
               sentAt: val.sentAt || log.createdAt.toISOString(),
               deliveryReceiptAt: val.deliveryReceiptAt,
@@ -642,10 +989,10 @@ export class NotificationService {
           }
         }
       }
-
-      return Array.from(uniqueChannels.values());
     } catch {
-      return [];
+      // Ignore unavailable audit store
     }
+
+    return records;
   }
 }

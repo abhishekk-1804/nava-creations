@@ -94,6 +94,7 @@ export async function PATCH(
       updated = await OrderService.rejectPayment(order.orderNumber, {
         reason: body.reason || 'Admin cancelled order',
         rejectedByUserId: session.userId,
+        eventType: 'ORDER_CANCELLED',
       });
     } else {
       updated = await OrderService.updateOrderStatus(order.orderNumber, targetStatus, {

@@ -5,6 +5,11 @@ import { prisma } from '@nava/db';
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
 import { getHumanOrderStatus } from '@/lib/orders/fulfilment-rules';
 import { OrderReissuePaymentButton } from '@/components/admin/order-reissue-payment-btn';
+import {
+  AdminOrderNotificationsCard,
+  type QuickSendWhatsappLink,
+} from '@/components/admin/admin-order-notifications-card';
+import { NotificationService, type NotificationOrderPayload } from '@/lib/notification-service';
 import type { PaymentInstructionSnapshot } from '@/lib/payment-config-service';
 
 export const dynamic = 'force-dynamic';
@@ -38,6 +43,65 @@ export default async function AdminOrderDetailPage({
 
   const addr = (order.shippingAddress || {}) as Record<string, string>;
   const awb = order.payments[0]?.courierAwb || '';
+  const notifPayload: NotificationOrderPayload = {
+    id: order.id,
+    orderNumber: order.orderNumber,
+    userId: order.userId,
+    status: order.status,
+    paymentState: order.paymentState,
+    totalPaise: order.totalPaise,
+    paymentMethod: order.paymentMethod,
+    shippingAddress: {
+      name: addr.name,
+      phone: addr.phone,
+      email: addr.email,
+      city: addr.city,
+      stateName: addr.stateName,
+      postalCode: addr.postalCode,
+    },
+    items: order.items.map((item) => ({
+      title: item.title,
+      sku: item.sku,
+      quantity: item.quantity,
+      unitPricePaise: item.unitPricePaise,
+      totalPaise: item.totalPaise,
+    })),
+    courierAwb: awb || null,
+    courierName: awb ? 'BlueDart Express' : null,
+    trackingNumber: awb || null,
+    trackingUrl: awb ? `https://www.bluedart.com/tracking?awb=${encodeURIComponent(awb)}` : null,
+    payment: {
+      claimedUtr: order.payments[0]?.claimedUtr || null,
+      verifiedTransactionId: order.payments[0]?.verifiedTransactionId || null,
+      courierAwb: awb || null,
+    },
+    createdAt: order.createdAt,
+  };
+
+  const [notificationLogs, waReminder, waConfirmation, waShipping, waCancellation] =
+    await Promise.all([
+      NotificationService.getOrderNotificationLogs(order.orderNumber),
+      NotificationService.buildManualWhatsappUrlForEvent(
+        order.paymentState === 'under_review' ? 'PAYMENT_UTR_SUBMITTED' : 'ORDER_CREATED_UPI_PENDING',
+        notifPayload
+      ),
+      NotificationService.buildManualWhatsappUrlForEvent(
+        order.paymentMethod === 'COD' ? 'ORDER_CREATED_COD_CONFIRMED' : 'PAYMENT_VERIFIED_CONFIRMED',
+        notifPayload
+      ),
+      NotificationService.buildManualWhatsappUrlForEvent('ORDER_DISPATCHED', notifPayload),
+      NotificationService.buildManualWhatsappUrlForEvent('ORDER_CANCELLED', notifPayload),
+    ]);
+
+  const quickWhatsappLinks: QuickSendWhatsappLink[] = [
+    { key: 'payment_reminder', label: 'WhatsApp: Payment Reminder', url: waReminder.url },
+    { key: 'confirmation', label: 'WhatsApp: Order Confirmed', url: waConfirmation.url },
+    { key: 'shipping', label: 'WhatsApp: Shipping / AWB', url: waShipping.url },
+    { key: 'cancellation', label: 'WhatsApp: Cancellation', url: waCancellation.url },
+  ];
+  const canManageNotifications = ['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR'].includes(
+    session.role
+  );
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -117,6 +181,16 @@ export default async function AdminOrderDetailPage({
           ))}
         </div>
       </div>
+
+      <AdminOrderNotificationsCard
+        orderId={order.id}
+        orderNumber={order.orderNumber}
+        customerEmail={addr.email || null}
+        customerPhone={addr.phone || null}
+        canManageNotifications={canManageNotifications}
+        initialLogs={notificationLogs}
+        quickWhatsappLinks={quickWhatsappLinks}
+      />
 
       <div className="bg-white rounded-xl border border-stone-200 p-4" data-testid="order-audit-trail">
         <h2 className="text-sm font-semibold text-stone-900 mb-3">Order Audit Trail ({auditLogs.length})</h2>

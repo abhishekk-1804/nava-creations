@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { OrderDto } from '@/lib/order-service';
+import { renderNotificationTemplates, normalizeIndianPhoneForMessaging } from '@nava/domain';
 import { AlertCircleIcon } from '@/components/admin-icons';
 import { CheckIcon } from '@/components/icons';
 
@@ -731,6 +732,26 @@ export function AdminPaymentQueueClient({
                   const enteredUtr = ord.payment?.claimedUtr || '—';
                   const submittedAt = ord.timerPausedAt || ord.updatedAt || ord.createdAt;
                   const isBusy = busyOrder === ord.orderNumber;
+                  const phoneDigits = normalizeIndianPhoneForMessaging(ord.shippingAddress?.phone);
+                  const quickWa = phoneDigits
+                    ? renderNotificationTemplates({
+                        eventType: ord.payment?.claimedUtr
+                          ? 'PAYMENT_UTR_SUBMITTED'
+                          : 'ORDER_CREATED_UPI_PENDING',
+                        orderNumber: ord.orderNumber,
+                        totalPaise: ord.totalPaise,
+                        customerName: ord.shippingAddress?.name,
+                        claimedUtr: ord.payment?.claimedUtr || null,
+                        storefrontOrigin:
+                          typeof window !== 'undefined'
+                            ? window.location.origin
+                            : 'https://navacreations.in',
+                      })
+                    : null;
+                  const quickWaHref =
+                    phoneDigits && quickWa
+                      ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(quickWa.whatsappMessage)}`
+                      : null;
                   return (
                     <tr
                       key={ord.orderNumber}
@@ -819,6 +840,18 @@ export function AdminPaymentQueueClient({
                           >
                             Reject
                           </button>
+                          {quickWaHref && (
+                            <a
+                              href={quickWaHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              data-testid={`payment-queue-wa-${ord.orderNumber}`}
+                              className="px-2.5 py-1.5 min-h-[36px] inline-flex items-center border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 rounded text-xs font-semibold transition-colors"
+                              title="Send pre-filled WhatsApp update (no token exposure)"
+                            >
+                              WhatsApp
+                            </a>
+                          )}
                         </div>
                       </td>
                     </tr>

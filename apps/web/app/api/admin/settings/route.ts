@@ -4,6 +4,7 @@ import { verifyAdminSession } from '@/lib/auth';
 import { SettingsService, maskBankAccountNumber, type StudioSettingsDto } from '@/lib/settings-service';
 import { PaymentConfigService } from '@/lib/payment-config-service';
 import { DEFAULT_STOREFRONT_CONTENT } from '@/lib/content-settings';
+import { NotificationService } from '@/lib/notification-service';
 import { OwnerAlertsService } from '@/lib/owner-alerts-service';
 import { ConflictError, ValidationError } from '@nava/shared';
 import { prisma } from '@nava/db';
@@ -70,10 +71,12 @@ export async function GET(request: NextRequest) {
   }
 
   const settings = await SettingsService.getSettings();
+  const messagingStatus = NotificationService.getChannelConfigurationStatus();
   return NextResponse.json(
     {
       success: true,
       settings,
+      messagingStatus,
       activePaymentVersionNumber: settings.activePaymentVersionNumber ?? null,
     },
     {

@@ -468,8 +468,9 @@ model Order {
   refunds           Refund[]
   reservations      InventoryReservation[]
   returnRequests    ReturnRequest[]
-  couponRedemptions CouponRedemption[]
-  guestCapabilities GuestOrderCapability[]
+  couponRedemptions      CouponRedemption[]
+  guestCapabilities      GuestOrderCapability[]
+  notificationDeliveries NotificationDelivery[]
 
   @@index([userId])
   @@index([status])
@@ -1143,4 +1144,35 @@ model GuestOrderCapability {
   @@index([orderId, scope])
   @@index([expiresAt])
   @@map("guest_order_capabilities")
+}
+
+// -----------------------------------------------------------------------------
+// Unified Order Lifecycle Notification Deliveries (Email, WhatsApp Cloud, DLT SMS)
+// -----------------------------------------------------------------------------
+
+model NotificationDelivery {
+  id                String    @id @default(uuid())
+  orderId           String?   @map("order_id")
+  orderNumber       String    @map("order_number")
+  channel           String
+  eventType         String    @map("event_type")
+  recipient         String
+  status            String
+  provider          String?
+  providerMessageId String?   @map("provider_message_id")
+  idempotencyKey    String    @unique @map("idempotency_key")
+  payloadPreview    String?   @map("payload_preview")
+  errorMessage      String?   @map("error_message")
+  attemptCount      Int       @default(1) @map("attempt_count")
+  sentAt            DateTime? @map("sent_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  order Order? @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([orderNumber, createdAt])
+  @@index([eventType, channel])
+  @@index([status])
+  @@map("notification_deliveries")
 }
