@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@nava/db';
 import { OrderService } from '@/lib/order-service';
 import { authorizeOrderApiRequest } from '@/lib/order-access';
+import { verifyAdminSession } from '@/lib/auth';
 import { verifyCustomerSession } from '@/lib/customer-auth';
 import { isDatabaseAvailable } from '@/lib/catalog-service';
 import { OwnerAlertsService } from '@/lib/owner-alerts-service';
@@ -28,16 +29,23 @@ export async function POST(
     const cleanOrderNumber = (orderNumber || '').trim();
     const order = await OrderService.getOrder(cleanOrderNumber);
     if (!order) {
-      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+      const isAdmin = Boolean(await verifyAdminSession(request));
+      if (isAdmin) {
+        return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+      }
+      return NextResponse.json({ error: 'Unauthorized', message: 'Authentication required.' }, { status: 401 });
     }
 
     const customerSession = await verifyCustomerSession(request);
-    const access = await authorizeOrderApiRequest(request, order);
-    const authorized =
-      access.authorized ||
-      Boolean(customerSession && order.userId && customerSession.userId === order.userId);
-    if (!authorized) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const access = await authorizeOrderApiRequest(request, order, {
+      requiredScope: 'FULL',
+      isMutation: true,
+    });
+    if (!access.authorized) {
+      return NextResponse.json(
+        { error: access.statusCode === 403 ? 'Forbidden' : 'Unauthorized' },
+        { status: access.statusCode }
+      );
     }
 
     if (['SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED', 'CLOSED'].includes(order.status)) {

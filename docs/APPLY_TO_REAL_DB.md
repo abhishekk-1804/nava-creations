@@ -140,3 +140,18 @@ Before deploying to any production database:
 ```bash
 pg_restore -c -h 127.0.0.1 -U postgres -d nava_prototype_dev ../nava-db-backup/nava_prototype_dev_pre_v2.dump
 ```
+
+
+---
+
+## Step 8: V5 Guest Capability & Session Reservation Migration
+
+Apply the latest migration (`2026121401_v5_guest_capabilities_and_reservation_session`) after external backup (`pg_dump -Fc`):
+
+```bash
+DIRECT_URL="$DIRECT_URL" pnpm --filter @nava/db exec prisma migrate deploy --schema=prisma/schema.prisma
+```
+
+- Creates `guest_order_capabilities` (`id`, `order_id` FK `CASCADE`, `token_hash` unique SHA-256, `scope` `'FULL' | 'TRACK_READ'`, `expires_at`, `revoked_at`, `created_at`) with Row-Level Security (`nava_app_all`) and explicit denial on `anon` and `authenticated` roles (42 total RLS policies).
+- Adds `inventory_reservations.checkout_session_key` (`TEXT`) indexed via `inv_res_checkout_sid_status_exp_idx` for session-first unpaid reservation limits.
+- Rehearsal & rollback: tested forward + rollback twice against isolated `nava_scratch_test` restored from `D:\nava-db-backup\nava_gateb_test_pre_2026121401.dump`. Emergency rollback SQL lives at `packages/db/prisma/migrations/2026121401_v5_guest_capabilities_and_reservation_session/rollback.sql`.

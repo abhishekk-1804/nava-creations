@@ -23,6 +23,7 @@ export interface ReserveStockInput {
   quantity: number;
   orderId?: string;
   cartId?: string;
+  checkoutSessionKey?: string;
   ttlMinutes?: number;
 }
 
@@ -165,6 +166,7 @@ export class InventoryReservationService {
             id: reservationId,
             orderId: input.orderId,
             cartId: input.cartId,
+            checkoutSessionKey: input.checkoutSessionKey || null,
             status: 'PENDING',
             expiresAt,
             items: {

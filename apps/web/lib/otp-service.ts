@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { prisma } from '@nava/db';
 import { getRuntimeSigningSecret } from './env-validator';
 
-export type OtpPurpose = 'CUSTOMER_LOGIN' | 'ORDER_ACCESS' | 'REGISTER_VERIFY';
+export type OtpPurpose = 'CUSTOMER_LOGIN' | 'ORDER_ACCESS' | 'ORDER_TRACK' | 'REGISTER_VERIFY';
 
 const OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const OTP_SEND_WINDOW_MS = 15 * 60 * 1000; // 15 minutes

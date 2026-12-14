@@ -757,7 +757,7 @@ export function OrderDetailClient({
       : 'Handcrafted Atelier Order Receipt';
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6">
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center text-xs text-stone-500 gap-1.5">
         <Link href="/" className="hover:text-brand-maroon">
@@ -853,7 +853,16 @@ export function OrderDetailClient({
                         : 'bg-stone-100 text-stone-800'
                     }`}
                   >
-                    {isUnderReview ? 'Payment Under Verification' : humanizeOrderStatus(order.status)}
+                    {isUnderReview
+                      ? 'Payment Under Verification'
+                      : !isPaid &&
+                        !isFailed &&
+                        !isExpired &&
+                        !isPaidLate &&
+                        !isAmountMismatch &&
+                        (order.status === 'AWAITING_PAYMENT_VERIFICATION' || order.status === 'PENDING_PAYMENT')
+                      ? 'Awaiting your payment'
+                      : humanizeOrderStatus(order.status)}
                   </span>
                 </div>
               </>

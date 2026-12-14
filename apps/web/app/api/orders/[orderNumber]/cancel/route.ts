@@ -7,7 +7,6 @@ import { verifyCustomerSession } from '@/lib/customer-auth';
 import { isDatabaseAvailable } from '@/lib/catalog-service';
 import { NotificationService } from '@/lib/notification-service';
 import { OrderStateMachine } from '@nava/domain';
-import { compareIndianPhones } from '@/lib/format-utils';
 import { derivePaymentLifecycleState } from '@/lib/orders/state';
 
 class PaymentUnderReviewCancellationError extends Error {
@@ -31,37 +30,35 @@ export async function POST(
 
     const body = await request.json().catch(() => ({}));
     const reason = (body.reason || 'Customer requested self-service cancellation').trim();
-    const providedPhone = body.phone ? String(body.phone).trim() : '';
-    const providedEmail = (body.email || '').trim().toLowerCase();
 
     // 1. Fetch order
     const order = await OrderService.getOrder(cleanOrderNumber);
     if (!order) {
-      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
-    }
-
-    // 2. Authorization & IDOR Check
-    const adminSession = await verifyAdminSession(request);
-    const customerSession = await verifyCustomerSession(request);
-    const access = await authorizeOrderApiRequest(request, order);
-    let isAuthorized = access.authorized || Boolean(adminSession) || Boolean(customerSession && order.userId && customerSession.userId === order.userId);
-
-    // Secondary: Phone + Email match in request body for self-serve portal lookup
-    if (!isAuthorized) {
-      const orderPhone = order.shippingAddress?.phone || order.billingAddress?.phone || '';
-      const orderEmail = (order.shippingAddress?.email || order.billingAddress?.email || '').toLowerCase();
-
-      if (providedPhone && orderPhone && compareIndianPhones(providedPhone, orderPhone)) {
-        isAuthorized = true;
-      } else if (providedEmail && orderEmail && providedEmail === orderEmail) {
-        isAuthorized = true;
+      const isAdmin = Boolean(await verifyAdminSession(request));
+      if (isAdmin) {
+        return NextResponse.json({ error: 'Order not found' }, { status: 404 });
       }
+      return NextResponse.json({ error: 'Unauthorized', message: 'Authentication required.' }, { status: 401 });
     }
 
-    if (!isAuthorized) {
+    const [adminSession, customerSession, access] = await Promise.all([
+      verifyAdminSession(request),
+      verifyCustomerSession(request),
+      authorizeOrderApiRequest(request, order, {
+        requiredScope: 'FULL',
+        isMutation: true,
+      }),
+    ]);
+    if (!access.authorized) {
       return NextResponse.json(
-        { error: 'Forbidden: You are not authorized to cancel this order.' },
-        { status: 403 }
+        {
+          error: access.statusCode === 403 ? 'Forbidden' : 'Unauthorized',
+          message:
+            access.statusCode === 403
+              ? 'You are not authorized to cancel this order.'
+              : 'Authentication required.',
+        },
+        { status: access.statusCode }
       );
     }
 

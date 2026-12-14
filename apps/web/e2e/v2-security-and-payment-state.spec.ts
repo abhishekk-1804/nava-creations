@@ -169,7 +169,7 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     expect(goodOtp.status()).toBe(200);
     await page.reload();
     await expect(page.locator('[data-testid="order-access-gate"]')).toHaveCount(0);
-    await expect(page.locator('h1').first()).toContainText(orderNumber);
+    await expect(page.locator('[data-testid="order-number-value"]')).toContainText(orderNumber);
 
     // Also verify valid expiring signed link grants access cleanly without cookies
     await context.clearCookies();
@@ -177,7 +177,7 @@ test.describe('NAVA v2 — Security Lockdown & Payment State Machine Certificati
     const sig = crypto.createHmac('sha256', SIGNING_SECRET).update(`v2:${orderNumber}:${exp}`).digest('hex');
     await page.goto(`/orders/${orderNumber}?token=v2.${exp}.${sig}`);
     await expect(page.locator('[data-testid="order-access-gate"]')).toHaveCount(0);
-    await expect(page.locator('h1').first()).toContainText(orderNumber);
+    await expect(page.locator('[data-testid="order-number-value"]')).toContainText(orderNumber);
   });
 
   test('3. COD receipt hidden before dispatch and shown as Order Receipt after dispatch', async ({

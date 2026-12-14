@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@nava/db';
 import { OrderService } from '@/lib/order-service';
 import { hashOtpCode, issueHashedOtp, verifyHashedOtp } from '@/lib/otp-service';
-import { attachScopedOrderViewCookies } from '@/lib/order-access';
+import { attachScopedOrderViewCookies, issueDbGuestOrderCapability } from '@/lib/order-access';
 import { authRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
 import { compareIndianPhones, normalizeIndianPhone } from '@/lib/format-utils';
@@ -146,11 +146,17 @@ export async function POST(
       return NextResponse.json({ error: msg }, { status });
     }
 
+    const { rawToken } = await issueDbGuestOrderCapability({
+      orderId: order.id,
+      scope: 'FULL',
+      ttlSeconds: 1800,
+    });
+
     const response = NextResponse.json({
       success: true,
       message: 'Order access verified.',
     });
-    attachScopedOrderViewCookies(response, order.orderNumber, 1800);
+    attachScopedOrderViewCookies(response, order.orderNumber, 1800, rawToken, 'FULL', request);
     return response;
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Verification failed';

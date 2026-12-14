@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { OrderService } from '@/lib/order-service';
 import { authorizeOrderApiRequest } from '@/lib/order-access';
+import { verifyAdminSession } from '@/lib/auth';
 import { authRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
 
@@ -13,8 +14,8 @@ export async function GET(
     const cleanOrderNumber = (orderNumber || '').trim();
     if (!cleanOrderNumber) {
       return NextResponse.json(
-        { error: 'Order not found', message: 'Order not found' },
-        { status: 404 }
+        { error: 'Unauthorized', message: 'Authentication required.' },
+        { status: 401 }
       );
     }
 
@@ -43,18 +44,34 @@ export async function GET(
     const order = await OrderService.getOrder(cleanOrderNumber);
     if (!order) {
       await authRateLimiter.recordFailure(rateKey, 600);
+      const isAdmin = Boolean(await verifyAdminSession(request));
+      if (isAdmin) {
+        return NextResponse.json(
+          { error: 'Order not found', message: 'Order not found' },
+          { status: 404 }
+        );
+      }
       return NextResponse.json(
-        { error: 'Order not found', message: 'Order not found' },
-        { status: 404 }
+        { error: 'Unauthorized', message: 'Authentication required.' },
+        { status: 401 }
       );
     }
 
-    const access = await authorizeOrderApiRequest(request, order);
+    const access = await authorizeOrderApiRequest(request, order, {
+      requiredScope: 'FULL',
+      isMutation: false,
+    });
     if (!access.authorized) {
       await authRateLimiter.recordFailure(rateKey, 600);
       return NextResponse.json(
-        { error: 'Order not found', message: 'Order not found' },
-        { status: 404 }
+        {
+          error: access.statusCode === 403 ? 'Forbidden' : 'Unauthorized',
+          message:
+            access.statusCode === 403
+              ? 'You do not have permission to access this order.'
+              : 'Authentication required.',
+        },
+        { status: access.statusCode }
       );
     }
 

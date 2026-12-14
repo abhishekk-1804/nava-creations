@@ -60,7 +60,9 @@ export async function POST(
       { status: result.alreadyAccepted ? 200 : 201 }
     );
 
-    attachScopedOrderViewCookies(response, order.orderNumber, 3600, guestAccessToken);
+    if (guestAccessToken) {
+      attachScopedOrderViewCookies(response, order.orderNumber, 3600, guestAccessToken, 'FULL', request);
+    }
     return response;
   } catch (err: unknown) {
     if (err instanceof NotFoundError) {

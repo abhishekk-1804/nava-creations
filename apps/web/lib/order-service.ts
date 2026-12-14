@@ -11,9 +11,6 @@
 
 import { prisma } from '@nava/db';
 import crypto from 'node:crypto';
-
-// Dynamic development fallback secret; in production ADMIN_AUTH_SECRET is strictly required
-const devFallbackGuestSecret = crypto.randomBytes(32).toString('hex');
 import {
   OrderStateMachine,
   OrderStatus,
@@ -41,6 +38,19 @@ import { PaymentConfigService, type PaymentInstructionSnapshot } from './payment
 import { sanitizeUtmSnapshot } from './utm-attribution';
 import { CONFIG, buildWhatsAppLink } from './config';
 import { calculateBulkTierForLine, isValidGstin } from './bulk-pricing';
+import { normalizeIndianPhone } from './format-utils';
+import { generateRandomCapabilityToken, hashGuestCapabilityToken } from './order-access';
+
+export const MAX_ACTIVE_UNPAID_RESERVATIONS = 3;
+
+export class TooManyActiveHoldsError extends Error {
+  readonly retryAfterSeconds: number;
+  constructor(message: string, retryAfterSeconds = 60) {
+    super(message);
+    this.name = 'TooManyActiveHoldsError';
+    this.retryAfterSeconds = Math.max(30, Math.min(900, Math.ceil(retryAfterSeconds)));
+  }
+}
 
 export interface CreateOrderItemInput {
   variantId: string;
@@ -80,6 +90,7 @@ export interface CreateOrderInput {
   companyName?: string;
   gstin?: string;
   quoteId?: string;
+  checkoutSessionKey?: string;
   firstTouchUtm?: unknown;
   lastTouchUtm?: unknown;
 }
@@ -344,45 +355,18 @@ export class OrderService {
   }
 
   /**
-   * Generates a deterministic stateless HMAC guest access token.
-   * Format: HMAC-SHA256(ADMIN_AUTH_SECRET, `${orderNumber}:${createdAt.getTime()}`)
-   * Fails closed in production if ADMIN_AUTH_SECRET is absent or weak.
+   * Generates a high-entropy CSPRNG guest capability token (64 hex chars).
    */
-  static generateGuestAccessToken(orderNumber: string, createdAt: Date): string {
-    const isProd = process.env.NODE_ENV === 'production';
-    const secret = process.env.ADMIN_AUTH_SECRET?.trim();
-
-    if (!secret || secret.length < 32) {
-      if (isProd) {
-        throw new Error('ADMIN_AUTH_SECRET must be configured with at least 32 characters in production.');
-      }
-    } else if (isProd && (secret.toLowerCase().includes('placeholder') || secret === 'nava-default-fallback-secret-256')) {
-      throw new Error('ADMIN_AUTH_SECRET is configured with an insecure placeholder value in production.');
-    }
-
-    const effectiveSecret = secret || devFallbackGuestSecret;
-    return crypto
-      .createHmac('sha256', effectiveSecret)
-      .update(`${orderNumber.trim()}:${createdAt.getTime()}`)
-      .digest('hex');
+  static generateGuestAccessToken(_orderNumber?: string, _createdAt?: Date): string {
+    return generateRandomCapabilityToken();
   }
 
   /**
-   * Verifies a guest access token using constant-time comparison.
+   * Legacy stateless HMAC token verification is disabled in V5.
+   * Capabilities are strictly verified via SHA-256 hashes in `guest_order_capabilities`.
    */
-  static verifyGuestAccessToken(orderNumber: string, createdAt: Date, token?: string | null): boolean {
-    if (!token || typeof token !== 'string') return false;
-    const cleanToken = token.trim();
-    if (cleanToken.length !== 64) return false;
-    const expected = this.generateGuestAccessToken(orderNumber, createdAt);
-    try {
-      const tokenBuf = Buffer.from(cleanToken, 'hex');
-      const expectedBuf = Buffer.from(expected, 'hex');
-      if (tokenBuf.length !== expectedBuf.length) return false;
-      return crypto.timingSafeEqual(tokenBuf, expectedBuf);
-    } catch {
-      return false;
-    }
+  static verifyGuestAccessToken(_orderNumber: string, _createdAt: Date, _token?: string | null): boolean {
+    return false;
   }
 
   /**
@@ -873,10 +857,65 @@ export class OrderService {
         verifiedAt: isFullyPaidByWallet ? new Date() : undefined,
       },
       paymentInstructions,
-      guestAccessToken: this.generateGuestAccessToken(orderNumber, new Date()),
+      guestAccessToken: undefined,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
+
+    // Session-first unpaid stock-hoarding guard (protects inventory without blocking shared Indian NAT IPs)
+    if (isDatabaseAvailable() && !input.quoteId && !isFullyPaidByWallet) {
+      const now = new Date();
+      const inputPhoneNorm = normalizeIndianPhone(input.shippingAddress.phone) || input.shippingAddress.phone.trim();
+      const inputEmailNorm = (input.shippingAddress.email || input.customer?.email || '').trim().toLowerCase();
+
+      const activeHolds = await prisma.inventoryReservation.findMany({
+        where: {
+          status: 'PENDING',
+          expiresAt: { gt: now },
+          orderId: { not: null },
+        },
+        select: {
+          orderId: true,
+          expiresAt: true,
+          checkoutSessionKey: true,
+          order: {
+            select: {
+              userId: true,
+              status: true,
+              shippingAddress: true,
+            },
+          },
+        },
+        take: 250,
+      });
+
+      const matchingOrderExpiries = new Map<string, number>();
+      for (const hold of activeHolds) {
+        if (!hold.orderId || hold.order?.status === 'CANCELLED') continue;
+        const addr = (hold.order?.shippingAddress || {}) as { phone?: string; email?: string };
+        const holdPhoneNorm = addr.phone ? (normalizeIndianPhone(addr.phone) || addr.phone.trim()) : '';
+        const holdEmailNorm = (addr.email || '').trim().toLowerCase();
+
+        const sameUser = Boolean(input.userId && hold.order?.userId && hold.order.userId === input.userId);
+        const sameSession = Boolean(input.checkoutSessionKey && hold.checkoutSessionKey === input.checkoutSessionKey);
+        const samePhone = Boolean(inputPhoneNorm && holdPhoneNorm && inputPhoneNorm === holdPhoneNorm);
+        const sameEmail = Boolean(inputEmailNorm && holdEmailNorm && inputEmailNorm === holdEmailNorm);
+
+        if (sameUser || sameSession || samePhone || sameEmail) {
+          const prevExp = matchingOrderExpiries.get(hold.orderId) ?? Infinity;
+          matchingOrderExpiries.set(hold.orderId, Math.min(prevExp, hold.expiresAt.getTime()));
+        }
+      }
+
+      if (matchingOrderExpiries.size >= MAX_ACTIVE_UNPAID_RESERVATIONS) {
+        const earliestExpiryMs = Math.min(...Array.from(matchingOrderExpiries.values()));
+        const retryAfterSec = Math.max(30, Math.ceil((earliestExpiryMs - now.getTime()) / 1000));
+        throw new TooManyActiveHoldsError(
+          `You already have ${MAX_ACTIVE_UNPAID_RESERVATIONS} pending unpaid order holds. Please complete payment or cancel an existing reservation before placing another order.`,
+          retryAfterSec
+        );
+      }
+    }
 
     // 5. Unified Interactive Database Transaction (Fail-Closed, Zero Phantom Holds)
     if (isDatabaseAvailable()) {
@@ -894,6 +933,7 @@ export class OrderService {
             {
               variantId: item.variantId,
               quantity: item.quantity,
+              checkoutSessionKey: input.checkoutSessionKey,
               ttlMinutes: settings.paymentWindowMinutes,
             },
             tx
@@ -1026,7 +1066,17 @@ export class OrderService {
         orderDto.id = createdOrder.id;
         orderDto.createdAt = createdOrder.createdAt;
         orderDto.updatedAt = createdOrder.updatedAt;
-        orderDto.guestAccessToken = this.generateGuestAccessToken(orderDto.orderNumber, createdOrder.createdAt);
+
+        const rawCapabilityToken = generateRandomCapabilityToken();
+        await tx.guestOrderCapability.create({
+          data: {
+            orderId: createdOrder.id,
+            tokenHash: hashGuestCapabilityToken(rawCapabilityToken),
+            scope: 'FULL',
+            expiresAt: new Date(Date.now() + 24 * 3600 * 1000),
+          },
+        });
+        orderDto.guestAccessToken = rawCapabilityToken;
 
         // Sync local memory cache for immediate queries
         memoryOrders.set(orderDto.orderNumber, orderDto);
@@ -1249,7 +1299,18 @@ export class OrderService {
       include: { items: true, payments: true },
     });
 
+    const rawQuoteCapabilityToken = generateRandomCapabilityToken();
+    await prisma.guestOrderCapability.create({
+      data: {
+        orderId: createdOrder.id,
+        tokenHash: hashGuestCapabilityToken(rawQuoteCapabilityToken),
+        scope: 'FULL',
+        expiresAt: new Date(Date.now() + 24 * 3600 * 1000),
+      },
+    });
+
     const dto = (await this.getOrder(createdOrder.orderNumber))!;
+    dto.guestAccessToken = rawQuoteCapabilityToken;
     return dto;
   }
 
@@ -1375,7 +1436,6 @@ export class OrderService {
                       : null,
                 }
               : undefined,
-            guestAccessToken: this.generateGuestAccessToken(order.orderNumber, order.createdAt),
             createdAt: order.createdAt,
             updatedAt: order.updatedAt,
           };
@@ -1392,16 +1452,10 @@ export class OrderService {
 
     const byNumber = memoryOrders.get(orderNumber);
     if (byNumber) {
-      if (!byNumber.guestAccessToken) {
-        byNumber.guestAccessToken = this.generateGuestAccessToken(byNumber.orderNumber, byNumber.createdAt);
-      }
       return byNumber;
     }
     for (const ord of memoryOrders.values()) {
       if (ord.id === orderNumber || ord.orderNumber === orderNumber) {
-        if (!ord.guestAccessToken) {
-          ord.guestAccessToken = this.generateGuestAccessToken(ord.orderNumber, ord.createdAt);
-        }
         return ord;
       }
     }

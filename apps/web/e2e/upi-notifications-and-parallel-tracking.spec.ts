@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import crypto from 'node:crypto';
 import { createProductTestToken } from '../lib/test-product-link';
 import { cleanupTestOrders } from './helpers/cleanup';
 import { registerAndVerifyCustomerApi } from './helpers/auth-test-helper';
@@ -195,30 +196,57 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
     expect(bodyText).not.toContain('Resend');
   });
 
-  test('3. Public Track Order page (/track) enforces contact verification and returns live progress', async ({ page }) => {
+  test('3. Public Track Order page (/track) enforces 2-step OTP verification and returns redacted progress', async ({ page }) => {
     expect(orderNumber).toBeTruthy();
 
     await page.goto('http://localhost:3000/track');
     await expect(page.locator('h1:has-text("Track Your Jewellery Parcel")').first()).toBeVisible();
 
-    // 1. Submit with mismatched contact
+    const dbOrd = await prisma.order.findUnique({ where: { orderNumber }, select: { id: true } });
+    const signingSecret = (process.env.SESSION_SIGNING_SECRET || process.env.ADMIN_AUTH_SECRET || '').trim();
+
+    // 1. Mismatched contact returns identical uniform OTP-sent message (anti-enumeration), and wrong OTP fails
     await page.fill('[data-testid="track-order-number-input"]', orderNumber);
     await page.fill('[data-testid="track-identifier-input"]', '9999999999');
     await page.click('[data-testid="track-submit-btn"]');
+    await expect(page.locator('[data-testid="track-otp-sent-banner"]')).toBeVisible({ timeout: 10000 });
+    await page.fill('[data-testid="track-otp-input"]', '000000');
+    await page.click('[data-testid="track-verify-otp-btn"]');
+    await expect(page.locator('text=Invalid or expired verification code')).toBeVisible({ timeout: 10000 });
 
-    // Expect privacy error
-    await expect(page.locator('text=Contact verification failed')).toBeVisible({ timeout: 10000 });
-
-    // 2. Submit with matching phone number
+    // 2. Request OTP for real customerPhone -> insert valid ORDER_TRACK OTP hash -> verify & inspect redacted result
+    await page.click('button:has-text("Change Details")');
     await page.fill('[data-testid="track-identifier-input"]', customerPhone);
     await page.click('[data-testid="track-submit-btn"]');
+    await expect(page.locator('[data-testid="track-otp-input"]')).toBeVisible({ timeout: 10000 });
 
-    // Expect tracked details to render
-    await expect(page.locator(`h2:has-text("${orderNumber}")`)).toBeVisible({ timeout: 10000 });
-    await expect(page.locator('text=5-Stage Order & Delivery Progress')).toBeVisible();
+    const validTrackCode = '742915';
+    const trackHash = crypto
+      .createHmac('sha256', signingSecret)
+      .update(`ORDER_TRACK:${orderNumber.toLowerCase()}:${customerPhone.toLowerCase()}:${validTrackCode}`)
+      .digest('hex');
+    await prisma.otpVerification.create({
+      data: {
+        identifier: `${orderNumber.toLowerCase()}:${customerPhone.toLowerCase()}`,
+        orderId: dbOrd!.id,
+        purpose: 'ORDER_TRACK',
+        codeHash: trackHash,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      },
+    });
+
+    await page.fill('[data-testid="track-otp-input"]', validTrackCode);
+    await page.click('[data-testid="track-verify-otp-btn"]');
+
+    // Expect redacted tracked details to render without PII
+    await expect(page.locator('[data-testid="track-redacted-result"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator(`h2:has-text("${orderNumber}")`)).toBeVisible();
+    await expect(page.locator('text=Order & Delivery Progress')).toBeVisible();
     await expect(page.locator('text=Stage 1 of 5')).toBeVisible();
     await expect(page.locator('text=NAVA ₹1 Live UPI Verification Bangle')).toBeVisible();
-    await expect(page.locator('[data-testid="save-receipt-whatsapp-btn"]')).toBeVisible();
+    const trackText = await page.locator('[data-testid="track-redacted-result"]').innerText();
+    expect(trackText).not.toContain(customerPhone);
+    expect(trackText).not.toContain('Open Full Order Invoice');
   });
 
   test('4. Customer Account (/account) renders Parallel Active Orders Tracker Hub', async ({ page }) => {
@@ -292,15 +320,35 @@ test.describe('ZERO-MDR UPI INTENT, NOTIFICATION DISPATCHER & PARALLEL TRACKING 
     // Verify dispatch confirmation message
     await expect(page.locator('text=dispatched! AWB: BD-AIR-994411')).toBeVisible({ timeout: 10000 });
 
-    // Verify public /track now reflects Stage 4 (Dispatched via Courier) + BlueDart AWB
+    // Verify public /track reflects Stage 4 + BlueDart AWB after ORDER_TRACK OTP verification
     await page.goto('http://localhost:3000/track');
     await page.fill('[data-testid="track-order-number-input"]', orderNumber);
     await page.fill('[data-testid="track-identifier-input"]', customerEmail);
     await page.click('[data-testid="track-submit-btn"]');
+    await expect(page.locator('[data-testid="track-otp-input"]')).toBeVisible({ timeout: 10000 });
+
+    const dbOrd2 = await prisma.order.findUnique({ where: { orderNumber }, select: { id: true } });
+    const signingSecret2 = (process.env.SESSION_SIGNING_SECRET || process.env.ADMIN_AUTH_SECRET || '').trim();
+    const validEmailCode = '839104';
+    const trackEmailHash = crypto
+      .createHmac('sha256', signingSecret2)
+      .update(`ORDER_TRACK:${orderNumber.toLowerCase()}:${customerEmail.toLowerCase()}:${validEmailCode}`)
+      .digest('hex');
+    await prisma.otpVerification.create({
+      data: {
+        identifier: `${orderNumber.toLowerCase()}:${customerEmail.toLowerCase()}`,
+        orderId: dbOrd2!.id,
+        purpose: 'ORDER_TRACK',
+        codeHash: trackEmailHash,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      },
+    });
+    await page.fill('[data-testid="track-otp-input"]', validEmailCode);
+    await page.click('[data-testid="track-verify-otp-btn"]');
 
     await expect(page.locator('text=Stage 4 of 5')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('text=Courier Partner: BlueDart Express')).toBeVisible();
     await expect(page.locator('text=AWB Tracking Code: BD-AIR-994411')).toBeVisible();
-    await expect(page.locator('a:has-text("Track on BlueDart")')).toBeVisible();
+    await expect(page.locator('a:has-text("Track Shipment")')).toBeVisible();
   });
 });

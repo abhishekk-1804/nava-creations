@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { OrderService } from '@/lib/order-service';
+import { OrderService, TooManyActiveHoldsError } from '@/lib/order-service';
 import { MemoryRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
 import { ValidationError, NotFoundError } from '@nava/shared';
 import { assertProductionSecrets } from '@/lib/env-validator';
 import { verifyCustomerSession } from '@/lib/customer-auth';
-import { attachScopedOrderViewCookies } from '@/lib/order-access';
+import {
+  attachCheckoutSessionCookie,
+  attachScopedOrderViewCookies,
+  buildCheckoutSessionActorKey,
+  getOrMintCheckoutSessionId,
+} from '@/lib/order-access';
 import { SettingsService } from '@/lib/settings-service';
 
 const orderRateLimiter = new MemoryRateLimiter();
@@ -27,8 +32,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Generous IP burst ceiling for shared Indian Wi-Fi / carrier NAT while session-first hold limits protect inventory
     const clientIp = resolveClientIp(request).clientIp;
-    const rateCheck = orderRateLimiter.check(`order-create:${clientIp}`, 10, 15 * 60 * 1000);
+    const rateCheck = orderRateLimiter.check(`order-create:${clientIp}`, 120, 15 * 60 * 1000);
     if (!rateCheck.allowed) {
       return NextResponse.json(
         {
@@ -44,6 +50,7 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const customerSession = await verifyCustomerSession(request);
+    const { sid: checkoutSid } = getOrMintCheckoutSessionId(request);
     const idempotencyKey =
       request.headers.get('idempotency-key') ||
       request.headers.get('x-idempotency-key') ||
@@ -57,6 +64,7 @@ export async function POST(request: NextRequest) {
       customerNotes: body.customerNotes,
       couponCode: body.couponCode,
       userId: customerSession?.userId,
+      checkoutSessionKey: buildCheckoutSessionActorKey(checkoutSid),
       channel: body.channel || 'WEB',
       idempotencyKey: idempotencyKey || undefined,
       walletDeductionPaise: typeof body.walletDeductionPaise === 'number' ? body.walletDeductionPaise : undefined,
@@ -72,7 +80,7 @@ export async function POST(request: NextRequest) {
     // SECURITY (DPDP Act 2023 & Token Leakage Defense):
     // Never disclose raw authorization tokens in response payload.
     // Issue short-TTL (1 hour) HttpOnly, Secure, SameSite=Lax cookies strictly scoped to this order.
-    const { guestAccessToken: _token, ...sanitizedOrder } = order;
+    const { guestAccessToken: rawCapabilityToken, ...sanitizedOrder } = order;
 
     const response = NextResponse.json(
       {
@@ -83,10 +91,19 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
 
-    attachScopedOrderViewCookies(response, order.orderNumber, 3600, order.guestAccessToken);
+    attachCheckoutSessionCookie(response, checkoutSid, request);
+    if (rawCapabilityToken) {
+      attachScopedOrderViewCookies(response, order.orderNumber, 3600, rawCapabilityToken, 'FULL', request);
+    }
 
     return response;
   } catch (err: unknown) {
+    if (err instanceof TooManyActiveHoldsError) {
+      return NextResponse.json(
+        { error: 'TOO_MANY_ACTIVE_HOLDS', message: err.message },
+        { status: 429, headers: { 'Retry-After': String(err.retryAfterSeconds) } }
+      );
+    }
     if (err instanceof ValidationError) {
       return NextResponse.json(
         { error: 'Validation failed', message: err.message },

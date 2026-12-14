@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { OrderService } from '@/lib/order-service';
 import { authorizeOrderApiRequest } from '@/lib/order-access';
+import { verifyAdminSession } from '@/lib/auth';
 import { MemoryRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
 import { normalizeUtrReference } from '@nava/domain';
@@ -44,17 +45,33 @@ export async function POST(
 
     const existingOrder = await OrderService.getOrder(cleanOrderNumber);
     if (!existingOrder) {
+      const isAdmin = Boolean(await verifyAdminSession(request));
+      if (isAdmin) {
+        return NextResponse.json(
+          { error: 'Order not found', message: `Order ${cleanOrderNumber} does not exist.` },
+          { status: 404 }
+        );
+      }
       return NextResponse.json(
-        { error: 'Order not found', message: `Order ${cleanOrderNumber} does not exist.` },
-        { status: 404 }
+        { error: 'Unauthorized', message: 'Authentication required.' },
+        { status: 401 }
       );
     }
 
-    const access = await authorizeOrderApiRequest(request, existingOrder);
+    const access = await authorizeOrderApiRequest(request, existingOrder, {
+      requiredScope: 'FULL',
+      isMutation: true,
+    });
     if (!access.authorized) {
       return NextResponse.json(
-        { error: 'Order not found', message: 'Order not found.' },
-        { status: 404 }
+        {
+          error: access.statusCode === 403 ? 'Forbidden' : 'Unauthorized',
+          message:
+            access.statusCode === 403
+              ? 'You do not have permission to update this order.'
+              : 'Authentication required.',
+        },
+        { status: access.statusCode }
       );
     }
 

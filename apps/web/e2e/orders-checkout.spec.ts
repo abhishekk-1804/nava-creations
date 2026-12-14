@@ -242,20 +242,23 @@ test.describe('Phase 2 Master Commerce: Customer Checkout & Admin Operations Ver
     expect(setCookie.toLowerCase()).toContain('httponly');
     expect(setCookie.toLowerCase()).toContain(`path=/api/orders/${orderNumber.toLowerCase()}`);
 
-    // 2. Unauthenticated probe from an isolated clean request context returns HTTP 404 (IDOR / DPDP Protection)
+    // 2. Unauthenticated probe from an isolated clean request context returns HTTP 401 (Fail-Closed IDOR & Anti-Enumeration)
     const cleanRequest = await playwright.request.newContext();
     const probeRes = await cleanRequest.get(`/api/orders/${orderNumber}`);
-    expect(probeRes.status()).toBe(404);
+    expect(probeRes.status()).toBe(401);
+    const probeText = await probeRes.text();
+    expect(probeText).not.toContain('42, Indiranagar');
+    expect(probeText).not.toContain('+919886123456');
 
     // 3. Unauthorized probe with insecure URL query parameter is strictly rejected (tokens in URLs forbidden)
     const urlProbeRes = await cleanRequest.get(`/api/orders/${orderNumber}?token=random_token_string`);
-    expect(urlProbeRes.status()).toBe(404);
+    expect(urlProbeRes.status()).toBe(401);
 
-    // 4. Unauthorized attempt to modify order (submit UTR) without authorization returns HTTP 404
+    // 4. Unauthorized attempt to modify order (submit UTR) without authorization returns HTTP 401
     const tamperRes = await cleanRequest.post(`/api/orders/${orderNumber}/submit-utr`, {
       data: { claimedUtr: `4312${Date.now().toString().slice(-8)}` },
     });
-    expect(tamperRes.status()).toBe(404);
+    expect(tamperRes.status()).toBe(401);
 
     // 5. Authorized retrieval with authenticated cookie returns HTTP 200
     const authRes = await request.get(`/api/orders/${orderNumber}`);

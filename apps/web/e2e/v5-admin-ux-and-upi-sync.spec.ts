@@ -354,7 +354,8 @@ test.describe('NAVA V5 Priority 2 — Admin UX Simplification & Atomic UPI Sync'
       await advToggle.click();
 
       await page.getByTestId('product-form-submit').click();
-      await expect(page).toHaveURL(/\/admin\/products\/[a-z0-9-]+$/i, { timeout: 15000 });
+      await expect(page).toHaveURL(/\/admin\/products\/(?!new$)[a-z0-9-]+$/i, { timeout: 15000 });
+      await expect(page.getByRole('heading', { name: /Edit Jewellery Piece/i })).toBeVisible({ timeout: 15000 });
       createdProductId = page.url().split('/').pop() || '';
       expect(createdProductId).toBeTruthy();
 

@@ -405,9 +405,10 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
     expect(statuses).toContain(409);
   });
 
-  test('ENG-04.4: UTR normalization across API endpoints strictly enforces trimming, upper-casing, regex and length boundaries', async ({ request }) => {
-    const createOrder = async (name: string, phone: string) => {
-      const res = await request.post('/api/orders', {
+  test('ENG-04.4: UTR normalization across API endpoints strictly enforces trimming, upper-casing, regex and length boundaries', async ({ playwright }) => {
+    const createOrderWithCtx = async (name: string, phone: string) => {
+      const ctx = await playwright.request.newContext();
+      const res = await ctx.post('/api/orders', {
         data: {
           items: [{ variantId: 'var-1-24', quantity: 1 }],
           customer: { name, phone },
@@ -424,60 +425,89 @@ test.describe('Gate 2 Final Engineering Remediation Suite (ENG-01 to ENG-05)', (
         },
       });
       expect(res.status()).toBe(201);
-      return (await res.json()).order.orderNumber;
+      const orderNumber = (await res.json()).order.orderNumber;
+      return { ctx, orderNumber };
     };
 
     // 1. Valid 12-digit numeric UTR normalization (trimmed whitespace)
-    const ord1 = await createOrder('Norm User 1', '+919886066661');
-    const clean12 = `4366${Date.now().toString().slice(-8)}`;
-    const resNorm = await request.post(`/api/orders/${ord1}/submit-utr`, {
-      data: { claimedUtr: `   ${clean12}   ` },
-    });
-    expect(resNorm.status()).toBe(200);
-    const bodyNorm = await resNorm.json();
-    expect(bodyNorm.order.payment.claimedUtr).toBe(clean12);
+    const c1 = await createOrderWithCtx('Norm User 1', '+919886066661');
+    try {
+      const clean12 = `4366${Date.now().toString().slice(-8)}`;
+      const resNorm = await c1.ctx.post(`/api/orders/${c1.orderNumber}/submit-utr`, {
+        data: { claimedUtr: `   ${clean12}   ` },
+      });
+      expect(resNorm.status()).toBe(200);
+      const bodyNorm = await resNorm.json();
+      expect(bodyNorm.order.payment.claimedUtr).toBe(clean12);
+    } finally {
+      await c1.ctx.dispose();
+    }
 
     // 2. Internal spaces rejection
-    const ord2 = await createOrder('Norm User 2', '+919886066662');
-    const resSpaces = await request.post(`/api/orders/${ord2}/submit-utr`, {
-      data: { claimedUtr: '4312 9999 8888' },
-    });
-    expect(resSpaces.status()).toBe(400);
+    const c2 = await createOrderWithCtx('Norm User 2', '+919886066662');
+    try {
+      const resSpaces = await c2.ctx.post(`/api/orders/${c2.orderNumber}/submit-utr`, {
+        data: { claimedUtr: '4312 9999 8888' },
+      });
+      expect(resSpaces.status()).toBe(400);
+    } finally {
+      await c2.ctx.dispose();
+    }
 
     // 3. Non-digit / special characters rejection (strict 12 numeric digits)
-    const ord3 = await createOrder('Norm User 3', '+919886066663');
-    const resSpecial = await request.post(`/api/orders/${ord3}/submit-utr`, {
-      data: { claimedUtr: 'UPI4312ABC99' },
-    });
-    expect(resSpecial.status()).toBe(400);
+    const c3 = await createOrderWithCtx('Norm User 3', '+919886066663');
+    try {
+      const resSpecial = await c3.ctx.post(`/api/orders/${c3.orderNumber}/submit-utr`, {
+        data: { claimedUtr: 'UPI4312ABC99' },
+      });
+      expect(resSpecial.status()).toBe(400);
+    } finally {
+      await c3.ctx.dispose();
+    }
 
     // 4. Empty reference rejection
-    const ord4 = await createOrder('Norm User 4', '+919886066664');
-    const resEmpty = await request.post(`/api/orders/${ord4}/submit-utr`, {
-      data: { claimedUtr: '     ' },
-    });
-    expect(resEmpty.status()).toBe(422);
+    const c4 = await createOrderWithCtx('Norm User 4', '+919886066664');
+    try {
+      const resEmpty = await c4.ctx.post(`/api/orders/${c4.orderNumber}/submit-utr`, {
+        data: { claimedUtr: '     ' },
+      });
+      expect(resEmpty.status()).toBe(422);
+    } finally {
+      await c4.ctx.dispose();
+    }
 
     // 5. Length boundaries: 12 digits valid, 11 digits & 13 digits rejected
-    const ord5Valid = await createOrder('Norm User 5A', '+919886066665');
-    const utr12 = `4355${Date.now().toString().slice(-8)}`;
-    const res12 = await request.post(`/api/orders/${ord5Valid}/submit-utr`, {
-      data: { claimedUtr: utr12 },
-    });
-    expect(res12.status()).toBe(200);
-    expect((await res12.json()).order.payment.claimedUtr).toBe(utr12);
+    const c5a = await createOrderWithCtx('Norm User 5A', '+919886066665');
+    try {
+      const utr12 = `4355${Date.now().toString().slice(-8)}`;
+      const res12 = await c5a.ctx.post(`/api/orders/${c5a.orderNumber}/submit-utr`, {
+        data: { claimedUtr: utr12 },
+      });
+      expect(res12.status()).toBe(200);
+      expect((await res12.json()).order.payment.claimedUtr).toBe(utr12);
+    } finally {
+      await c5a.ctx.dispose();
+    }
 
-    const ord5Short = await createOrder('Norm User 5B', '+919886066666');
-    const res11 = await request.post(`/api/orders/${ord5Short}/submit-utr`, {
-      data: { claimedUtr: '1'.repeat(11) },
-    });
-    expect(res11.status()).toBe(400);
+    const c5b = await createOrderWithCtx('Norm User 5B', '+919886066666');
+    try {
+      const res11 = await c5b.ctx.post(`/api/orders/${c5b.orderNumber}/submit-utr`, {
+        data: { claimedUtr: '1'.repeat(11) },
+      });
+      expect(res11.status()).toBe(400);
+    } finally {
+      await c5b.ctx.dispose();
+    }
 
-    const ord5Long = await createOrder('Norm User 5C', '+919886066667');
-    const res13 = await request.post(`/api/orders/${ord5Long}/submit-utr`, {
-      data: { claimedUtr: '1'.repeat(13) },
-    });
-    expect(res13.status()).toBe(400);
+    const c5c = await createOrderWithCtx('Norm User 5C', '+919886066667');
+    try {
+      const res13 = await c5c.ctx.post(`/api/orders/${c5c.orderNumber}/submit-utr`, {
+        data: { claimedUtr: '1'.repeat(13) },
+      });
+      expect(res13.status()).toBe(400);
+    } finally {
+      await c5c.ctx.dispose();
+    }
   });
 
   // =========================================================================

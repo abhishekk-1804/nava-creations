@@ -327,13 +327,14 @@ enum ReservationStatus {
 }
 
 model InventoryReservation {
-  id        String            @id @default(uuid())
-  cartId    String?           @map("cart_id")
-  orderId   String?           @map("order_id")
-  status    ReservationStatus @default(PENDING)
-  expiresAt DateTime          @map("expires_at")
-  createdAt DateTime          @default(now()) @map("created_at")
-  updatedAt DateTime          @updatedAt @map("updated_at")
+  id                 String            @id @default(uuid())
+  cartId             String?           @map("cart_id")
+  orderId            String?           @map("order_id")
+  checkoutSessionKey String?           @map("checkout_session_key")
+  status             ReservationStatus @default(PENDING)
+  expiresAt          DateTime          @map("expires_at")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
 
   cart  Cart?                      @relation(fields: [cartId], references: [id], onDelete: SetNull)
   order Order?                     @relation(fields: [orderId], references: [id], onDelete: SetNull)
@@ -341,6 +342,7 @@ model InventoryReservation {
 
   @@index([cartId])
   @@index([orderId])
+  @@index([checkoutSessionKey, status, expiresAt], map: "inv_res_checkout_sid_status_exp_idx")
   @@index([status, expiresAt])
   @@map("inventory_reservations")
 }
@@ -467,6 +469,7 @@ model Order {
   reservations      InventoryReservation[]
   returnRequests    ReturnRequest[]
   couponRedemptions CouponRedemption[]
+  guestCapabilities GuestOrderCapability[]
 
   @@index([userId])
   @@index([status])
@@ -1120,4 +1123,24 @@ model AdSpendEntry {
   @@index([channel])
   @@index([isTest])
   @@map("ad_spend_entries")
+}
+
+// -----------------------------------------------------------------------------
+// High-Entropy Hashed Guest Order Capabilities (Anti-IDOR, Scoped & Revocable)
+// -----------------------------------------------------------------------------
+
+model GuestOrderCapability {
+  id        String    @id @default(uuid())
+  orderId   String    @map("order_id")
+  tokenHash String    @unique @map("token_hash")
+  scope     String    @default("FULL")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, scope])
+  @@index([expiresAt])
+  @@map("guest_order_capabilities")
 }

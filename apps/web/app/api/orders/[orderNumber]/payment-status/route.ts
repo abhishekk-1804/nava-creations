@@ -3,6 +3,7 @@ import { OrderService } from '@/lib/order-service';
 import { NotificationService } from '@/lib/notification-service';
 import { SettingsService } from '@/lib/settings-service';
 import { authorizeOrderApiRequest } from '@/lib/order-access';
+import { verifyAdminSession } from '@/lib/auth';
 
 export async function GET(
   request: NextRequest,
@@ -14,17 +15,33 @@ export async function GET(
 
     const order = await OrderService.getOrder(cleanOrderNumber);
     if (!order) {
+      const isAdmin = Boolean(await verifyAdminSession(request));
+      if (isAdmin) {
+        return NextResponse.json(
+          { error: 'Not Found', message: 'Order not found.' },
+          { status: 404 }
+        );
+      }
       return NextResponse.json(
-        { error: 'Not Found', message: 'Order not found.' },
-        { status: 404 }
+        { error: 'Unauthorized', message: 'Authentication required.' },
+        { status: 401 }
       );
     }
 
-    const access = await authorizeOrderApiRequest(request, order);
+    const access = await authorizeOrderApiRequest(request, order, {
+      requiredScope: 'FULL',
+      isMutation: false,
+    });
     if (!access.authorized) {
       return NextResponse.json(
-        { error: 'Not Found', message: 'Order not found.' },
-        { status: 404 }
+        {
+          error: access.statusCode === 403 ? 'Forbidden' : 'Unauthorized',
+          message:
+            access.statusCode === 403
+              ? 'You do not have permission to view this order status.'
+              : 'Authentication required.',
+        },
+        { status: access.statusCode }
       );
     }
 

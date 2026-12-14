@@ -534,20 +534,20 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     const utrData = await submitUtrRes.json();
     expect(utrData.order.guestAccessToken).toBeUndefined();
 
-    // 2. Separate clean client without cookie cannot view order (HTTP 404)
+    // 2. Separate clean client without cookie cannot view order (fail-closed HTTP 401, zero PII)
     const cleanRequest = await playwright.request.newContext();
     const probeRes = await cleanRequest.get(`/api/orders/${orderNumber}`);
-    expect(probeRes.status()).toBe(404);
+    expect(probeRes.status()).toBe(401);
 
-    // 3. Query string token in URL is strictly ignored/rejected (HTTP 404)
+    // 3. Query string token in URL is strictly rejected (HTTP 401)
     const urlProbe = await cleanRequest.get(`/api/orders/${orderNumber}?token=forged_token`);
-    expect(urlProbe.status()).toBe(404);
+    expect(urlProbe.status()).toBe(401);
 
-    // 4. Unauthorized attempt to modify order (submit UTR) returns HTTP 404
+    // 4. Unauthorized attempt to modify order (submit UTR) returns HTTP 401
     const tamperRes = await cleanRequest.post(`/api/orders/${orderNumber}/submit-utr`, {
       data: { claimedUtr: '123456789012' },
     });
-    expect(tamperRes.status()).toBe(404);
+    expect(tamperRes.status()).toBe(401);
   });
 
   test('SEC.20: Coupon usage increments are concurrency-safe and enforce usage limits', async () => {
@@ -753,18 +753,19 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     createdOrderNumbers.push(orderNumber);
     expect(orderNumber).toBeTruthy();
 
-    // 2. Bare unauthenticated request must receive uniform 404 (zero PII disclosed)
+    // 2. Bare unauthenticated request must receive uniform fail-closed 401 (zero PII disclosed)
     const freshContext = await playwright.request.newContext();
     const bareRes = await freshContext.get(`/api/orders/${orderNumber}`);
-    expect(bareRes.status()).toBe(404);
+    expect(bareRes.status()).toBe(401);
     const bareBody = await bareRes.json();
-    expect(bareBody.error).toBe('Order not found');
+    expect(bareBody.error).toBe('Unauthorized');
     expect(bareBody.order).toBeUndefined();
     await freshContext.dispose();
   });
 
-  test('SEC.26: GET /api/orders/[orderNumber] returns uniform 404 for wrong authenticated customer', async ({
+  test('SEC.26: GET /api/orders/[orderNumber] fails closed without leaking order for wrong/invalid session', async ({
     request,
+    playwright,
   }) => {
     // 1. Create order
     const orderA = await request.post('/api/orders', {
@@ -796,16 +797,17 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     const orderNumberA = (await orderA.json()).order.orderNumber;
     createdOrderNumbers.push(orderNumberA);
 
-    // 2. Attempt to read Customer A order with Customer B fake/wrong session
-    const wrongUserRes = await request.get(`/api/orders/${orderNumberA}`, {
-      headers: {
+    // 2. Attempt to read Customer A order from an isolated context with wrong/invalid session cookie
+    const wrongUserCtx = await playwright.request.newContext({
+      extraHTTPHeaders: {
         Cookie: 'nava_customer_session=invalid_or_wrong_user_session_token_12345',
       },
     });
-    expect(wrongUserRes.status()).toBe(404);
+    const wrongUserRes = await wrongUserCtx.get(`/api/orders/${orderNumberA}`);
+    expect([401, 403]).toContain(wrongUserRes.status());
     const wrongUserBody = await wrongUserRes.json();
-    expect(wrongUserBody.error).toBe('Order not found');
     expect(wrongUserBody.order).toBeUndefined();
+    await wrongUserCtx.dispose();
   });
 
   test('SEC.27: GET /api/orders/[orderNumber] succeeds with valid x-guest-order-token on guest order', async ({
@@ -899,14 +901,14 @@ test.describe('Sprint 2I.2: Authentication Security & Rate Limiting Verification
     const shortRes = await request.get(`/api/orders/${orderNumber}`, {
       headers: { 'x-guest-order-token': 'abcd1234' },
     });
-    expect(shortRes.status()).toBe(404);
+    expect(shortRes.status()).toBe(401);
 
     // 2. 64-char invalid hex token
     const invalid64Token = '0'.repeat(64);
     const invalidRes = await request.get(`/api/orders/${orderNumber}`, {
       headers: { 'x-guest-order-token': invalid64Token },
     });
-    expect(invalidRes.status()).toBe(404);
+    expect(invalidRes.status()).toBe(401);
   });
 
   test('SEC.29: GET /api/orders/[orderNumber] enforces rate limiting returning 429 when threshold exceeded', async ({
