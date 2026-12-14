@@ -133,7 +133,7 @@ export function Header() {
         } z-40 bg-brand-ivory border-b border-brand-sand/80 shadow-sm transition-colors print:hidden`}
       >
         <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20 gap-1 sm:gap-2 xl:gap-4">
+          <div className="flex items-center justify-between h-20 gap-2 flex-nowrap">
             {/* Mobile menu trigger */}
             <div className="flex items-center lg:hidden flex-shrink-0">
               <button
@@ -152,24 +152,24 @@ export function Header() {
                 href="/"
                 className="inline-block group focus:outline-none cursor-pointer"
               >
-                <span className="font-serif text-[15px] sm:text-xl xl:text-2xl tracking-[0.06em] sm:tracking-[0.15em] font-medium text-brand-maroon block whitespace-nowrap group-hover:text-stone-800 transition-colors">
+                <span className="font-serif text-[15px] sm:text-lg xl:text-xl tracking-[0.06em] sm:tracking-[0.12em] font-medium text-brand-maroon block whitespace-nowrap group-hover:text-stone-800 transition-colors">
                   NAVA CREATIONS
                 </span>
-                <span className="text-[10px] tracking-[0.24em] sm:tracking-[0.3em] uppercase text-brand-darkGold font-medium block -mt-0.5 whitespace-nowrap">
+                <span className="text-[10px] tracking-[0.22em] sm:tracking-[0.26em] uppercase text-brand-darkGold font-medium block -mt-0.5 whitespace-nowrap">
                   Bengaluru &bull; Atelier
                 </span>
               </Link>
             </div>
 
             {/* Desktop Navigation Links */}
-            <nav className="hidden lg:flex items-center gap-3 xl:gap-4 min-w-0">
+            <nav data-testid="desktop-primary-nav" className="hidden lg:flex items-center gap-2 xl:gap-3 min-w-0 flex-shrink">
               {navLinks.map((link) => {
                 const isActive = pathname === link.href;
                 return (
                   <Link
                     key={link.href}
                     href={link.href}
-                    className={`text-xs xl:text-[13px] tracking-wide transition-colors py-1 whitespace-nowrap flex-shrink-0 ${
+                    className={`text-xs tracking-normal transition-colors py-1 whitespace-nowrap flex-shrink-0 ${
                       isActive
                         ? 'text-brand-maroon font-semibold border-b-2 border-brand-gold'
                         : 'text-stone-700 hover:text-brand-maroon font-normal'
@@ -182,7 +182,7 @@ export function Header() {
             </nav>
 
             {/* Right Action Icons */}
-            <div className="flex items-center gap-0.5 sm:gap-1.5 flex-shrink-0">
+            <div data-testid="header-actions-bar" className="flex items-center gap-0.5 sm:gap-1 flex-shrink-0">
               {/* Search Toggle (hidden on /contact to avoid sticky/floating search distraction) */}
               {!isContactPage && (
                 <button
@@ -236,7 +236,7 @@ export function Header() {
                   {isCustomerSignedIn && customerFirstName && (
                     <span
                       data-testid="header-account-first-name"
-                      className="hidden md:inline text-[13px] font-medium text-stone-800 max-w-[96px] truncate"
+                      className="hidden xl:inline text-[12px] font-medium text-stone-800 max-w-[68px] truncate"
                     >
                       {customerFirstName}
                     </span>

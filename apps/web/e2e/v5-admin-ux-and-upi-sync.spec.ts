@@ -359,7 +359,8 @@ test.describe('NAVA V5 Priority 2 — Admin UX Simplification & Atomic UPI Sync'
       createdProductId = page.url().split('/').pop() || '';
       expect(createdProductId).toBeTruthy();
 
-      // Verify edit route uses the exact same shared form (Advanced Details starts collapsed) and upload + edit succeed
+      // Verify edit route uses the exact same shared form (wait for /new transition unmount, then confirm Advanced Details starts collapsed)
+      await expect(page.getByTestId('product-advanced-details-toggle')).toHaveCount(1, { timeout: 15000 });
       await expect(page.getByTestId('product-advanced-details-toggle')).toHaveAttribute('aria-expanded', 'false', {
         timeout: 15000,
       });

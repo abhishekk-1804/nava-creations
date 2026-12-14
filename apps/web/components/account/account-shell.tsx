@@ -22,7 +22,7 @@ interface AccountShellProps {
 
 const ACCOUNT_NAV_ITEMS = [
   { href: '/account', label: 'Overview', testId: 'account-nav-overview' },
-  { href: '/account/orders', label: 'My Orders', testId: 'account-nav-orders' },
+  { href: '/account/orders', label: 'Orders', testId: 'account-nav-orders' },
   { href: '/account/size-profiles', label: 'Saved Sizes', testId: 'account-nav-size-profiles' },
   { href: '/account/wishlist', label: 'Wishlist', testId: 'account-nav-wishlist' },
   { href: '/account/addresses', label: 'Addresses', testId: 'account-nav-addresses' },

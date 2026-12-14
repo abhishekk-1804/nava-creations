@@ -34,3 +34,24 @@
 12. **Expanded UTR Submission, Cancellation Lock & Bank Reconciliation:** On `/orders/[orderNumber]`, enter the real 12-digit RRN into the already-expanded UTR field -> submit -> verify `Payment Under Verification` badge appears and one-click `Cancel Order` is replaced by `Request Order Cancellation`. In `/admin/payments`, confirm no Bulk Approve button exists, inspect any `DUPLICATE_RRN_COLLISION` warnings if tested, match against the real bank statement, and approve manually by entering the exact bank RRN.
 13. **Mobile UPI App Redirect Pills (`<768px`) & Balanced Desktop Layout (`1440px`):** Open `/orders/[orderNumber]` on a mobile browser (`390px`), confirm `Pay with UPI App (₹X)` + 1-tap `GPay`, `PhonePe`, `Paytm`, `BHIM` buttons open the respective UPI app with exact amount and `NAV-...` note; confirm on `1440px` desktop those mobile redirect buttons and fallback sentence are hidden and `Shipping Destination` sits cleanly under `Order Breakdown`.
 14. **Multi-Channel Transactional Notifications & Admin Resend:** Verify `/admin/settings?tab=alerts` shows accurate Email, WhatsApp Automation, and India TRAI DLT SMS status (`Configured` vs `Not Configured`). Place a test order, submit UTR, approve payment, dispatch with AWB, and inspect **Admin → Orders → [Order Detail] → Customer Notifications**: verify honest delivery statuses, test **Resend Email** and ₹0 **1-Tap Studio WhatsApp Quick-Send** buttons (`Payment Reminder`, `Order Confirmed`, `Shipping / AWB`, `Cancellation`), and confirm customer `/track?order=<ORDER_NUMBER>` opens with prefilled Order Number + OTP verification.
+
+
+---
+
+## 5. Customer Account Hub, Saved Bangle Size Profiles & Mobile Storefront (Phases 2–4)
+15. **Auth Security, Redirects & Session Revocation:**
+    - Visit `/login?redirect=//evil.com` and `/login?redirect=/\evil.com` -> verify Sign In lands on `/account`, never an off-origin URL.
+    - Toggle Show/Hide password on Login and Create Account tabs (`>=44px` target).
+    - Trigger `/api/auth/forgot-password` and complete reset via `/login?resetToken=...` -> confirm older signed-in sessions are immediately revoked (`401`).
+    - On `/account/profile`, click **Sign Out of All Devices** -> verify all other active devices lose access immediately.
+16. **Saved Bangle Size Profiles & Strict Variant Matching (`/account/size-profiles` + PDP):**
+    - Add a profile (`"Mother Gift"`, `Size 2.10`, `Folded Hand`, `Comfortable`) -> confirm `Size 2.10` (`66.7 mm`) is stored and displayed verbatim as `2.10` (never `2.1`).
+    - Open a product lacking `2.10` and tap **Mother Gift (2.10)** under **Use My Saved Size** -> confirm the explicit unavailable warning appears and the selected variant does NOT silently switch to another size.
+    - Tap a matching saved size (`2.6`) -> confirm Size `2.6` selects cleanly, add to bag, and check Cart Drawer + Checkout preserve `Size 2.6`.
+17. **Orders, Receipt Gating, Reorder & Wishlist (`/account/orders`, `/account/wishlist`):**
+    - Save an item to wishlist while logged out, then sign in and visit `/account` -> confirm local guest wishlist merges automatically to your account and header heart count updates.
+    - Verify **View Receipt** remains hidden for unpaid/unshipped orders and unlocks once payment is verified or delivered/collected; click **Reorder in Same Size** and verify your bag keeps the original bangle size.
+18. **Mobile Storefront Polish (`390px` & `412px`):**
+    - On `/shop`, tap **Filters** -> confirm slide-up bottom sheet opens cleanly with sizes `2.2`–`2.14` and Apply/Reset controls.
+    - On Cart Drawer -> confirm dynamic free-shipping progress bar updates from `/api/settings` and coupon validation previews savings.
+    - On `/checkout` -> confirm collapsible bag summary sits cleanly at the top, `"+ Add New Address"` saves to `/api/addresses`, form inputs are `>=16px` without zoom, and zero horizontal scrolling occurs across `390px`, `412px`, `768px`, `1280px`, and `1440px`.

@@ -292,7 +292,8 @@ export async function middleware(request: NextRequest) {
     pathname === '/login' &&
     hasCustomerSession &&
     !request.nextUrl.searchParams.has('reauth') &&
-    !request.nextUrl.searchParams.has('error')
+    !request.nextUrl.searchParams.has('error') &&
+    !request.nextUrl.searchParams.has('resetToken')
   ) {
     const { sanitizeRedirectPath } = await import('@/lib/redirect-utils');
     const destination = sanitizeRedirectPath(request.nextUrl.searchParams.get('redirect'), '/account');
@@ -314,8 +315,8 @@ export async function middleware(request: NextRequest) {
   }
 
   // 3. Customer Account Protection:
-  // Restrict unauthenticated access to /account hierarchy
-  if (pathname.startsWith('/account')) {
+  // Restrict unauthenticated access to /account hierarchy (allow /account/wishlist for guest local wishlist fallback)
+  if (pathname.startsWith('/account') && pathname !== '/account/wishlist') {
     if (!hasCustomerSession) {
       const loginUrl = buildMiddlewareRedirectUrl(request, '/login');
       loginUrl.searchParams.set('redirect', `${pathname}${request.nextUrl.search || ''}`);

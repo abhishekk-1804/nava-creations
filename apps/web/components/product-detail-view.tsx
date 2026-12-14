@@ -453,40 +453,6 @@ export function ProductDetailView({
               )}
             </div>
 
-              {images.length > 1 && (
-              <div
-                data-testid="pdp-gallery-dots"
-                className="flex items-center justify-center gap-2 pt-1"
-                aria-label="Gallery slide indicators"
-              >
-                {images.map((img, idx) => (
-                  <button
-                    key={String(img.id || idx)}
-                    type="button"
-                    aria-label={`View photo ${idx + 1} of ${images.length}`}
-                    onClick={() => {
-                      React.startTransition(() => {
-                        setActiveImageIndex(idx);
-                        setMainImgSrc(img.url);
-                      });
-                    }}
-                    className="min-w-[28px] min-h-[28px] flex items-center justify-center"
-                  >
-                    <span
-                      className={`block rounded-full transition-all ${
-                        activeImageIndex === idx
-                          ? 'w-5 h-2 bg-brand-maroon'
-                          : 'w-2 h-2 bg-stone-300 hover:bg-stone-400'
-                      }`}
-                    />
-                  </button>
-                ))}
-                <span className="text-[11px] font-medium text-stone-500 ml-1">
-                  {activeImageIndex + 1}/{images.length}
-                </span>
-              </div>
-            )}
-
           {images.length > 1 && (
               <>
                 <button
@@ -1246,7 +1212,7 @@ export function ProductDetailView({
           data-testid="pdp-mobile-add-btn"
           className="flex-1 min-h-[44px] py-2.5 px-4 bg-brand-maroon text-white rounded-xl text-xs font-semibold hover:bg-brand-deepMaroon disabled:opacity-50"
         >
-          {isOutOfStock ? 'Out of stock' : '+ Add to Bag'}
+          {isOutOfStock ? 'Out of stock' : '+ Quick Add'}
         </button>
       </div>
 

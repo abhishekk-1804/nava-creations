@@ -110,3 +110,27 @@ Zero assertions were weakened; edits reflect canonical single `NAV-` UPI notes, 
 - **Part 2 (`2026121402_v5_notification_deliveries`):** Backed up `nava_gateb_test` (`D:\nava-db-backup\nava_gateb_test_pre_2026121402.dump`), rehearsed forward + rollback twice on isolated `nava_scratch_test`, verified 43 RLS policies (`nava_app_all`, `anon`/`authenticated` denied), and built `NotificationService` across Email (Resend / `nodemailer` SMTP), Meta WhatsApp Cloud API + ₹0 1-tap `wa.me` quick-send, and India TRAI DLT SMS (`MSG91`/`FAST2SMS`/`GENERIC_DLT`).
 - **Honest Delivery & Zero-Secret Semantics:** Unconfigured providers always log `SKIPPED_UNCONFIGURED` (never fake `SENT`); UTR references mask as `••••••••1234`; guest capability tokens and `?token=` params are never embedded in any template, email, SMS, or WhatsApp preview (`/track?order=<ORDER_NUMBER>` with OTP verification used instead).
 - **Changed Tests Policy:** No assertions or timeouts were weakened. One hydration-timing race in `apps/web/e2e/v5-phase1-upi-hardening.spec.ts` line 123 was fixed by waiting for `{ waitUntil: 'load' }` (instead of `'domcontentloaded'`) before clicking `open-create-payment-version-btn` so client React event handlers are attached on multi-version `/admin/payments` under `--no-seed`. Backwards-compatible `ORDER_NOTIFICATION` audit mirroring in `persistDelivery` preserves `e2e/upi-notifications-and-parallel-tracking.spec.ts` unchanged; added new domain unit suite `packages/domain/tests/notification-templates.test.ts` (4 tests) and Chromium E2E suite `apps/web/e2e/v5-upi-redirects-and-notifications.spec.ts` (3 tests) plus PII-clean screenshots under `docs/screenshots/v5-payment-notifications/`.
+
+
+---
+
+### Customer Portal, Saved Bangle Size Profiles & Mobile Storefront (Phases 2–5 Final Summary)
+- **Phase 2 Commit (`a41abef`):** Applied migration `2026121403_v5_customer_portal_wishlist_size_profiles` (`D:\nava-db-backup\nava_gateb_test_pre_2026121403.dump`, scratch-tested twice forward/RLS/rollback on `nava_scratch_test`, 45 RLS tables verified), hardened `resolveSafeRedirectUrl` + password reset session revocation + verified-only guest claim, added `@nava/domain` canonical Indian bangle sizing (`2.2`–`2.14`, strict `"2.10"` string fidelity, zero silent swaps), launched unified `/account` + 7 dedicated sub-pages (`/orders`, `/size-profiles`, `/wishlist`, `/addresses`, `/enquiries`, `/rewards`, `/profile`), removed hardcoded `'₹150.00'` fallback, and upgraded `Header` with customer first name, Account menu, and live Wishlist/Bag counters.
+- **Phase 3 Commit (`20effb9` + final polish):** Upgraded `ProductDetailView` (saved size profile picker + unavailable warning, wishlist toggle, single gallery dots, zoom), `BangleSizeGuideModal` (`2.2`–`2.14`, `Existing Bangle` + `Folded Hand`), `ShopFiltersClient` (mobile slide-up sheet + 7 bangle sizes), `CartDrawer` (dynamic `/api/settings` free-shipping bar + coupon box), `CheckoutPage` (collapsible mobile summary + inline `"+ Add New Address"` + `>=16px` mobile inputs), `Header` desktop flex spacing, and `Footer` live Studio Settings binding.
+- **Phase 4–5 Verification Gates (All Verified After Final Code Edit):**
+  - `pnpm test`: **96 passed** (`@nava/domain`: 15 files / 93 tests incl. `bangle-sizing.test.ts`; `@nava/shared`: 1 file / 3 tests).
+  - `pnpm --filter @nava/web exec tsc --noEmit`: **0 errors**.
+  - `pnpm --filter @nava/web lint`: **0 errors, 0 warnings**.
+  - `pnpm audit --prod`: **No known vulnerabilities found**.
+  - `node scripts/verify-gateb-roles-and-rls.js`: **45 RLS tables verified (100% pass; `anon`/`authenticated` strictly denied)**.
+  - `node scripts/run-gateb-postgres-real-tests.js`: **11/11 PostgreSQL integration tests passed**.
+  - `node scripts/build-with-test-db.js`: **Pass (122 compiled routes)**.
+  - `node scripts/scan-client-bundles.js`: **0 secret leaks across 232 client bundles**.
+  - `node scripts/verify-no-test-bypass-in-build.js`: **Pass** (extended cleanly to inspect webpack-extracted shared server chunks alongside compiled route entrypoints).
+  - **Full Playwright Chromium Suite (`e2e --workers=1`, back-to-back):**
+    - Run 1 (seeded): **452 passed (13.6m), 0 failed, 0 skipped**.
+    - Run 2 (consecutive `--no-seed`): **452 passed (12.8m), 0 failed, 0 skipped**.
+  - **Screenshots Captured & Inspected:** 8 PII-clean responsive PNGs under `docs/screenshots/v5-customer-mobile/` (`1440px`, `768px`, `390px`).
+- **Changed Existing Test List (Zero Weakening):**
+  1. `apps/web/e2e/v5-admin-ux-and-upi-sync.spec.ts` (line 362): Added `await expect(page.getByTestId('product-advanced-details-toggle')).toHaveCount(1, { timeout: 15000 })` right before `toHaveAttribute` so Playwright waits for the App Router `/admin/products/new` -> `/admin/products/[id]` DOM transition to unmount the exiting route node before reading `aria-expanded`.
+  - All other existing E2E specs (including `customer-account-journeys`, `stage2-prelaunch-upi-order-certification`, `v2-security-and-payment-state`, `v4-login-studio-access`, `v5-finish-step7-http-cache-lighthouse`) ran and passed **unmodified**.

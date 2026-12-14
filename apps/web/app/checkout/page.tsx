@@ -983,7 +983,7 @@ export default function CheckoutPage() {
         >
           <div>
             <span className="text-xs font-semibold text-brand-maroon block">
-              {mobileSummaryOpen ? 'Hide Order Summary' : `Show Order Summary (${totalItems} ${totalItems === 1 ? 'piece' : 'pieces'})`}
+              {mobileSummaryOpen ? 'Hide Bag Summary' : `Inspect Bag Summary (${totalItems} ${totalItems === 1 ? 'piece' : 'pieces'})`}
             </span>
             <span className="text-[11px] text-stone-600">
               {appliedCoupon ? `Coupon ${appliedCoupon.couponCode} applied` : 'Tap to inspect items & discounts'}

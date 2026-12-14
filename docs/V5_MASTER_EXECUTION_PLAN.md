@@ -348,3 +348,27 @@ Used across sizing utilities (`apps/web/lib/bangle-sizing.ts`), Phase 2 Saved Ba
 ### 3. Security, Privacy & Migration Safety
 - **Zero Token / PII Leakage**: All outbound templates & `payloadPreview` columns mask phones/emails/UTRs (`••••••••1234`), never include `guestAccessToken`, raw capability tokens, `?token=`, or credentials, and route links cleanly to `/track?order=<orderNumber>` or `/account`.
 - **DB Safety**: Backup `nava_gateb_test` -> `D:\nava-db-backup\`, scratch-test forward + RLS + rollback twice before `prisma migrate deploy`, update `verify-gateb-roles-and-rls.js` (43 RLS policies).
+
+
+---
+
+## V5 Customer Account Portal, Saved Bangle Size Profiles & Mobile Storefront (Phases 2–5)
+
+*Executed cleanly on branch `feat/nava-v2` against `nava_gateb_test` across commits `a41abef` (Phase 2), `20effb9` (Phase 3), and final acceptance commit (Phases 4–5).*
+
+### 1. Schema & RLS Additions
+- **Migration**: `2026121403_v5_customer_portal_wishlist_size_profiles` (backup saved at `D:\nava-db-backup\nava_gateb_test_pre_2026121403.dump`, scratch-tested forward + RLS + rollback twice on `nava_scratch_test`):
+  - Added `recipient_name`, `phone`, and `label` columns to `customer_addresses`.
+  - Added optional `user_id` column + index onto `enquiries`.
+  - Created `bangle_size_profiles` (`user_id`, `profile_name`, string `bangle_size` `'2.2'`–`'2.14'`, `inner_diameter_mm`, `folded_hand_circumference_cm`, `measurement_method`, `fit_preference`, `is_default`).
+  - Created `wishlist_items` (`user_id`, `product_id`, `variant_id`, `preferred_size`) with unique `(user_id, product_id)` constraint.
+  - Enabled PostgreSQL RLS (`nava_app_all`) and denied `anon` / `authenticated` across **45 tables** (`scripts/verify-gateb-roles-and-rls.js`).
+
+### 2. Phase 2 — Customer Auth, Account Portal & Saved Bangle Sizes (`a41abef`)
+- **Auth & Security**: `resolveSafeRedirectUrl` in `apps/web/lib/redirect-utils.ts` rejects backslashes, control chars, malformed encodings, protocol-relative paths, and off-origin hosts via `new URL(candidate, appOrigin)`. Added SHA-256 `/api/auth/forgot-password` & `/api/auth/reset-password` revoking all active `CustomerSession`s on password reset; `middleware.ts` preserves `?resetToken=` bypass when logged in and permits guest access to `/account/wishlist`. Updated `claimGuestOrder` to require `verifyDbGuestOrderCapability` (`FULL`) or verified customer contact channel ownership.
+- **Account Hub (`/account` + 7 dedicated routes)**: Shared `<AccountShell>` (`desktop` sidebar + `390px` horizontal pill bar) wrapping `/account`, `/account/orders`, `/account/size-profiles`, `/account/wishlist` (with guest localStorage fallback + auto-merge on sign-in), `/account/addresses`, `/account/enquiries` (internal studio notes stripped), `/account/rewards`, and `/account/profile` (session management + "Sign out of all devices"), backed by `CustomerPortalService` and strict ownership-checked APIs (`/api/account/**`, `/api/addresses/**`, `/api/customer/addresses/**`, `/api/size-profiles/**`, `/api/wishlist/**`, `/api/enquiries`). Replaced hardcoded `'₹150.00'` fallback balance with honest `'₹0.00'` when empty.
+- **Indian Bangle Size Domain**: `packages/domain/src/catalog/bangle-sizing.ts` stores `2.2`–`2.14` strictly as canonical strings (preserving `"2.10"` vs `"2.1"`) and exports `matchVariantBySavedBangleSize` returning explicit `EXACT_AVAILABLE | OUT_OF_STOCK | UNAVAILABLE_FOR_PRODUCT` statuses (never silently swapping sizes).
+
+### 3. Phase 3 — Mobile-First Storefront (`20effb9` + UI refinements)
+- **PDP (`product-detail-view.tsx`, `bangle-size-guide-modal.tsx`)**: Touch-swipe gallery + single dot counter (`1/N`) + 2x zoom modal, `"Use My Saved Size"` picker with explicit `[data-testid="saved-size-unavailable-warning"]`, DB/guest wishlist Heart toggle, `2.2`–`2.14` closed-bangle Size Guide (`Existing Bangle` + `Folded-Hand Knuckle Circumference`), and sticky mobile quick-add bar.
+- **`/shop`, `CartDrawer`, `/checkout`, `Header` & `Footer`**: Slide-up mobile filter bottom sheet covering `2.2`–`2.14`, `CartDrawer` dynamic free-shipping threshold bar + coupon validation box, `/checkout` collapsible mobile summary + 1-tap `"+ Add New Address"` saving to `/api/addresses` + `>=16px` mobile inputs + `>=44px` targets, responsive desktop `Header` (first name, Account menu, Wishlist counter, Bag counter), and `Footer` bound dynamically to `StoreSettings`.
