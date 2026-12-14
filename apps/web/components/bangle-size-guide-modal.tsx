@@ -89,7 +89,7 @@ export function BangleSizeGuideModal({
                   Find Your Bangle Size (2.2 &ndash; 2.10)
                 </h3>
                 <p className="text-xs text-stone-500">
-                  NAVA Bengaluru Atelier &bull; Precision Wrist Sizing Guide
+                  NAVA Bengaluru Atelier &bull; Closed-Bangle Sizing Chart (including 2.12 &amp; 2.14)
                 </p>
               </div>
             </div>
@@ -121,7 +121,7 @@ export function BangleSizeGuideModal({
             <button
               type="button"
               onClick={() => setActiveTab('chart')}
-              className={`flex-1 py-3 text-center border-b-2 transition-colors ${
+              className={`flex-1 min-h-[44px] py-3 text-center border-b-2 transition-colors ${
                 activeTab === 'chart'
                   ? 'border-brand-maroon text-brand-maroon font-semibold bg-brand-cream/30'
                   : 'border-transparent text-stone-600 hover:text-stone-900'
@@ -132,7 +132,7 @@ export function BangleSizeGuideModal({
             <button
               type="button"
               onClick={() => setActiveTab('howTo')}
-              className={`flex-1 py-3 text-center border-b-2 transition-colors ${
+              className={`flex-1 min-h-[44px] py-3 text-center border-b-2 transition-colors ${
                 activeTab === 'howTo'
                   ? 'border-brand-maroon text-brand-maroon font-semibold bg-brand-cream/30'
                   : 'border-transparent text-stone-600 hover:text-stone-900'
@@ -150,7 +150,7 @@ export function BangleSizeGuideModal({
                   <label className="block text-xs font-semibold uppercase tracking-wider text-stone-600 mb-2">
                     Select Your Bangle Size:
                   </label>
-                  <div className="grid grid-cols-5 gap-2">
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
                     {BANGLE_SIZES.map((item) => {
                       const isSelected = item.size === selectedSize;
                       return (
@@ -158,7 +158,7 @@ export function BangleSizeGuideModal({
                           key={item.size}
                           type="button"
                           onClick={() => setSelectedSize(item.size)}
-                          className={`py-3 px-2 rounded-xl text-center transition-all border ${
+                          className={`min-h-[44px] py-2.5 px-2 rounded-xl text-center transition-all border ${
                             isSelected
                               ? 'bg-brand-maroon text-white border-brand-maroon shadow-md scale-[1.02]'
                               : 'bg-white text-stone-800 border-stone-200 hover:border-brand-gold/60 hover:bg-brand-cream/40'
@@ -285,7 +285,9 @@ export function BangleSizeGuideModal({
                     <span className="w-6 h-6 rounded-full bg-brand-cream flex items-center justify-center font-bold text-xs border border-brand-gold/60">
                       2
                     </span>
-                    <h4 className="font-serif text-base font-bold">Method B: Measure Hand Knuckle Circumference</h4>
+                    <h4 className="font-serif text-base font-bold">
+                      Method B: Folded-Hand Circumference (Not Plain Wrist)
+                    </h4>
                   </div>
                   <ol className="list-decimal list-inside text-xs text-stone-600 space-y-2 leading-relaxed pl-2">
                     <li>Bring your thumb and pinky finger together towards the center of your palm, simulating the hand shape when slipping on a bangle.</li>
@@ -312,7 +314,7 @@ export function BangleSizeGuideModal({
                 href={whatsappInquiryUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold transition-colors shadow-sm"
+                className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold transition-colors shadow-sm"
               >
                 <WhatsAppIcon className="w-4 h-4" />
                 <span>Verify on WhatsApp (+91 72046 28513)</span>
@@ -320,7 +322,7 @@ export function BangleSizeGuideModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 border border-stone-300 text-stone-700 hover:bg-white rounded-lg text-xs font-medium transition-colors"
+                className="min-h-[44px] px-4 py-2.5 border border-stone-300 text-stone-700 hover:bg-white rounded-lg text-xs font-medium transition-colors"
               >
                 Close
               </button>

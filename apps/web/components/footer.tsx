@@ -3,7 +3,22 @@ import Link from 'next/link';
 import { InstagramIcon, WhatsAppIcon, ShieldCheckIcon, TruckIcon, RefreshCwIcon } from './icons';
 import { CONFIG, buildWhatsAppLink, buildPhoneCallLink } from '@/lib/config';
 
-export function Footer() {
+export interface StudioFooterContact {
+  studioName?: string;
+  whatsappDisplay?: string;
+  supportPhoneDisplay?: string;
+  instagramHandle?: string;
+  city?: string;
+  state?: string;
+}
+
+export function Footer({ studioContact }: { studioContact?: StudioFooterContact }) {
+  const whatsappDisplay = studioContact?.whatsappDisplay || CONFIG.whatsapp.displayNumber;
+  const supportPhoneDisplay = studioContact?.supportPhoneDisplay || CONFIG.studioDesk.displayNumber;
+  const instagramHandle = (studioContact?.instagramHandle || CONFIG.social.instagramHandle).replace(/^@/, '');
+  const instagramUrl = `https://www.instagram.com/${instagramHandle}/`;
+  const studioCity = studioContact?.city || CONFIG.studio.city;
+  const studioState = studioContact?.state || CONFIG.studio.state;
   return (
     <footer className="bg-brand-burgundy text-stone-200 pt-16 pb-8 border-t border-brand-maroon/30 print:hidden">
       {/* Trust & Craftsmanship Pillars */}
@@ -39,8 +54,8 @@ export function Footer() {
             </div>
             <div>
               <h4 className="text-sm font-medium text-white">Bespoke Bridal Sizing</h4>
-              <p className="text-xs text-stone-200 mt-1 leading-relaxed">
-                Standard bangle sizes (2.2, 2.4, 2.6, 2.8, 2.10) and custom bridal sets crafted to your exact wrist fitment.
+                <p className="text-xs text-stone-200 mt-1 leading-relaxed">
+                Standard bangle sizes (2.2, 2.4, 2.6, 2.8, 2.10, 2.12, 2.14) and custom bridal sets crafted to your exact wrist fitment.
               </p>
             </div>
           </div>
@@ -61,11 +76,11 @@ export function Footer() {
                 NAVA CREATIONS
               </span>
               <span className="text-xs tracking-[0.26em] uppercase text-brand-lightGold block mt-0.5 font-medium">
-                Bengaluru &bull; Atelier
+                {studioCity} &bull; Atelier
               </span>
             </Link>
             <p className="text-xs text-stone-200 mt-4 max-w-sm leading-relaxed">
-              Curated handmade bangles, royal Kundan jewellery, and bespoke wedding accessories crafted with devotion in Bengaluru, Karnataka.
+              Curated handmade bangles, royal Kundan jewellery, and bespoke wedding accessories crafted with devotion in {studioCity}, {studioState}.
             </p>
 
             {/* Direct Studio Contact Lines */}
@@ -73,40 +88,40 @@ export function Footer() {
               <div className="flex items-center gap-2">
                 <span className="text-brand-lightGold font-semibold">WhatsApp Concierge:</span>
                 <a
-                  href={buildWhatsAppLink('Hello NAVA Creations Bengaluru, I would like to inquire about bespoke bridal bangles.')}
+                  href={buildWhatsAppLink('Hello NAVA Creations Bengaluru, I would like to inquire about bespoke bridal bangles.', whatsappDisplay)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hover:text-white underline py-1 inline-block"
                 >
-                  {CONFIG.whatsapp.displayNumber}
+                  {whatsappDisplay}
                 </a>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-brand-lightGold font-semibold">Studio Consultation:</span>
-                <a href={buildPhoneCallLink()} className="hover:text-white underline py-1 inline-block">
-                  {CONFIG.studioDesk.displayNumber}
+                <a href={buildPhoneCallLink(supportPhoneDisplay)} className="hover:text-white underline py-1 inline-block">
+                  {supportPhoneDisplay}
                 </a>
               </div>
             </div>
 
             <div className="flex items-center gap-4 mt-5">
               <a
-                href={CONFIG.social.instagramUrl}
+                href={instagramUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-brand-lightGold hover:text-white transition-colors"
                 aria-label="Follow us on Instagram"
-                title={`Follow @${CONFIG.social.instagramHandle} on Instagram`}
+                title={`Follow @${instagramHandle} on Instagram`}
               >
                 <InstagramIcon className="w-4 h-4" />
               </a>
               <a
-                href={buildWhatsAppLink('Hello NAVA Creations! I would like to enquire about your jewellery collections.')}
+                href={buildWhatsAppLink('Hello NAVA Creations! I would like to enquire about your jewellery collections.', whatsappDisplay)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-emerald-300 hover:text-white transition-colors"
                 aria-label="Chat on WhatsApp"
-                title={`Chat with Atelier on WhatsApp (${CONFIG.whatsapp.displayNumber})`}
+                title={`Chat with Atelier on WhatsApp (${whatsappDisplay})`}
               >
                 <WhatsAppIcon className="w-4 h-4" />
               </a>

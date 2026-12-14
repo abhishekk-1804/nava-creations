@@ -23,7 +23,7 @@ interface ShopFiltersClientProps {
   shownCount: number;
 }
 
-const SIZE_OPTIONS = ['2.2', '2.4', '2.6', '2.8', '2.10'];
+const SIZE_OPTIONS = ['2.2', '2.4', '2.6', '2.8', '2.10', '2.12', '2.14'];
 const PRICE_OPTIONS = [
   { label: 'All Prices', value: '' },
   { label: 'Under ₹1,500', value: 'under-1500' },
@@ -226,7 +226,7 @@ export function ShopFiltersClient({
               placeholder="Search bangles, bridal chuda, Kundan..."
               aria-label="Search accessories by name or keyword"
               data-testid="shop-search-input"
-              className="w-full pl-9 pr-10 py-2.5 text-xs border border-stone-300 rounded-lg bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon min-h-[44px]"
+              className="w-full pl-9 pr-10 py-2.5 text-base sm:text-xs border border-stone-300 rounded-lg bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-1 focus:ring-brand-maroon min-h-[44px]"
             />
             <SearchIcon className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             {searchValue.length > 0 && (
@@ -296,19 +296,45 @@ export function ShopFiltersClient({
         </div>
       </div>
 
-      {/* Multi-Facet Filter Bar (Always visible on desktop lg+, toggleable on mobile) */}
+      {/* Backdrop for Mobile Filter Bottom Sheet */}
+      {mobileFiltersOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs lg:hidden"
+          onClick={() => setMobileFiltersOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Multi-Facet Filter Bar (Desktop grid + Slide-up Mobile Bottom Sheet) */}
       <div
         data-testid="shop-filter-bar"
         className={`${
-          mobileFiltersOpen ? 'grid' : 'hidden lg:grid'
-        } grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 p-3.5 bg-white rounded-xl border border-stone-200 shadow-xs`}
+          mobileFiltersOpen
+            ? 'fixed inset-x-0 bottom-0 z-50 bg-white rounded-t-3xl p-5 shadow-2xl border-t border-brand-sand max-h-[85vh] overflow-y-auto grid grid-cols-1 gap-3 lg:static lg:z-auto lg:rounded-xl lg:p-3.5 lg:shadow-xs lg:border lg:border-stone-200 lg:grid-cols-6'
+            : 'hidden lg:grid lg:grid-cols-6 gap-2.5 p-3.5 bg-white rounded-xl border border-stone-200 shadow-xs'
+        }`}
       >
+        {/* Mobile Sheet Header */}
+        <div className="flex items-center justify-between border-b border-stone-200 pb-3 lg:hidden">
+          <div>
+            <h3 className="font-serif text-base font-semibold text-stone-900">Filter Collection</h3>
+            <p className="text-xs text-stone-500">Narrow by category, bangle size, craft, or budget</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen(false)}
+            aria-label="Close filter sheet"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-stone-500 hover:bg-stone-100"
+          >
+            <CloseIcon className="w-5 h-5" />
+          </button>
+        </div>
         <select
           aria-label="Filter by product category"
           data-testid="filter-category-select"
           value={activeFilters.category || ''}
           onChange={(e) => applyUpdate({ category: e.target.value || undefined })}
-          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
+          className="text-base sm:text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
         >
           <option value="">All Categories</option>
           {categories.map((c) => (
@@ -323,7 +349,7 @@ export function ShopFiltersClient({
           data-testid="filter-size-select"
           value={activeFilters.size || ''}
           onChange={(e) => applyUpdate({ size: e.target.value || undefined })}
-          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
+          className="text-base sm:text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
         >
           <option value="">All Bangle Sizes</option>
           {SIZE_OPTIONS.map((sz) => (
@@ -338,7 +364,7 @@ export function ShopFiltersClient({
           data-testid="filter-price-select"
           value={activeFilters.price || ''}
           onChange={(e) => applyUpdate({ price: e.target.value || undefined })}
-          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
+          className="text-base sm:text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
         >
           {PRICE_OPTIONS.map((p) => (
             <option key={p.value} value={p.value}>
@@ -352,7 +378,7 @@ export function ShopFiltersClient({
           data-testid="filter-occasion-select"
           value={activeFilters.occasion || ''}
           onChange={(e) => applyUpdate({ occasion: e.target.value || undefined })}
-          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
+          className="text-base sm:text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
         >
           {OCCASION_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
@@ -366,7 +392,7 @@ export function ShopFiltersClient({
           data-testid="filter-material-select"
           value={activeFilters.material || ''}
           onChange={(e) => applyUpdate({ material: e.target.value || undefined })}
-          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
+          className="text-base sm:text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
         >
           {MATERIAL_OPTIONS.map((m) => (
             <option key={m.value} value={m.value}>
@@ -380,7 +406,7 @@ export function ShopFiltersClient({
           data-testid="filter-colour-select"
           value={activeFilters.colour || ''}
           onChange={(e) => applyUpdate({ colour: e.target.value || undefined })}
-          className="text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
+          className="text-base sm:text-xs border border-stone-200 rounded-lg px-2.5 py-2.5 bg-stone-50 text-stone-800 focus:outline-none focus:border-brand-maroon min-h-[44px]"
         >
           {COLOUR_OPTIONS.map((col) => (
             <option key={col.value} value={col.value}>
@@ -388,6 +414,28 @@ export function ShopFiltersClient({
             </option>
           ))}
         </select>
+
+        {/* Mobile Sheet Footer Actions */}
+        <div className="flex items-center gap-2 pt-2 border-t border-stone-200 lg:hidden">
+          <button
+            type="button"
+            onClick={() => {
+              router.replace('/shop', { scroll: false });
+              setMobileFiltersOpen(false);
+            }}
+            className="flex-1 min-h-[44px] rounded-xl border border-stone-300 text-xs font-medium text-stone-700"
+          >
+            Reset Filters
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen(false)}
+            data-testid="mobile-filters-apply-btn"
+            className="flex-1 min-h-[44px] rounded-xl bg-brand-maroon text-white text-xs font-semibold"
+          >
+            Show {totalCount} Pieces
+          </button>
+        </div>
       </div>
 
       {/* Active Filter Chips & Live Result Count */}

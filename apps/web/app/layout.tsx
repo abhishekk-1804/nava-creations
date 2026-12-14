@@ -124,6 +124,18 @@ export default async function RootLayout({
               message: settings.storePausedMessage,
               resumeDate: settings.storeResumeDate,
             }}
+            studioContact={{
+              studioName: settings.studioName,
+              whatsappDisplay: settings.whatsappDisplay,
+              supportPhoneDisplay:
+                settings.whatsappSecondaryDisplay ||
+                (settings.supportPhone && settings.supportPhone !== settings.whatsappDisplay
+                  ? settings.supportPhone
+                  : undefined),
+              instagramHandle: settings.instagramHandle,
+              city: settings.studioCity,
+              state: settings.studioState,
+            }}
           >
             {children}
           </StorefrontShell>

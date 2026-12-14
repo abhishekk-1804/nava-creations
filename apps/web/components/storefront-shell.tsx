@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
 import { AnnouncementBar, type AnnouncementBarProps } from './announcement-bar';
 import { Header } from './header';
-import { Footer } from './footer';
+import { Footer, type StudioFooterContact } from './footer';
 import { CartNotificationBar } from './cart-notification-bar';
 import { AnalyticsTracker } from './analytics-tracker';
 import { MobileBottomNav, shouldShowMobileBottomNav } from './mobile-bottom-nav';
@@ -21,10 +21,12 @@ export function StorefrontShell({
   children,
   announcement,
   storePaused,
+  studioContact,
 }: {
   children: React.ReactNode;
   announcement?: AnnouncementBarProps;
   storePaused?: { paused: boolean; message: string; resumeDate: string | null };
+  studioContact?: StudioFooterContact;
 }) {
   const pathname = usePathname() || '/';
   const isAdmin = pathname.startsWith('/admin');
@@ -55,10 +57,13 @@ export function StorefrontShell({
       <CartDrawer />
       <CartNotificationBar />
       <main className="flex-1">{children}</main>
-      <Footer />
+      <Footer studioContact={studioContact} />
       {showMobileNav && (
         <a
-          href={buildWhatsAppLink('Namaskara NAVA Atelier, I have a question about bangles or sizing.')}
+          href={buildWhatsAppLink(
+            'Namaskara NAVA Atelier, I have a question about bangles or sizing.',
+            studioContact?.whatsappDisplay
+          )}
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Chat with NAVA Atelier on WhatsApp"

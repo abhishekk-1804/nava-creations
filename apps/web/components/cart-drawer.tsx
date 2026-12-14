@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart-context';
 import {
@@ -11,6 +11,7 @@ import {
   ShoppingBagIcon,
   WhatsAppIcon,
   ArrowRightIcon,
+  CheckIcon,
 } from './icons';
 import { buildWhatsAppLink } from '@/lib/config';
 
@@ -26,7 +27,90 @@ export function CartDrawer() {
     formatPrice,
   } = useCart();
 
+  const [freeShippingThresholdPaise, setFreeShippingThresholdPaise] = useState(199900);
+  const [studioWhatsapp, setStudioWhatsapp] = useState<string | undefined>(undefined);
+  const [couponCode, setCouponCode] = useState('');
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponStatus, setCouponStatus] = useState<{
+    valid: boolean;
+    message: string;
+    discountPaise?: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    let active = true;
+    fetch('/api/settings', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.settings) return;
+        if (typeof data.settings.freeShippingThresholdPaise === 'number') {
+          setFreeShippingThresholdPaise(data.settings.freeShippingThresholdPaise);
+        }
+        if (data.settings.whatsappDisplay) {
+          setStudioWhatsapp(data.settings.whatsappDisplay);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isDrawerOpen]);
+
   if (!isDrawerOpen) return null;
+
+  const remainingForFreeShipping = Math.max(0, freeShippingThresholdPaise - subtotalPaise);
+  const shippingProgressPct =
+    freeShippingThresholdPaise > 0
+      ? Math.min(100, Math.round((subtotalPaise / freeShippingThresholdPaise) * 100))
+      : 100;
+
+  const handleValidateDrawerCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = couponCode.trim().toUpperCase();
+    if (!trimmed) return;
+    setCouponBusy(true);
+    setCouponStatus(null);
+    try {
+      const res = await fetch('/api/promotions/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: trimmed,
+          subtotalPaise,
+          items: items.map((i) => ({
+            productId: i.productId,
+            variantId: i.variantId,
+            quantity: i.quantity,
+            unitPricePaise: i.pricePaise,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.valid) {
+        try {
+          window.sessionStorage.setItem('nava_pending_coupon', trimmed);
+        } catch {}
+        setCouponStatus({
+          valid: true,
+          discountPaise: data.discountPaise || 0,
+          message:
+            data.discountPaise > 0
+              ? `Code ${trimmed} saves ${formatPrice(data.discountPaise)} (applied at checkout).`
+              : `Code ${trimmed} is valid and ready for checkout.`,
+        });
+      } else {
+        setCouponStatus({
+          valid: false,
+          message: data.message || 'This coupon code could not be applied.',
+        });
+      }
+    } catch {
+      setCouponStatus({ valid: false, message: 'Unable to check coupon right now.' });
+    } finally {
+      setCouponBusy(false);
+    }
+  };
 
   const generateWhatsAppMessage = () => {
     let msg = 'Hello NAVA Creations! I would like to place an order for the following items:\n\n';
@@ -116,7 +200,7 @@ export function CartDrawer() {
                           <button
                             type="button"
                             onClick={() => removeItem(item.id)}
-                            className="p-1 text-stone-400 hover:text-red-700 transition-colors ml-2"
+                            className="min-w-[44px] min-h-[44px] -mr-2 -mt-2 flex items-center justify-center text-stone-400 hover:text-red-700 transition-colors"
                             aria-label="Remove item"
                           >
                             <TrashIcon className="w-4 h-4" />
@@ -134,11 +218,11 @@ export function CartDrawer() {
 
                       <div className="flex items-center justify-between mt-3">
                         {/* Quantity Controls */}
-                        <div className="flex items-center border border-stone-200 rounded">
+                        <div className="flex items-center border border-stone-200 rounded-lg">
                           <button
                             type="button"
                             onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                            className="p-1 text-stone-600 hover:text-stone-900"
+                            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-stone-600 hover:text-stone-900"
                             aria-label="Decrease quantity"
                           >
                             <MinusIcon className="w-3.5 h-3.5" />
@@ -150,7 +234,7 @@ export function CartDrawer() {
                             type="button"
                             onClick={() => updateQuantity(item.id, item.quantity + 1)}
                             disabled={item.quantity >= item.maxStock}
-                            className="p-1 text-stone-600 hover:text-stone-900 disabled:opacity-30"
+                            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-stone-600 hover:text-stone-900 disabled:opacity-30"
                             aria-label="Increase quantity"
                           >
                             <PlusIcon className="w-3.5 h-3.5" />
@@ -178,7 +262,59 @@ export function CartDrawer() {
 
           {/* Footer & Actions */}
           {items.length > 0 && (
-            <div className="p-6 border-t border-stone-200 bg-brand-ivory space-y-3">
+            <div className="p-5 sm:p-6 border-t border-stone-200 bg-brand-ivory space-y-3">
+              {/* Dynamic Free Shipping Progress Bar from Studio Settings */}
+              <div
+                data-testid="drawer-shipping-progress"
+                className="p-3 rounded-xl bg-white border border-brand-sand space-y-1.5"
+              >
+                <p className="text-xs font-medium text-stone-800">
+                  {remainingForFreeShipping === 0
+                    ? 'Complimentary insured shipping unlocked!'
+                    : `Add ${formatPrice(remainingForFreeShipping)} more for complimentary insured shipping`}
+                </p>
+                <div className="h-1.5 w-full rounded-full bg-stone-200 overflow-hidden">
+                  <div
+                    className="h-full bg-brand-maroon transition-all duration-300"
+                    style={{ width: `${shippingProgressPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Coupon Box */}
+              <form onSubmit={handleValidateDrawerCoupon} className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={couponCode}
+                    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                    placeholder="Have a coupon code?"
+                    aria-label="Coupon code"
+                    data-testid="drawer-coupon-input"
+                    className="flex-1 min-h-[44px] px-3 py-2 text-base sm:text-xs uppercase border border-stone-300 rounded-lg bg-white text-stone-900 focus:outline-none focus:border-brand-maroon"
+                  />
+                  <button
+                    type="submit"
+                    disabled={couponBusy || !couponCode.trim()}
+                    data-testid="drawer-coupon-apply-btn"
+                    className="min-h-[44px] px-4 py-2 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800 disabled:opacity-40"
+                  >
+                    {couponBusy ? '...' : 'Apply'}
+                  </button>
+                </div>
+                {couponStatus && (
+                  <p
+                    data-testid="drawer-coupon-status"
+                    className={`text-xs flex items-center gap-1 ${
+                      couponStatus.valid ? 'text-emerald-700 font-medium' : 'text-red-700'
+                    }`}
+                  >
+                    {couponStatus.valid && <CheckIcon className="w-3.5 h-3.5" />}
+                    <span>{couponStatus.message}</span>
+                  </p>
+                )}
+              </form>
+
               <div className="flex justify-between items-baseline">
                 <span className="text-sm text-stone-600">Subtotal</span>
                 <span className="text-lg font-serif font-semibold text-stone-900">
@@ -186,33 +322,42 @@ export function CartDrawer() {
                 </span>
               </div>
               <p className="text-[11px] text-stone-500">
-                Taxes included. Standard shipping calculated at checkout.
+                Taxes included. Exact totals verified on checkout.
               </p>
 
-              <div className="pt-2 space-y-2">
+              <div className="pt-1 space-y-2">
+                <Link
+                  href="/checkout"
+                  onClick={closeDrawer}
+                  data-testid="drawer-proceed-checkout-btn"
+                  className="w-full min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 bg-brand-maroon text-white rounded-lg text-sm font-semibold hover:bg-brand-deepMaroon transition-colors"
+                >
+                  <span>Proceed to Checkout</span>
+                  <ArrowRightIcon className="w-4 h-4" />
+                </Link>
+
                 <Link
                   href="/cart"
                   onClick={closeDrawer}
-                  className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-brand-maroon text-white rounded text-sm font-medium hover:bg-brand-deepMaroon transition-colors"
+                  className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-4 bg-white border border-stone-300 text-stone-900 rounded-lg text-xs font-semibold hover:bg-stone-50 transition-colors"
                 >
                   <span>View Bag &amp; Full Details</span>
-                  <ArrowRightIcon className="w-4 h-4" />
                 </Link>
 
                 <button
                   type="button"
                   data-testid="drawer-continue-shopping-btn"
                   onClick={closeDrawer}
-                  className="w-full py-2.5 px-4 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded text-sm font-medium transition-colors text-center"
+                  className="w-full min-h-[44px] py-2.5 px-4 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-lg text-xs font-medium transition-colors text-center"
                 >
                   Continue Shopping
                 </button>
 
                 <a
-                  href={buildWhatsAppLink(generateWhatsAppMessage())}
+                  href={buildWhatsAppLink(generateWhatsAppMessage(), studioWhatsapp)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-emerald-700 text-white rounded text-sm font-medium hover:bg-emerald-800 transition-colors"
+                  className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-4 bg-emerald-700 text-white rounded-lg text-xs font-medium hover:bg-emerald-800 transition-colors"
                 >
                   <WhatsAppIcon className="w-4 h-4" />
                   <span>Order Directly on WhatsApp</span>

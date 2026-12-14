@@ -144,6 +144,21 @@ export default function CheckoutPage() {
   const [applyWallet, setApplyWallet] = useState(false);
 
   // Coupon state (collapsed by default)
+  const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
+  const [showAddAddressForm, setShowAddAddressForm] = useState(false);
+  const [newAddressBusy, setNewAddressBusy] = useState(false);
+  const [newAddressError, setNewAddressError] = useState<string | null>(null);
+  const [newAddr, setNewAddr] = useState({
+    recipientName: '',
+    phone: '',
+    label: 'Home',
+    postalCode: '',
+    addressLine1: '',
+    addressLine2: '',
+    city: '',
+    stateCode: '29',
+    stateName: 'Karnataka',
+  });
   const [showCouponBox, setShowCouponBox] = useState(false);
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<{
@@ -218,6 +233,12 @@ export default function CheckoutPage() {
   // Restore non-sensitive checkout draft from localStorage on mount
   useEffect(() => {
     try {
+      const pendingCoupon = sessionStorage.getItem('nava_pending_coupon');
+      if (pendingCoupon) {
+        setCouponInput(pendingCoupon);
+        setShowCouponBox(true);
+        sessionStorage.removeItem('nava_pending_coupon');
+      }
       const saved = localStorage.getItem(CHECKOUT_DRAFT_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
@@ -279,10 +300,16 @@ export default function CheckoutPage() {
     });
   }, [subtotalPaise, totalItems]);
 
-  // Fetch customer profile, addresses & wallet
+  // Fetch customer profile, addresses & wallet cleanly (avoid 401 console noise for guests)
   useEffect(() => {
-    fetch('/api/auth/me')
-      .then((res) => (res.ok ? res.json() : null))
+    fetch('/api/auth/session-status', { cache: 'no-store', credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : { authenticated: false }))
+      .then((status) => {
+        if (!status?.authenticated) return null;
+        return fetch('/api/auth/me', { cache: 'no-store', credentials: 'same-origin' }).then((r) =>
+          r.ok ? r.json() : null
+        );
+      })
       .then((data) => {
         if (data?.user) {
           setCustomerUser(data.user);
@@ -571,6 +598,53 @@ export default function CheckoutPage() {
     if (touchedFields[name]) {
       const err = validateSingleField(name as keyof FieldErrors, value);
       setFieldErrors((prev) => ({ ...prev, [name]: err }));
+    }
+  };
+
+  const handleSaveNewCheckoutAddress = async () => {
+    setNewAddressError(null);
+    setNewAddressBusy(true);
+    try {
+      const res = await fetch('/api/addresses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipientName: newAddr.recipientName || formData.name,
+          phone: newAddr.phone || formData.phone,
+          label: newAddr.label,
+          postalCode: newAddr.postalCode.trim(),
+          addressLine1: newAddr.addressLine1.trim(),
+          addressLine2: newAddr.addressLine2.trim() || null,
+          city: newAddr.city.trim(),
+          stateName: newAddr.stateName,
+          stateCode: newAddr.stateCode,
+          isDefault: savedAddresses.length === 0,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not save address');
+      }
+      if (data.address) {
+        setSavedAddresses((prev) => [data.address, ...prev]);
+        setUserEditedLocation(true);
+        setFormData((prev) => ({
+          ...prev,
+          name: data.address.recipientName || prev.name,
+          phone: data.address.phone || prev.phone,
+          addressLine1: data.address.addressLine1,
+          addressLine2: data.address.addressLine2 || '',
+          city: data.address.city,
+          stateName: data.address.stateName,
+          stateCode: data.address.stateCode || prev.stateCode,
+          postalCode: data.address.postalCode,
+        }));
+      }
+      setShowAddAddressForm(false);
+    } catch (err) {
+      setNewAddressError(err instanceof Error ? err.message : 'Failed to save address');
+    } finally {
+      setNewAddressBusy(false);
     }
   };
 
@@ -895,6 +969,50 @@ export default function CheckoutPage() {
         </div>
       )}
 
+      {/* Mobile Collapsible Order Summary */}
+      <div
+        data-testid="checkout-mobile-summary"
+        className="lg:hidden bg-white rounded-xl border border-brand-sand shadow-xs overflow-hidden"
+      >
+        <button
+          type="button"
+          data-testid="checkout-mobile-summary-toggle"
+          aria-expanded={mobileSummaryOpen}
+          onClick={() => setMobileSummaryOpen((o) => !o)}
+          className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between text-left bg-brand-cream/40"
+        >
+          <div>
+            <span className="text-xs font-semibold text-brand-maroon block">
+              {mobileSummaryOpen ? 'Hide Order Summary' : `Show Order Summary (${totalItems} ${totalItems === 1 ? 'piece' : 'pieces'})`}
+            </span>
+            <span className="text-[11px] text-stone-600">
+              {appliedCoupon ? `Coupon ${appliedCoupon.couponCode} applied` : 'Tap to inspect items & discounts'}
+            </span>
+          </div>
+          <span className="font-serif text-lg font-bold text-stone-900">
+            {formatPrice(totalPayablePaise)}
+          </span>
+        </button>
+        {mobileSummaryOpen && (
+          <div className="p-4 border-t border-brand-sand/60 space-y-2.5 text-xs">
+            {items.map((item) => (
+              <div key={`m-${item.id}`} className="flex items-center justify-between gap-2">
+                <span className="text-stone-800 truncate">
+                  {item.name} {item.size ? `(Size ${item.size})` : ''} &times; {item.quantity}
+                </span>
+                <span className="font-semibold text-stone-900 flex-shrink-0">
+                  {formatPrice(item.pricePaise * item.quantity)}
+                </span>
+              </div>
+            ))}
+            <div className="pt-2 border-t border-stone-100 flex justify-between text-stone-700">
+              <span>Shipping</span>
+              <span>{shippingPaise === 0 ? 'FREE' : formatPrice(shippingPaise)}</span>
+            </div>
+          </div>
+        )}
+      </div>
+
       <form id="checkout-form" onSubmit={handleSubmitOrder} noValidate className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left Column: Single-Page Contact, Address & Payment */}
         <div className="lg:col-span-7 space-y-6">
@@ -921,7 +1039,7 @@ export default function CheckoutPage() {
                   onBlur={() => handleFieldBlur('name')}
                   aria-invalid={Boolean(fieldErrors.name)}
                   placeholder="e.g. Ananya Sharma"
-                  className={`w-full text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
+                  className={`w-full min-h-[44px] text-base sm:text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
                     fieldErrors.name
                       ? 'border-red-400 focus:ring-red-200'
                       : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
@@ -956,7 +1074,7 @@ export default function CheckoutPage() {
                   onBlur={() => handleFieldBlur('phone')}
                   aria-invalid={Boolean(fieldErrors.phone)}
                   placeholder="10-digit Indian mobile"
-                  className={`w-full text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
+                  className={`w-full min-h-[44px] text-base sm:text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
                     fieldErrors.phone
                       ? 'border-red-400 focus:ring-red-200'
                       : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
@@ -982,7 +1100,7 @@ export default function CheckoutPage() {
                   onBlur={() => handleFieldBlur('email')}
                   aria-invalid={Boolean(fieldErrors.email)}
                   placeholder="name@example.com"
-                  className={`w-full text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
+                  className={`w-full min-h-[44px] text-base sm:text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
                     fieldErrors.email
                       ? 'border-red-400 focus:ring-red-200'
                       : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
@@ -1001,11 +1119,112 @@ export default function CheckoutPage() {
               2. Delivery Address
             </h2>
 
-            {savedAddresses.length > 0 && (
-              <div className="p-3 bg-brand-cream/40 border border-brand-sand rounded-xl space-y-2">
-                <span className="text-xs font-semibold text-stone-800 block">
-                  Saved Addresses
-                </span>
+            {(customerUser || savedAddresses.length > 0) && (
+              <div className="p-3 bg-brand-cream/40 border border-brand-sand rounded-xl space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-stone-800 block">
+                    Saved Addresses
+                  </span>
+                  {customerUser && (
+                    <button
+                      type="button"
+                      data-testid="checkout-add-address-btn"
+                      onClick={() => {
+                        setNewAddressError(null);
+                        setNewAddr((prev) => ({
+                          ...prev,
+                          recipientName: prev.recipientName || formData.name,
+                          phone: prev.phone || formData.phone,
+                        }));
+                        setShowAddAddressForm((v) => !v);
+                      }}
+                      className="min-h-[44px] px-3 py-1.5 rounded-lg border border-brand-maroon/40 text-xs font-semibold text-brand-maroon hover:bg-white transition-colors"
+                    >
+                      {showAddAddressForm ? 'Cancel' : '+ Add New Address'}
+                    </button>
+                  )}
+                </div>
+
+                {showAddAddressForm && customerUser && (
+                  <div
+                    data-testid="checkout-inline-add-address-form"
+                    className="p-3.5 bg-white border border-brand-sand rounded-xl space-y-2.5"
+                  >
+                    {newAddressError && (
+                      <p className="text-xs text-red-700 font-medium">{newAddressError}</p>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        placeholder="Recipient Full Name"
+                        value={newAddr.recipientName}
+                        onChange={(e) => setNewAddr((p) => ({ ...p, recipientName: e.target.value }))}
+                        data-testid="checkout-new-addr-name"
+                        className="min-h-[44px] px-3 py-2 border border-stone-300 rounded-lg text-base sm:text-xs"
+                      />
+                      <input
+                        type="tel"
+                        inputMode="tel"
+                        placeholder="10-digit Mobile"
+                        value={newAddr.phone}
+                        onChange={(e) => setNewAddr((p) => ({ ...p, phone: e.target.value }))}
+                        data-testid="checkout-new-addr-phone"
+                        className="min-h-[44px] px-3 py-2 border border-stone-300 rounded-lg text-base sm:text-xs"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        maxLength={6}
+                        inputMode="numeric"
+                        placeholder="6-digit PIN Code"
+                        value={newAddr.postalCode}
+                        onChange={(e) => {
+                          const pin = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          const lookup = pin.length === 6 ? lookupLocalIndianPincode(pin) : null;
+                          setNewAddr((p) => ({
+                            ...p,
+                            postalCode: pin,
+                            city: lookup?.city || p.city,
+                            stateName: lookup?.stateName || p.stateName,
+                            stateCode: lookup?.stateCode || p.stateCode,
+                          }));
+                        }}
+                        data-testid="checkout-new-addr-pin"
+                        className="min-h-[44px] px-3 py-2 border border-stone-300 rounded-lg text-base sm:text-xs font-mono"
+                      />
+                      <input
+                        type="text"
+                        placeholder="City"
+                        value={newAddr.city}
+                        onChange={(e) => setNewAddr((p) => ({ ...p, city: e.target.value }))}
+                        data-testid="checkout-new-addr-city"
+                        className="min-h-[44px] px-3 py-2 border border-stone-300 rounded-lg text-base sm:text-xs"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Flat / House No., Building, Street"
+                      value={newAddr.addressLine1}
+                      onChange={(e) => setNewAddr((p) => ({ ...p, addressLine1: e.target.value }))}
+                      data-testid="checkout-new-addr-line1"
+                      className="w-full min-h-[44px] px-3 py-2 border border-stone-300 rounded-lg text-base sm:text-xs"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={newAddressBusy}
+                        onClick={handleSaveNewCheckoutAddress}
+                        data-testid="checkout-save-new-addr-btn"
+                        className="min-h-[44px] px-4 py-2 rounded-lg bg-brand-maroon text-white text-xs font-semibold hover:bg-brand-deepMaroon disabled:opacity-60"
+                      >
+                        {newAddressBusy ? 'Saving...' : 'Save & Use Address'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {savedAddresses.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {savedAddresses.map((addr) => {
                     const line1 = addr.addressLine1 || addr.streetLine1 || '';
@@ -1059,6 +1278,7 @@ export default function CheckoutPage() {
                     );
                   })}
                 </div>
+                )}
               </div>
             )}
 
@@ -1083,7 +1303,7 @@ export default function CheckoutPage() {
                     onBlur={() => handleFieldBlur('postalCode')}
                     aria-invalid={Boolean(fieldErrors.postalCode)}
                     placeholder="6-digit PIN (e.g. 560038)"
-                    className={`w-full text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
+                    className={`w-full min-h-[44px] text-base sm:text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
                       fieldErrors.postalCode
                         ? 'border-red-400 focus:ring-red-200'
                         : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
@@ -1124,7 +1344,7 @@ export default function CheckoutPage() {
                   onBlur={() => handleFieldBlur('addressLine1')}
                   aria-invalid={Boolean(fieldErrors.addressLine1)}
                   placeholder="e.g. 104, Royal Palms, 2nd Main"
-                  className={`w-full text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
+                  className={`w-full min-h-[44px] text-base sm:text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
                     fieldErrors.addressLine1
                       ? 'border-red-400 focus:ring-red-200'
                       : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
@@ -1148,7 +1368,7 @@ export default function CheckoutPage() {
                     value={formData.addressLine2}
                     onChange={handleInputChange}
                     placeholder="Indiranagar 100ft Road"
-                    className="w-full text-sm border border-stone-300 rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-2 focus:ring-brand-maroon/20"
+                    className="w-full min-h-[44px] text-base sm:text-sm border border-stone-300 rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-2 focus:ring-brand-maroon/20"
                   />
                 </div>
 
@@ -1163,7 +1383,7 @@ export default function CheckoutPage() {
                     value={formData.landmark}
                     onChange={handleInputChange}
                     placeholder="Near Metro Station"
-                    className="w-full text-sm border border-stone-300 rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-2 focus:ring-brand-maroon/20"
+                    className="w-full min-h-[44px] text-base sm:text-sm border border-stone-300 rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-2 focus:ring-brand-maroon/20"
                   />
                 </div>
               </div>
@@ -1185,7 +1405,7 @@ export default function CheckoutPage() {
                     onBlur={() => handleFieldBlur('city')}
                     aria-invalid={Boolean(fieldErrors.city)}
                     placeholder="e.g. Bengaluru"
-                    className={`w-full text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
+                    className={`w-full min-h-[44px] text-base sm:text-sm border rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:ring-2 ${
                       fieldErrors.city
                         ? 'border-red-400 focus:ring-red-200'
                         : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
@@ -1206,7 +1426,7 @@ export default function CheckoutPage() {
                     autoComplete="address-level1"
                     value={formData.stateCode}
                     onChange={handleInputChange}
-                    className="w-full text-sm border border-stone-300 rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-2 focus:ring-brand-maroon/20"
+                    className="w-full min-h-[44px] text-base sm:text-sm border border-stone-300 rounded-lg px-3.5 py-2.5 bg-white text-stone-900 focus:outline-none focus:border-brand-maroon focus:ring-2 focus:ring-brand-maroon/20"
                   >
                     {INDIAN_STATES.map((s) => (
                       <option key={s.code} value={s.code}>
@@ -1597,7 +1817,7 @@ export default function CheckoutPage() {
                       value={couponInput}
                       onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                       placeholder="Enter coupon code"
-                      className="flex-1 px-3 py-2 text-xs uppercase border border-stone-300 rounded-lg bg-stone-50 focus:bg-white focus:outline-none focus:border-brand-maroon"
+                      className="flex-1 min-h-[44px] px-3 py-2 text-base sm:text-xs uppercase border border-stone-300 rounded-lg bg-stone-50 focus:bg-white focus:outline-none focus:border-brand-maroon"
                       disabled={isCheckingCoupon || Boolean(appliedCoupon)}
                     />
                     {appliedCoupon ? (

@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ProductDto } from '@nava/domain';
+import { ProductDto, matchVariantBySavedBangleSize } from '@nava/domain';
 import { useCart } from '@/lib/cart-context';
 import { BangleSizeGuide } from './bangle-size-guide';
 import { ReviewSummaryDto, getDeterministicBaselineReviews } from '@/lib/review-types';
@@ -13,6 +13,11 @@ import { trackFunnelEvent } from '@/lib/analytics';
 import { scheduleIdleTask } from '@/lib/idle-task';
 import { lookupLocalIndianPincode } from '@/lib/pincode-lookup';
 import { DEFAULT_BULK_PRICE_TIERS, calculateBulkTierForLine, type BulkPriceTier } from '@/lib/bulk-pricing';
+import {
+  readGuestWishlist,
+  toggleGuestWishlistItem,
+  notifyWishlistChanged,
+} from '@/lib/wishlist-client';
 import dynamic from 'next/dynamic';
 
 const BangleSizeGuideModal = dynamic(
@@ -29,6 +34,7 @@ import {
   ShieldCheckIcon,
   TruckIcon,
   CloseIcon,
+  HeartIcon,
 } from './icons';
 import { buildWhatsAppLink } from '@/lib/config';
 
@@ -38,7 +44,16 @@ const SIZE_MM_LABELS: Record<string, string> = {
   '2.6': '60.3 mm',
   '2.8': '63.5 mm',
   '2.10': '66.7 mm',
+  '2.12': '69.9 mm',
+  '2.14': '73.0 mm',
 };
+
+interface SavedSizeProfileOption {
+  id: string;
+  profileName: string;
+  bangleSize: string;
+  isDefault: boolean;
+}
 
 interface ProductDetailViewProps {
   product: ProductDto & { isDevelopmentPlaceholder?: boolean };
@@ -115,6 +130,138 @@ export function ProductDetailView({
   const [mixedSizesOpen, setMixedSizesOpen] = useState(false);
   const [mixedSizeQtys, setMixedSizeQtys] = useState<Record<string, number>>({});
   const [mixedSizeNotice, setMixedSizeNotice] = useState<string | null>(null);
+  const [isSignedIn, setIsSignedIn] = useState(false);
+  const [wishlisted, setWishlisted] = useState(false);
+  const [wishlistBusy, setWishlistBusy] = useState(false);
+  const [savedSizeProfiles, setSavedSizeProfiles] = useState<SavedSizeProfileOption[]>([]);
+  const [activeSavedProfileId, setActiveSavedProfileId] = useState<string | null>(null);
+  const [savedSizeStatus, setSavedSizeStatus] = useState<{
+    tone: 'ok' | 'warn';
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/session-status', { cache: 'no-store', credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : { authenticated: false }))
+      .then(async (statusData: { authenticated?: boolean }) => {
+        if (!active) return;
+        const authed = Boolean(statusData?.authenticated);
+        setIsSignedIn(authed);
+        if (!authed) {
+          const guestList = readGuestWishlist();
+          setWishlisted(guestList.some((i) => i.productId === product.id));
+          return;
+        }
+        const [profilesRes, wishRes] = await Promise.all([
+          fetch('/api/size-profiles', { cache: 'no-store' }),
+          fetch('/api/wishlist', { cache: 'no-store' }),
+        ]);
+        if (!active) return;
+        if (profilesRes.ok) {
+          const pData = await profilesRes.json();
+          if (Array.isArray(pData.profiles)) {
+            setSavedSizeProfiles(pData.profiles);
+          }
+        }
+        if (wishRes.ok) {
+          const wData = await wishRes.json();
+          if (Array.isArray(wData.items)) {
+            setWishlisted(wData.items.some((i: { productId: string }) => i.productId === product.id));
+          }
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setWishlisted(readGuestWishlist().some((i) => i.productId === product.id));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [product.id]);
+
+  const handleToggleWishlist = async () => {
+    if (wishlistBusy) return;
+    if (!isSignedIn) {
+      const res = toggleGuestWishlistItem({
+        productId: product.id,
+        variantId: selectedVariant?.id || null,
+        preferredSize: selectedVariant?.size || null,
+      });
+      setWishlisted(res.saved);
+      notifyWishlistChanged();
+      return;
+    }
+
+    setWishlistBusy(true);
+    try {
+      if (wishlisted) {
+        const res = await fetch(`/api/wishlist?productId=${encodeURIComponent(product.id)}`, {
+          method: 'DELETE',
+        });
+        if (res.ok) {
+          setWishlisted(false);
+          notifyWishlistChanged();
+        }
+      } else {
+        const res = await fetch('/api/wishlist', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            productId: product.id,
+            variantId: selectedVariant?.id || null,
+            preferredSize: selectedVariant?.size || null,
+          }),
+        });
+        if (res.ok) {
+          setWishlisted(true);
+          notifyWishlistChanged();
+        }
+      }
+    } finally {
+      setWishlistBusy(false);
+    }
+  };
+
+  const handleApplySavedSizeProfile = (profile: SavedSizeProfileOption) => {
+    setActiveSavedProfileId(profile.id);
+    const matchResult = matchVariantBySavedBangleSize(
+      variants.map((v) => ({
+        id: v.id,
+        size: v.size ?? null,
+        availableStock: v.availableStock ?? 5,
+      })),
+      profile.bangleSize
+    );
+
+    if (matchResult.status === 'EXACT_AVAILABLE' && matchResult.matchedVariant) {
+      React.startTransition(() => {
+        setSelectedVariantId(matchResult.matchedVariant!.id);
+      });
+      setSavedSizeStatus({
+        tone: 'ok',
+        text: `Applied ${profile.profileName} · Size ${profile.bangleSize} (${
+          SIZE_MM_LABELS[profile.bangleSize] || ''
+        }).`.replace(' ()', ''),
+      });
+      trackFunnelEvent('select_size', {
+        productId: product.id,
+        size: profile.bangleSize,
+        variantId: matchResult.matchedVariant.id,
+        source: 'saved_profile',
+      });
+      return;
+    }
+
+    // Never silently swap to another size — show clear unavailable warning
+    setSavedSizeStatus({
+      tone: 'warn',
+      text:
+        matchResult.warningMessage ||
+        `Saved size ${profile.bangleSize} (${profile.profileName}) is currently unavailable for this piece. Please select another size manually.`,
+    });
+  };
 
   useEffect(() => {
     return scheduleIdleTask(() => {
@@ -306,7 +453,41 @@ export function ProductDetailView({
               )}
             </div>
 
-            {images.length > 1 && (
+              {images.length > 1 && (
+              <div
+                data-testid="pdp-gallery-dots"
+                className="flex items-center justify-center gap-2 pt-1"
+                aria-label="Gallery slide indicators"
+              >
+                {images.map((img, idx) => (
+                  <button
+                    key={String(img.id || idx)}
+                    type="button"
+                    aria-label={`View photo ${idx + 1} of ${images.length}`}
+                    onClick={() => {
+                      React.startTransition(() => {
+                        setActiveImageIndex(idx);
+                        setMainImgSrc(img.url);
+                      });
+                    }}
+                    className="min-w-[28px] min-h-[28px] flex items-center justify-center"
+                  >
+                    <span
+                      className={`block rounded-full transition-all ${
+                        activeImageIndex === idx
+                          ? 'w-5 h-2 bg-brand-maroon'
+                          : 'w-2 h-2 bg-stone-300 hover:bg-stone-400'
+                      }`}
+                    />
+                  </button>
+                ))}
+                <span className="text-[11px] font-medium text-stone-500 ml-1">
+                  {activeImageIndex + 1}/{images.length}
+                </span>
+              </div>
+            )}
+
+          {images.length > 1 && (
               <>
                 <button
                   type="button"
@@ -331,6 +512,40 @@ export function ProductDetailView({
               Tap to zoom
             </span>
           </div>
+
+            {images.length > 1 && (
+              <div
+                data-testid="pdp-gallery-dots"
+                className="flex items-center justify-center gap-2 pt-1"
+                aria-label="Gallery slide indicators"
+              >
+                {images.map((img, idx) => (
+                  <button
+                    key={String(img.id || idx)}
+                    type="button"
+                    aria-label={`View photo ${idx + 1} of ${images.length}`}
+                    onClick={() => {
+                      React.startTransition(() => {
+                        setActiveImageIndex(idx);
+                        setMainImgSrc(img.url);
+                      });
+                    }}
+                    className="min-w-[28px] min-h-[28px] flex items-center justify-center"
+                  >
+                    <span
+                      className={`block rounded-full transition-all ${
+                        activeImageIndex === idx
+                          ? 'w-5 h-2 bg-brand-maroon'
+                          : 'w-2 h-2 bg-stone-300 hover:bg-stone-400'
+                      }`}
+                    />
+                  </button>
+                ))}
+                <span className="text-[11px] font-medium text-stone-500 ml-1">
+                  {activeImageIndex + 1}/{images.length}
+                </span>
+              </div>
+            )}
 
           {images.length > 1 && (
             <div className="flex items-center gap-3 overflow-x-auto pb-2">
@@ -488,6 +703,58 @@ export function ProductDetailView({
                 </p>
               )}
             </div>
+
+            {/* Saved Bangle Size Profile Picker */}
+            {variants.length > 0 && savedSizeProfiles.length > 0 && (
+              <div
+                data-testid="pdp-saved-size-picker"
+                className="p-3 bg-white border border-brand-sand rounded-xl space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-stone-900">Use My Saved Size</span>
+                  <Link href="/account/size-profiles" className="text-xs text-brand-maroon hover:underline font-medium">
+                    Manage profiles
+                  </Link>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {savedSizeProfiles.map((profile) => {
+                    const selected = activeSavedProfileId === profile.id;
+                    return (
+                      <button
+                        key={profile.id}
+                        type="button"
+                        data-testid={`apply-saved-size-${profile.bangleSize}`}
+                        onClick={() => handleApplySavedSizeProfile(profile)}
+                        className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                          selected
+                            ? 'bg-brand-maroon text-white border-brand-maroon'
+                            : 'bg-brand-cream/40 text-stone-800 border-brand-sand hover:border-brand-maroon'
+                        }`}
+                      >
+                        {profile.profileName} ({profile.bangleSize})
+                      </button>
+                    );
+                  })}
+                </div>
+                {savedSizeStatus && (
+                  <p
+                    role={savedSizeStatus.tone === 'warn' ? 'alert' : 'status'}
+                    data-testid={
+                      savedSizeStatus.tone === 'warn'
+                        ? 'saved-size-unavailable-warning'
+                        : 'saved-size-applied-notice'
+                    }
+                    className={`text-xs px-2.5 py-2 rounded-lg border ${
+                      savedSizeStatus.tone === 'warn'
+                        ? 'bg-amber-50 border-amber-300 text-amber-950 font-medium'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-900 font-medium'
+                    }`}
+                  >
+                    {savedSizeStatus.text}
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Bangle Size Selector */}
             {variants.length > 0 && (
@@ -716,17 +983,35 @@ export function ProductDetailView({
               </p>
             )}
 
-            {/* Primary CTA Buttons */}
+            {/* Primary CTA Buttons + Wishlist */}
             <div className="space-y-2.5 pt-2">
-              <button
-                type="button"
-                onClick={handleAddToCart}
-                disabled={isOutOfStock}
-                className="w-full flex items-center justify-center gap-2 py-4 px-6 bg-brand-maroon text-white rounded-xl text-sm font-semibold hover:bg-brand-deepMaroon transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed min-h-[48px]"
-              >
-                <ShoppingBagIcon className="w-5 h-5" />
-                <span>{isOutOfStock ? 'Currently Sold Out' : 'Add to Bag'}</span>
-              </button>
+              <div className="flex items-stretch gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleAddToCart}
+                  disabled={isOutOfStock}
+                  className="flex-1 flex items-center justify-center gap-2 py-4 px-6 bg-brand-maroon text-white rounded-xl text-sm font-semibold hover:bg-brand-deepMaroon transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed min-h-[48px]"
+                >
+                  <ShoppingBagIcon className="w-5 h-5" />
+                  <span>{isOutOfStock ? 'Currently Sold Out' : 'Add to Bag'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="pdp-wishlist-toggle"
+                  aria-pressed={wishlisted}
+                  aria-label={wishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
+                  onClick={handleToggleWishlist}
+                  disabled={wishlistBusy}
+                  className={`min-w-[48px] min-h-[48px] px-3.5 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
+                    wishlisted
+                      ? 'bg-rose-50 border-brand-maroon text-brand-maroon'
+                      : 'bg-white border-stone-300 text-stone-800 hover:border-brand-maroon hover:text-brand-maroon'
+                  }`}
+                >
+                  <HeartIcon className="w-5 h-5" filled={wishlisted} />
+                  <span className="hidden sm:inline">{wishlisted ? 'Saved' : 'Save'}</span>
+                </button>
+              </div>
 
               <button
                 type="button"
@@ -945,12 +1230,23 @@ export function ProductDetailView({
         </div>
         <button
           type="button"
+          aria-pressed={wishlisted}
+          aria-label={wishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
+          onClick={handleToggleWishlist}
+          className={`min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center ${
+            wishlisted ? 'border-brand-maroon bg-rose-50 text-brand-maroon' : 'border-stone-300 bg-white text-stone-700'
+          }`}
+        >
+          <HeartIcon className="w-5 h-5" filled={wishlisted} />
+        </button>
+        <button
+          type="button"
           onClick={handleAddToCart}
           disabled={isOutOfStock}
           data-testid="pdp-mobile-add-btn"
           className="flex-1 min-h-[44px] py-2.5 px-4 bg-brand-maroon text-white rounded-xl text-xs font-semibold hover:bg-brand-deepMaroon disabled:opacity-50"
         >
-          {isOutOfStock ? 'Out of stock' : '+ Quick Add'}
+          {isOutOfStock ? 'Out of stock' : '+ Add to Bag'}
         </button>
       </div>
 
