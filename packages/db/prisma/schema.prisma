@@ -479,6 +479,7 @@ model Order {
   couponRedemptions      CouponRedemption[]
   guestCapabilities      GuestOrderCapability[]
   notificationDeliveries NotificationDelivery[]
+  documents              OrderDocument[]
 
   @@index([userId])
   @@index([status])
@@ -508,6 +509,57 @@ model OrderItem {
 
   @@index([orderId])
   @@map("order_items")
+}
+
+// -----------------------------------------------------------------------------
+// Immutable Order Receipts, GST Tax Invoices & Credit Notes (Part A)
+// -----------------------------------------------------------------------------
+
+enum OrderDocumentType {
+  ORDER_RECEIPT
+  TAX_INVOICE
+  CREDIT_NOTE
+}
+
+enum OrderDocumentStatus {
+  ISSUED
+  VOIDED
+  CREDITED
+}
+
+model InvoiceSequence {
+  financialYear String   @id @map("financial_year")
+  lastNumber    Int      @default(0) @map("last_number")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("invoice_sequences")
+}
+
+model OrderDocument {
+  id               String              @id @default(uuid())
+  orderId          String              @map("order_id")
+  orderNumber      String              @map("order_number")
+  documentType     OrderDocumentType   @map("document_type")
+  documentNumber   String              @unique @map("document_number")
+  financialYear    String?             @map("financial_year")
+  status           OrderDocumentStatus @default(ISSUED)
+  parentDocumentId String?             @map("parent_document_id")
+  idempotencyKey   String              @unique @map("idempotency_key")
+  snapshotJson     Json                @map("snapshot_json")
+  reason           String?
+  issuedByUserId   String?             @map("issued_by_user_id")
+  issuedAt         DateTime            @default(now()) @map("issued_at")
+  createdAt        DateTime            @default(now()) @map("created_at")
+
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  parentDocument OrderDocument?  @relation("OrderDocumentCreditNotes", fields: [parentDocumentId], references: [id], onDelete: Restrict)
+  creditNotes    OrderDocument[] @relation("OrderDocumentCreditNotes")
+
+  @@index([orderId])
+  @@index([orderNumber])
+  @@index([documentType, status])
+  @@index([parentDocumentId])
+  @@map("order_documents")
 }
 
 // -----------------------------------------------------------------------------

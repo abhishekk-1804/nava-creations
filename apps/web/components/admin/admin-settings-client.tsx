@@ -125,6 +125,13 @@ export default function AdminSettingsPage() {
   const [referralAdvocateRewardRupees, setReferralAdvocateRewardRupees] = useState('200');
   const [underReviewEtaText, setUnderReviewEtaText] = useState('2 to 4 business hours');
   const [gstStatus, setGstStatus] = useState<'none' | 'composition' | 'regular'>('none');
+  const [taxInvoiceCaConfirmed, setTaxInvoiceCaConfirmed] = useState(false);
+  const [receiptLegalTitle, setReceiptLegalTitle] = useState('Order Receipt');
+  const [receiptFooterNote, setReceiptFooterNote] = useState(
+    'Thank you for choosing handcrafted artistry from NAVA Creations Bengaluru.'
+  );
+  const [studioGstin, setStudioGstin] = useState('');
+  const [studioAddress, setStudioAddress] = useState('Bengaluru, Karnataka, India');
   const [paymentApproverRoles, setPaymentApproverRoles] = useState<string[]>(['SUPER_ADMIN', 'STORE_MANAGER']);
   const [analyticsConsentRequired, setAnalyticsConsentRequired] = useState(false);
   const [maxDirectQtyPerLine, setMaxDirectQtyPerLine] = useState('20');
@@ -238,6 +245,14 @@ export default function AdminSettingsPage() {
     setReferralAdvocateRewardRupees(((s.referralAdvocateRewardPaise ?? 20000) / 100).toString());
     setUnderReviewEtaText(s.underReviewEtaText || '2 to 4 business hours');
     setGstStatus(s.gstStatus || 'none');
+    setTaxInvoiceCaConfirmed(Boolean(s.taxInvoiceCaConfirmed));
+    setReceiptLegalTitle(s.receiptLegalTitle || 'Order Receipt');
+    setReceiptFooterNote(
+      s.receiptFooterNote ||
+        'Thank you for choosing handcrafted artistry from NAVA Creations Bengaluru.'
+    );
+    setStudioGstin(s.studioGstin || '');
+    setStudioAddress(s.studioAddress || 'Bengaluru, Karnataka, India');
     setPaymentApproverRoles(
       Array.isArray(s.paymentApproverRoles) && s.paymentApproverRoles.length > 0
         ? s.paymentApproverRoles
@@ -578,6 +593,11 @@ export default function AdminSettingsPage() {
         referralAdvocateRewardPaise: Math.round((parseFloat(referralAdvocateRewardRupees) || 200) * 100),
         underReviewEtaText: underReviewEtaText.trim() || '2 to 4 business hours',
         gstStatus,
+        taxInvoiceCaConfirmed,
+        receiptLegalTitle: receiptLegalTitle.trim() || 'Order Receipt',
+        receiptFooterNote: receiptFooterNote.trim(),
+        studioGstin: studioGstin.trim().toUpperCase(),
+        studioAddress: studioAddress.trim() || 'Bengaluru, Karnataka, India',
         paymentApproverRoles,
         analyticsConsentRequired,
         maxDirectQtyPerLine: parseInt(maxDirectQtyPerLine, 10) || 20,
@@ -2089,6 +2109,96 @@ export default function AdminSettingsPage() {
                     className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
                   />
                   <span className="text-[13px] text-stone-600">Bounds: 1 – 60 days</span>
+                </div>
+              </div>
+            </div>
+
+            <div
+              data-testid="admin-receipt-tax-settings-card"
+              className="p-4 sm:p-6 bg-white rounded-xl border border-brand-sand shadow-sm space-y-4"
+            >
+              <div className="border-b border-stone-200 pb-3">
+                <h2 className="font-serif text-base font-bold text-stone-900">
+                  Order Receipts &amp; Tax Invoices
+                </h2>
+                <p className="text-[13px] text-stone-600 mt-0.5">
+                  All issued PDF receipts are frozen at issue time and labelled Order Receipt by default. Tax Invoice numbering activates only when Regular GST is active, a valid GSTIN is saved, and your Chartered Accountant confirms compliance.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-[13px]">
+                <div>
+                  <label htmlFor="settings-studio-gstin" className="block font-semibold text-stone-700 mb-1">
+                    Studio GSTIN (optional)
+                  </label>
+                  <input
+                    id="settings-studio-gstin"
+                    data-testid="settings-studio-gstin-input"
+                    type="text"
+                    maxLength={15}
+                    value={studioGstin}
+                    onChange={(e) => setStudioGstin(e.target.value.toUpperCase())}
+                    placeholder="29ABCDE1234F1Z5"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] font-mono border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-receipt-title" className="block font-semibold text-stone-700 mb-1">
+                    Default Receipt Title
+                  </label>
+                  <input
+                    id="settings-receipt-title"
+                    data-testid="settings-receipt-title-input"
+                    type="text"
+                    maxLength={60}
+                    value={receiptLegalTitle}
+                    onChange={(e) => setReceiptLegalTitle(e.target.value)}
+                    placeholder="Order Receipt"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label htmlFor="settings-studio-address" className="block font-semibold text-stone-700 mb-1">
+                    Studio Registered Address (printed on PDF receipts)
+                  </label>
+                  <input
+                    id="settings-studio-address"
+                    data-testid="settings-studio-address-input"
+                    type="text"
+                    maxLength={240}
+                    value={studioAddress}
+                    onChange={(e) => setStudioAddress(e.target.value)}
+                    placeholder="Bengaluru, Karnataka, India"
+                    className="w-full min-h-[44px] text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label htmlFor="settings-receipt-footer" className="block font-semibold text-stone-700 mb-1">
+                    Receipt Footer Note
+                  </label>
+                  <textarea
+                    id="settings-receipt-footer"
+                    data-testid="settings-receipt-footer-input"
+                    rows={2}
+                    maxLength={280}
+                    value={receiptFooterNote}
+                    onChange={(e) => setReceiptFooterNote(e.target.value)}
+                    className="w-full text-base sm:text-[13px] border border-stone-300 rounded px-3 py-2 bg-white"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="flex items-start gap-3 p-3 rounded-lg border border-stone-200 bg-stone-50 cursor-pointer min-h-[44px]">
+                    <input
+                      type="checkbox"
+                      data-testid="settings-tax-invoice-ca-confirmed"
+                      checked={taxInvoiceCaConfirmed}
+                      onChange={(e) => setTaxInvoiceCaConfirmed(e.target.checked)}
+                      className="mt-1 h-4 w-4 accent-brand-maroon"
+                    />
+                    <span className="text-[13px] text-stone-800">
+                      <strong className="font-semibold block">Chartered Accountant confirmed Tax Invoice compliance</strong>
+                      Enable only after verifying your GST registration ({gstStatus === 'regular' ? 'currently Regular GST' : 'switch GST Status to Regular GST in Store & Contact first'}), HSN codes, and CGST/SGST/IGST rules.
+                    </span>
+                  </label>
                 </div>
               </div>
             </div>

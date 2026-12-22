@@ -134,3 +134,30 @@ Zero assertions were weakened; edits reflect canonical single `NAV-` UPI notes, 
 - **Changed Existing Test List (Zero Weakening):**
   1. `apps/web/e2e/v5-admin-ux-and-upi-sync.spec.ts` (line 362): Added `await expect(page.getByTestId('product-advanced-details-toggle')).toHaveCount(1, { timeout: 15000 })` right before `toHaveAttribute` so Playwright waits for the App Router `/admin/products/new` -> `/admin/products/[id]` DOM transition to unmount the exiting route node before reading `aria-expanded`.
   - All other existing E2E specs (including `customer-account-journeys`, `stage2-prelaunch-upi-order-certification`, `v2-security-and-payment-state`, `v4-login-studio-access`, `v5-finish-step7-http-cache-lighthouse`) ran and passed **unmodified**.
+
+---
+
+### Part A — Immutable PDF Order Receipt, Gift Slip & Tax-Compliant Snapshots (Complete)
+- **Migration & Backup:** `2026122201_v5_order_documents_and_invoice_sequences` (`D:\nava-db-backup\nava_gateb_test_pre_2026122201.dump`, `9,571,264` bytes / `473` TOC lines; scratch-tested forward + RLS + rollback twice on `nava_scratch_test`; **47 RLS tables verified**, `anon`/`authenticated` strictly denied).
+- **Dependencies & Fonts:** Installed `pdf-lib@^1.17.1` and `fontkit` (`v2`, replacing `@pdf-lib/fontkit@1.1.1` which threw `regeneratorRuntime is not defined` during Indic glyph shaping); bundled SIL-OFL Noto Sans TTFs (`NotoSans-Regular.ttf`, `NotoSans-Bold.ttf`, `NotoSansKannada-Regular.ttf`, `NotoSansDevanagari-Regular.ttf`, `OFL.txt`) under `apps/web/assets/fonts/` with `outputFileTracingIncludes` in `apps/web/next.config.mjs`. Set `core-js: false` in `pnpm-workspace.yaml` `allowBuilds`.
+- **Verification Gates (Observed Outputs):**
+  - `pnpm test`: **96 passed** (`@nava/domain`: 15 files / 93 tests; `@nava/shared`: 1 file / 3 tests).
+  - `pnpm --filter @nava/web exec tsc --noEmit`: **0 errors**.
+  - `pnpm --filter @nava/web lint`: **0 errors, 0 warnings**.
+  - `pnpm audit --prod`: **No known vulnerabilities found**.
+  - `node scripts/verify-gateb-roles-and-rls.js`: **47 RLS policies verified (100% pass)**.
+  - `node scripts/run-gateb-postgres-real-tests.js`: **11/11 passed**.
+  - `node scripts/build-with-test-db.js`: **Pass (`126/126` compiled routes)**.
+  - `node scripts/scan-client-bundles.js`: **0 secret leaks across 232 client bundles**.
+  - `node scripts/verify-no-test-bypass-in-build.js`: **Pass**.
+  - **Playwright Chromium Suite (`e2e --workers=1`, 454 tests):**
+    - Focused `v5-pdf-receipt-and-snapshot.spec.ts`: **2/2 passed** (`--no-seed`, 7.1s).
+    - Full run 1 (seeded, before `v4-admin-mobile` cleanup update): **453/454 passed** (`v4-admin-mobile.spec.ts:213` hit `order_documents_order_id_fkey` `ON DELETE RESTRICT` during `finally` cleanup — fixed by deleting child `orderDocument` rows first).
+    - Full run 2 (seeded, after cleanup fix, before switching `v5-pdf-receipt-and-snapshot` off `var-1-26`): **454/454 passed (10.2m)**.
+    - Full run 3 (`--no-seed`, caught `var-1-26` stock decrement): **453/454 passed** (`cart-validation.spec.ts:171` expected `8`, got `7` — switched `v5-pdf-receipt-and-snapshot` to `var-1-24` + explicit `afterAll` stock restore).
+    - Full run 4 (seeded, after `var-1-24` fix): **453/454 passed** (`v5-part1-security-and-accounts.spec.ts:165` transient hydration race on `Full Name` input; immediately passed **3/3** on rerun in 6.5s).
+    - Full run 5 (consecutive `--no-seed`): **454/454 passed (14.1m), 0 failed, 0 skipped**.
+- **Changed Existing Tests (Zero Weakening):**
+  1. `apps/web/e2e/helpers/cleanup.ts`, `scripts/cleanup-test-data.js`, `scripts/seed-test-database.js`: Delete `order_documents` child rows (credit notes first) before `order.deleteMany` to respect intentional `ON DELETE RESTRICT` FK.
+  2. `apps/web/e2e/v4-admin-mobile.spec.ts` (`finally` block, line 209): Delete `order_documents` child rows before `order.deleteMany` (zero assertions changed).
+- **Scope Boundary:** Part A ONLY. Part B (Outbox/Retries) and Part C (Telegram/Owner Alerts) have NOT been started.

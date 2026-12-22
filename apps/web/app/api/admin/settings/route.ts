@@ -62,6 +62,11 @@ const RESTRICTED_SETTING_KEYS = new Set([
   'storeStatus',
   'storePausedMessage',
   'storeResumeDate',
+  'taxInvoiceCaConfirmed',
+  'receiptLegalTitle',
+  'receiptFooterNote',
+  'studioGstin',
+  'studioAddress',
 ]);
 
 export async function GET(request: NextRequest) {

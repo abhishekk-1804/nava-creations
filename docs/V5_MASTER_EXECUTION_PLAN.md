@@ -372,3 +372,22 @@ Used across sizing utilities (`apps/web/lib/bangle-sizing.ts`), Phase 2 Saved Ba
 ### 3. Phase 3 — Mobile-First Storefront (`20effb9` + UI refinements)
 - **PDP (`product-detail-view.tsx`, `bangle-size-guide-modal.tsx`)**: Touch-swipe gallery + single dot counter (`1/N`) + 2x zoom modal, `"Use My Saved Size"` picker with explicit `[data-testid="saved-size-unavailable-warning"]`, DB/guest wishlist Heart toggle, `2.2`–`2.14` closed-bangle Size Guide (`Existing Bangle` + `Folded-Hand Knuckle Circumference`), and sticky mobile quick-add bar.
 - **`/shop`, `CartDrawer`, `/checkout`, `Header` & `Footer`**: Slide-up mobile filter bottom sheet covering `2.2`–`2.14`, `CartDrawer` dynamic free-shipping threshold bar + coupon validation box, `/checkout` collapsible mobile summary + 1-tap `"+ Add New Address"` saving to `/api/addresses` + `>=16px` mobile inputs + `>=44px` targets, responsive desktop `Header` (first name, Account menu, Wishlist counter, Bag counter), and `Footer` bound dynamically to `StoreSettings`.
+
+---
+
+## V5 Part A — Immutable PDF Order Receipt, Gift Slip & Tax-Compliant Snapshots
+
+*Executed independently on branch `feat/nava-v2` against `nava_gateb_test` (Part B Outbox/Retries and Part C Telegram/Owner Alerts intentionally NOT started).*
+
+### 1. Schema & RLS Additions
+- **Migration**: `2026122201_v5_order_documents_and_invoice_sequences` (backed up to `D:\nava-db-backup\nava_gateb_test_pre_2026122201.dump`, `9,571,264` bytes, `473` TOC lines; scratch-tested forward + RLS + rollback **twice** on `nava_scratch_test`):
+  - Added enums `OrderDocumentType` (`ORDER_RECEIPT`, `TAX_INVOICE`, `CREDIT_NOTE`) and `OrderDocumentStatus` (`ISSUED`, `VOIDED`, `CREDITED`).
+  - Added `invoice_sequences` (`financial_year` PK, `last_number` integer) for atomic GST-only sequential numbering (`NV2627/00001`, `<= 16` chars) inside DB transactions.
+  - Added `order_documents` (`order_id` & `parent_document_id` `ON DELETE RESTRICT`, unique `document_number` and `idempotency_key`, frozen `snapshot_json` JSONB).
+  - Enabled PostgreSQL RLS (`nava_app_all`) and revoked `anon` / `authenticated` across **47 tables** (`scripts/verify-gateb-roles-and-rls.js`).
+
+### 2. Core Implementation
+- **Settings (`apps/web/lib/settings-service.ts`, `apps/web/app/api/admin/settings/route.ts`, `apps/web/components/admin/admin-settings-client.tsx`)**: Added `taxInvoiceCaConfirmed` (default `false`), `receiptLegalTitle` (default `'Order Receipt'`), `receiptFooterNote`, `studioGstin`, and `studioAddress` (in `RESTRICTED_SETTING_KEYS`). Server blocks setting title to `"Tax Invoice"` unless `gstStatus === 'regular'`, `taxInvoiceCaConfirmed === true`, and a valid 15-char GSTIN is saved.
+- **Snapshot Service (`apps/web/lib/order-document-service.ts`)**: Freezes seller, buyer, items (strict string bangle size `"2.10"`), integer-paise totals, `TaxEngine` CGST/SGST vs IGST split (origin Karnataka `'29'`) ONLY when GST-regular + CA-confirmed + valid GSTIN, masked payment ref (`••••••••1234`), and IST timestamps. Cancelling/refunding an invoiced order preserves the parent snapshot row untouched and creates a linked `CREDIT_NOTE`. Wired non-blocking after commit in `OrderService.verifyPayment`, `OrderService.rejectPayment`, `OrderService.updateOrderStatus`, `RefundService.requestRefund` / `recordManualRefund`, and COD remittance (`REMITTED_TO_BANK`).
+- **Pure-Node Unicode PDF Renderer (`apps/web/lib/order-pdf-generator.ts`)**: Built on `pdf-lib` + `fontkit` (`v2`, avoiding `@pdf-lib/fontkit@1.1.1` `regeneratorRuntime` crash on Indic shaping) with locally bundled SIL-OFL Noto Sans TTF fonts (`NotoSans-Regular.ttf`, `NotoSans-Bold.ttf`, lazily embedded `NotoSansKannada-Regular.ttf` and `NotoSansDevanagari-Regular.ttf`, `OFL.txt` in `apps/web/assets/fonts/`). Produces Indian-grouped `₹1,23,456` Order Receipts / Tax Invoices / Credit Notes and strictly price-free Gift Slips (zero prices, totals, discounts, `₹`, or payment refs).
+- **Secure API & UI**: Extended `GET /api/orders/[orderNumber]/invoice` (`?format=pdf`, `&type=gift`, `&type=credit-note`, returning `409` on premature PDF requests and keeping `403` on premature JSON requests for backward compatibility, `401`/`403` on unauth/IDOR/`TRACK_READ`, `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer`). Added `"Download Receipt (PDF)"` / `"Download Gift Slip"` buttons to `/orders/[orderNumber]`, `/account/orders`, and `/admin/orders/[id]` (plus `"Issued Documents"` card).

@@ -2094,15 +2094,36 @@ export function OrderDetailClient({
               </a>
 
               {canShowOrderReceipt && (
-                <button
-                  type="button"
-                  data-testid="print-invoice-btn"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 bg-stone-50 hover:bg-stone-100 text-stone-800 border border-stone-200 rounded-lg text-[13px] font-medium transition-colors"
+                <>
+                  <a
+                    href={`/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf`}
+                    download
+                    data-testid="download-receipt-pdf-btn"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 bg-brand-maroon hover:bg-brand-deepMaroon text-white rounded-lg text-[13px] font-medium transition-colors"
+                  >
+                    <span>Download Receipt (PDF)</span>
+                  </a>
+                  <button
+                    type="button"
+                    data-testid="print-invoice-btn"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 bg-stone-50 hover:bg-stone-100 text-stone-800 border border-stone-200 rounded-lg text-[13px] font-medium transition-colors"
+                  >
+                    <PrinterIcon className="w-4 h-4 text-stone-600" />
+                    <span>Download / Print Order Receipt</span>
+                  </button>
+                </>
+              )}
+
+              {(order.giftWrap || order.giftMessage || order.hidePriceOnPackingSlip) && order.status !== 'CANCELLED' && (
+                <a
+                  href={`/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf&type=gift`}
+                  download
+                  data-testid="download-gift-slip-pdf-btn"
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 bg-brand-cream hover:bg-brand-sand text-brand-maroon border border-brand-sand rounded-lg text-[13px] font-medium transition-colors"
                 >
-                  <PrinterIcon className="w-4 h-4 text-stone-600" />
-                  <span>Download / Print Order Receipt</span>
-                </button>
+                  <span>Download Gift Slip</span>
+                </a>
               )}
 
               {isCancellable && (
@@ -2241,6 +2262,18 @@ export function OrderDetailClient({
       {/* Printable Order Receipt (Gated: PAID or COD post-dispatch) */}
       {canShowOrderReceipt && (
         <div id="printable-tax-invoice" data-testid="printable-order-receipt" className="bg-white rounded-xl border border-stone-200 p-6 sm:p-8 shadow-sm space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+            <span className="text-[13px] font-medium text-emerald-800">
+              Your receipt is ready.
+            </span>
+            <a
+              href={`/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf`}
+              download
+              className="inline-flex items-center min-h-[44px] px-3.5 py-2 bg-brand-cream hover:bg-brand-sand text-brand-maroon border border-brand-sand rounded-lg text-[13px] font-medium transition-colors"
+            >
+              Download PDF copy
+            </a>
+          </div>
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-stone-200 pb-6">
             <div>
               <span className="font-serif text-2xl font-normal tracking-wide text-brand-maroon block">

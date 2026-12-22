@@ -83,7 +83,7 @@ export class RefundService {
     }
 
     if (isDatabaseAvailable()) {
-      return await prisma.$transaction(async (tx) => {
+      const result = await prisma.$transaction(async (tx) => {
         // Find the captured/verified payment for this order
         const payment = await tx.payment.findFirst({
           where: {
@@ -217,6 +217,16 @@ export class RefundService {
           updatedAt: created.updatedAt,
         };
       });
+      try {
+        const { OrderDocumentService } = await import('./order-document-service');
+        await OrderDocumentService.issueCreditNoteForOrder(order.orderNumber, {
+          reason: input.reason,
+          creditAmountPaise: input.amountPaise,
+          reasonKey: `REFUND-${result.id.slice(0, 8)}`,
+          issuedByUserId: input.initiatedByUserId,
+        });
+      } catch (_docErr) {}
+      return result;
     }
 
     // In-memory fallback for test harnesses
@@ -378,6 +388,15 @@ export class RefundService {
           updatedAt: updated.updatedAt,
         };
       });
+      try {
+        const { OrderDocumentService } = await import('./order-document-service');
+        await OrderDocumentService.issueCreditNoteForOrder(result.orderNumber, {
+          reason: input.notes || 'Refund settled via bank transfer',
+          creditAmountPaise: result.amountPaise,
+          reasonKey: `REFUND-${result.id.slice(0, 8)}`,
+          issuedByUserId: input.processedByUserId,
+        });
+      } catch (_docErr) {}
       try {
         const { WalletService } = await import('./wallet-service');
         await WalletService.reverseOrderRewards(result.orderNumber, 'REFUND_COMPLETED');

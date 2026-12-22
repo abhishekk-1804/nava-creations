@@ -10,6 +10,7 @@ import {
   type QuickSendWhatsappLink,
 } from '@/components/admin/admin-order-notifications-card';
 import { NotificationService, type NotificationOrderPayload } from '@/lib/notification-service';
+import { isOrderEligibleForOfficialReceipt } from '@/lib/order-document-service';
 import type { PaymentInstructionSnapshot } from '@/lib/payment-config-service';
 
 export const dynamic = 'force-dynamic';
@@ -27,6 +28,7 @@ export default async function AdminOrderDetailPage({
     include: {
       items: true,
       payments: { orderBy: { createdAt: 'desc' } },
+      documents: { orderBy: { issuedAt: 'asc' } },
     },
   });
 
@@ -102,6 +104,18 @@ export default async function AdminOrderDetailPage({
   const canManageNotifications = ['SUPER_ADMIN', 'STORE_MANAGER', 'ORDER_OPERATOR'].includes(
     session.role
   );
+  const canDownloadReceipt =
+    order.documents.some(
+      (d) => d.documentType === 'ORDER_RECEIPT' || d.documentType === 'TAX_INVOICE'
+    ) ||
+    isOrderEligibleForOfficialReceipt({
+      status: order.status,
+      paymentState: order.paymentState,
+      paymentMethod: order.paymentMethod,
+      payments: order.payments,
+    });
+  const docTypeLabel = (t: string) =>
+    t === 'TAX_INVOICE' ? 'Tax Invoice' : t === 'CREDIT_NOTE' ? 'Credit Note' : 'Order Receipt';
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -118,12 +132,34 @@ export default async function AdminOrderDetailPage({
             {new Date(order.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
           </p>
         </div>
-        <Link
-          href={`/admin/orders/${order.id}/packing-slip`}
-          className="px-4 py-2 border border-stone-300 rounded text-xs font-semibold text-stone-800 hover:bg-stone-50"
-        >
-          Print Packing Slip
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {canDownloadReceipt && (
+            <a
+              href={`/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf`}
+              download
+              data-testid="admin-download-receipt-pdf-btn"
+              className="inline-flex items-center min-h-[44px] px-4 py-2 bg-brand-maroon hover:bg-brand-deepMaroon text-white rounded text-[13px] font-semibold"
+            >
+              Download Receipt (PDF)
+            </a>
+          )}
+          {order.status !== 'CANCELLED' && (
+            <a
+              href={`/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf&type=gift`}
+              download
+              data-testid="admin-download-gift-slip-btn"
+              className="inline-flex items-center min-h-[44px] px-4 py-2 border border-brand-sand bg-brand-cream hover:bg-brand-sand rounded text-[13px] font-semibold text-brand-maroon"
+            >
+              Download Gift Slip
+            </a>
+          )}
+          <Link
+            href={`/admin/orders/${order.id}/packing-slip`}
+            className="inline-flex items-center min-h-[44px] px-4 py-2 border border-stone-300 rounded text-[13px] font-semibold text-stone-800 hover:bg-stone-50"
+          >
+            Print Packing Slip
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -181,6 +217,48 @@ export default async function AdminOrderDetailPage({
           ))}
         </div>
       </div>
+
+      {order.documents.length > 0 && (
+        <div className="bg-white rounded-xl border border-stone-200 p-4" data-testid="admin-issued-documents-card">
+          <h2 className="text-sm font-semibold text-stone-900 mb-3">
+            Issued Documents ({order.documents.length})
+          </h2>
+          <div className="space-y-2 text-[13px]">
+            {order.documents.map((doc) => {
+              const pdfHref =
+                doc.documentType === 'CREDIT_NOTE'
+                  ? `/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf&type=credit-note&docId=${encodeURIComponent(doc.id)}`
+                  : `/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf`;
+              return (
+                <div
+                  key={doc.id}
+                  className="p-3 bg-stone-50 rounded border border-stone-200 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div>
+                    <span className="font-semibold text-stone-900">{docTypeLabel(doc.documentType)}</span>
+                    <span className="font-mono text-stone-700 ml-2">{doc.documentNumber}</span>
+                    {doc.reason && (
+                      <span className="block text-[13px] text-stone-600 mt-0.5">{doc.reason}</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-stone-600">
+                      {new Date(doc.issuedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
+                    </span>
+                    <a
+                      href={pdfHref}
+                      download
+                      className="inline-flex items-center min-h-[44px] px-3 py-1.5 border border-stone-300 bg-white rounded text-[13px] font-medium text-brand-maroon hover:bg-brand-cream"
+                    >
+                      Download PDF
+                    </a>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <AdminOrderNotificationsCard
         orderId={order.id}

@@ -3,7 +3,15 @@ import { OrderService } from '@/lib/order-service';
 import { authorizeOrderApiRequest } from '@/lib/order-access';
 import { verifyAdminSession } from '@/lib/auth';
 import { SettingsService } from '@/lib/settings-service';
-import { isPaymentVerified } from '@/lib/orders/state';
+import {
+  OrderDocumentService,
+  isOrderEligibleForOfficialReceipt,
+} from '@/lib/order-document-service';
+import {
+  generateGiftSlipPdf,
+  generateOrderReceiptPdf,
+  type OrderDocumentSnapshot,
+} from '@/lib/order-pdf-generator';
 
 function maskPaymentRef(ref?: string | null): string | null {
   if (!ref || typeof ref !== 'string') return null;
@@ -11,6 +19,23 @@ function maskPaymentRef(ref?: string | null): string | null {
   if (!clean) return null;
   if (clean.length <= 4) return clean;
   return `••••${clean.slice(-4)}`;
+}
+
+function safeFileSegment(input: string): string {
+  return input.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'order';
+}
+
+function pdfResponse(bytes: Uint8Array, filename: string) {
+  return new NextResponse(Buffer.from(bytes), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'private, no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
 }
 
 export async function GET(
@@ -56,25 +81,98 @@ export async function GET(
       );
     }
 
-    const isCod = order.paymentMethod === 'COD';
-    const isCodDispatchedOrCollected =
-      isCod &&
-      (['SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'CLOSED'].includes(
-        order.status
-      ) ||
-        order.payment?.status === 'COLLECTED');
-    const canDownload = (!isCod && isPaymentVerified(order)) || isCodDispatchedOrCollected;
+    const url = new URL(request.url);
+    const format = (url.searchParams.get('format') || '').trim().toLowerCase();
+    const docTypeParam = (url.searchParams.get('type') || '').trim().toLowerCase();
+    const docIdParam = (url.searchParams.get('docId') || '').trim();
+    const safeOrder = safeFileSegment(order.orderNumber);
 
-    if (!canDownload) {
+    // Price-free Gift / Packing Slip PDF
+    if (format === 'pdf' && docTypeParam === 'gift') {
+      if (order.status === 'CANCELLED') {
+        return NextResponse.json(
+          { error: 'Conflict', message: 'Gift slip is unavailable for cancelled orders.' },
+          { status: 409 }
+        );
+      }
+      const giftData = await OrderDocumentService.getGiftSlipData(order.orderNumber);
+      if (!giftData) {
+        return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+      }
+      const bytes = await generateGiftSlipPdf(giftData);
+      return pdfResponse(bytes, `NAVA-Gift-Slip-${safeOrder}.pdf`);
+    }
+
+    const canDownload = isOrderEligibleForOfficialReceipt(order);
+    const allDocs = await OrderDocumentService.listDocumentsForOrder(order.orderNumber);
+    const issuedPrimary = allDocs.find(
+      (d) => d.documentType === 'ORDER_RECEIPT' || d.documentType === 'TAX_INVOICE'
+    );
+    const creditNotes = allDocs.filter((d) => d.documentType === 'CREDIT_NOTE');
+
+    // Official Receipt / Tax Invoice / Credit Note PDF
+    if (format === 'pdf') {
+      if (docTypeParam === 'credit-note' || docIdParam) {
+        const targetCredit = docIdParam
+          ? creditNotes.find((c) => c.id === docIdParam)
+          : creditNotes[creditNotes.length - 1];
+        if (!targetCredit) {
+          return NextResponse.json(
+            { error: 'Not Found', message: 'No credit note has been issued for this order.' },
+            { status: 404 }
+          );
+        }
+        const cnSnap = targetCredit.snapshotJson as unknown as OrderDocumentSnapshot;
+        const cnBytes = await generateOrderReceiptPdf(cnSnap);
+        return pdfResponse(cnBytes, `NAVA-Credit-Note-${safeOrder}.pdf`);
+      }
+
+      if (!issuedPrimary && !canDownload) {
+        return NextResponse.json(
+          {
+            error: 'Conflict',
+            code: 'RECEIPT_NOT_ISSUED',
+            message:
+              'Official receipt is issued only after payment verification (or COD dispatch).',
+          },
+          { status: 409 }
+        );
+      }
+
+      const activeDoc =
+        issuedPrimary ?? (await OrderDocumentService.issueOrderDocumentIfEligible(order.orderNumber));
+      if (!activeDoc) {
+        return NextResponse.json(
+          {
+            error: 'Conflict',
+            code: 'RECEIPT_NOT_ISSUED',
+            message: 'Official receipt is not yet available for this order.',
+          },
+          { status: 409 }
+        );
+      }
+
+      const snapshot = activeDoc.snapshotJson as unknown as OrderDocumentSnapshot;
+      const bytes = await generateOrderReceiptPdf(snapshot);
+      const prefix = activeDoc.documentType === 'TAX_INVOICE' ? 'NAVA-Tax-Invoice' : 'NAVA-Receipt';
+      return pdfResponse(bytes, `${prefix}-${safeOrder}.pdf`);
+    }
+
+    // Default JSON response: preserve HTTP 403 for unpaid / pre-dispatch orders (backward compatibility)
+    if (!issuedPrimary && !canDownload) {
       return NextResponse.json(
         {
           error: 'Forbidden',
-          message: 'Invoice is available only after payment verification or COD dispatch/collection.',
+          message:
+            'Invoice is available only after payment verification or COD dispatch/collection.',
         },
         { status: 403 }
       );
     }
 
+    const activeDoc =
+      issuedPrimary ??
+      (canDownload ? await OrderDocumentService.issueOrderDocumentIfEligible(order.orderNumber) : null);
     const settings = await SettingsService.getSettings();
     const gstNote =
       settings.gstStatus === 'regular'
@@ -83,33 +181,48 @@ export async function GET(
         ? 'GST Composition Scheme — Regular Order Receipt'
         : 'Handcrafted Atelier Order Receipt';
 
+    const docSnapshot = activeDoc?.snapshotJson as unknown as OrderDocumentSnapshot | undefined;
+
     return NextResponse.json(
       {
         success: true,
         invoice: {
           orderNumber: order.orderNumber,
-          issuedAt: order.createdAt,
+          documentNumber: activeDoc?.documentNumber ?? `RCPT-${order.orderNumber}`,
+          documentType: activeDoc?.documentType ?? 'ORDER_RECEIPT',
+          title: docSnapshot?.title ?? 'Order Receipt',
+          issuedAt: docSnapshot?.issuedAtIso ?? order.createdAt,
+          issuedAtIst: docSnapshot?.issuedAtIst ?? null,
           paymentMethod: order.paymentMethod,
           paymentStatus: order.payment?.status || order.status,
-          maskedPaymentRef: maskPaymentRef(
-            order.payment?.verifiedTransactionId || order.payment?.claimedUtr
-          ),
-          gstNote,
-          subtotalPaise: order.subtotalPaise,
-          shippingPaise: order.shippingPaise,
-          discountPaise: order.discountPaise,
-          totalPaise: order.totalPaise,
+          maskedPaymentRef:
+            docSnapshot?.payment?.maskedPaymentRef ??
+            maskPaymentRef(order.payment?.verifiedTransactionId || order.payment?.claimedUtr),
+          gstNote: docSnapshot?.subtitle ?? gstNote,
+          subtotalPaise: docSnapshot?.totals?.subtotalPaise ?? order.subtotalPaise,
+          shippingPaise: docSnapshot?.totals?.shippingPaise ?? order.shippingPaise,
+          discountPaise: docSnapshot?.totals?.discountPaise ?? order.discountPaise,
+          totalPaise: docSnapshot?.totals?.grandTotalPaise ?? order.totalPaise,
           items: order.items,
-          shippingAddress: order.shippingAddress,
+          shippingAddress: docSnapshot?.buyer ?? order.shippingAddress,
           courierName: order.courierName || null,
           courierAwb: order.courierAwb || order.payment?.courierAwb || null,
+          pdfUrl: `/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf`,
+          giftSlipUrl: `/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf&type=gift`,
+          creditNotes: creditNotes.map((cn) => ({
+            id: cn.id,
+            documentNumber: cn.documentNumber,
+            reason: cn.reason,
+            issuedAt: cn.issuedAt.toISOString(),
+            pdfUrl: `/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf&type=credit-note&docId=${encodeURIComponent(cn.id)}`,
+          })),
         },
       },
       {
         status: 200,
         headers: {
           'Referrer-Policy': 'no-referrer',
-          'Cache-Control': 'no-store',
+          'Cache-Control': 'private, no-store',
         },
       }
     );

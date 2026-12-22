@@ -54,6 +54,11 @@ export interface StudioSettingsDto extends StorefrontContentSettings {
   underReviewEtaText: string;
   paymentApproverRoles: string[];
   gstStatus: 'none' | 'composition' | 'regular';
+  taxInvoiceCaConfirmed: boolean;
+  receiptLegalTitle: string;
+  receiptFooterNote: string;
+  studioGstin: string;
+  studioAddress: string;
   analyticsConsentRequired: boolean;
   maxDirectQtyPerLine: number;
   bankTransferThresholdPaise: number;
@@ -196,6 +201,11 @@ const BASELINE_SETTINGS: StudioSettingsDto = {
   underReviewEtaText: '2 to 4 business hours',
   paymentApproverRoles: ['SUPER_ADMIN', 'STORE_MANAGER'],
   gstStatus: 'none',
+  taxInvoiceCaConfirmed: false,
+  receiptLegalTitle: 'Order Receipt',
+  receiptFooterNote: 'Thank you for choosing handcrafted artistry from NAVA Creations Bengaluru.',
+  studioGstin: '',
+  studioAddress: 'Bengaluru, Karnataka, India',
   analyticsConsentRequired: false,
   maxDirectQtyPerLine: 20,
   bankTransferThresholdPaise: 2500000, // ₹25,000
@@ -870,6 +880,48 @@ export class SettingsService {
         throw new ValidationError('Invalid gstStatus setting.');
       }
       draft.gstStatus = updates.gstStatus;
+    }
+
+    if (updates.taxInvoiceCaConfirmed !== undefined) {
+      draft.taxInvoiceCaConfirmed = Boolean(updates.taxInvoiceCaConfirmed);
+    }
+
+    if (updates.studioGstin !== undefined) {
+      const cleanGstin = String(updates.studioGstin ?? '').trim().toUpperCase();
+      if (cleanGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(cleanGstin)) {
+        throw new ValidationError('Studio GSTIN must be a valid 15-character Indian GSTIN (e.g. 29ABCDE1234F1Z5).');
+      }
+      draft.studioGstin = cleanGstin;
+    }
+
+    if (updates.studioAddress !== undefined) {
+      draft.studioAddress = String(updates.studioAddress ?? '').trim().slice(0, 240) || 'Bengaluru, Karnataka, India';
+    }
+
+    if (updates.receiptFooterNote !== undefined) {
+      draft.receiptFooterNote =
+        String(updates.receiptFooterNote ?? '').trim().slice(0, 280) ||
+        'Thank you for choosing handcrafted artistry from NAVA Creations Bengaluru.';
+    }
+
+    if (updates.receiptLegalTitle !== undefined) {
+      const cleanTitle = String(updates.receiptLegalTitle ?? '').trim().slice(0, 60) || 'Order Receipt';
+      const wantsTaxInvoice = /\btax\s*invoice\b/i.test(cleanTitle);
+      if (wantsTaxInvoice && !(draft.gstStatus === 'regular' && draft.taxInvoiceCaConfirmed)) {
+        throw new ValidationError(
+          'Document title cannot be set to "Tax Invoice" until GST status is Regular and CA confirmation is checked.'
+        );
+      }
+      draft.receiptLegalTitle = cleanTitle;
+    }
+
+    if (draft.gstStatus === 'regular' && draft.taxInvoiceCaConfirmed && !draft.studioGstin) {
+      throw new ValidationError(
+        'Please save a valid 15-character Studio GSTIN before confirming CA-approved Tax Invoices.'
+      );
+    }
+    if (draft.gstStatus !== 'regular' && updates.gstStatus !== undefined && updates.taxInvoiceCaConfirmed === undefined) {
+      draft.taxInvoiceCaConfirmed = false;
     }
 
     if (updates.analyticsConsentRequired !== undefined) {

@@ -483,6 +483,12 @@ async function seedDatabase() {
     await prisma.refund.deleteMany({
       where: { order: { orderNumber: { not: 'NAV-8821K9M4P7X2' } } },
     });
+    await prisma.orderDocument.deleteMany({
+      where: { order: { orderNumber: { not: 'NAV-8821K9M4P7X2' } }, parentDocumentId: { not: null } },
+    });
+    await prisma.orderDocument.deleteMany({
+      where: { order: { orderNumber: { not: 'NAV-8821K9M4P7X2' } } },
+    });
     await prisma.paymentAttempt.deleteMany({
       where: { payment: { order: { orderNumber: { not: 'NAV-8821K9M4P7X2' } } } },
     });

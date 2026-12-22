@@ -55,6 +55,15 @@ export async function GET(request: NextRequest) {
           take: 1,
         },
         refunds: true,
+        documents: {
+          select: {
+            id: true,
+            documentNumber: true,
+            documentType: true,
+            status: true,
+          },
+          orderBy: { issuedAt: 'asc' },
+        },
       },
     });
 
@@ -71,7 +80,11 @@ export async function GET(request: NextRequest) {
           order.status
         ) ||
           latestPayment?.status === 'COLLECTED');
-      const invoiceAvailable = (!isCod && latestPayment?.status === 'VERIFIED') || isCodReady;
+      const primaryDoc = order.documents.find(
+        (d) => d.documentType === 'ORDER_RECEIPT' || d.documentType === 'TAX_INVOICE'
+      );
+      const hasCreditNote = order.documents.some((d) => d.documentType === 'CREDIT_NOTE');
+      const invoiceAvailable = Boolean(primaryDoc) || (!isCod && latestPayment?.status === 'VERIFIED') || isCodReady;
       const courierAwb = latestPayment?.courierAwb || null;
 
       return {
@@ -81,6 +94,12 @@ export async function GET(request: NextRequest) {
         courierAwb,
         trackingUrl: courierAwb ? `https://www.bluedart.com/tracking?awb=${encodeURIComponent(courierAwb)}` : null,
         invoiceAvailable,
+        documentNumber: primaryDoc?.documentNumber ?? null,
+        documentType: primaryDoc?.documentType ?? null,
+        hasCreditNote,
+        giftWrap: Boolean(order.giftWrap),
+        giftMessage: order.giftMessage || null,
+        hidePriceOnPackingSlip: Boolean(order.hidePriceOnPackingSlip),
         createdAt: order.createdAt.toISOString(),
         updatedAt: order.updatedAt.toISOString(),
         items: order.items.map((item) => {

@@ -75,6 +75,8 @@ export async function cleanupTestOrders(orderNumbers: (string | null | undefined
       await tx.returnItem.deleteMany({ where: { returnRequest: { orderId: { in: orderIds } } } });
       await tx.returnRequest.deleteMany({ where: { orderId: { in: orderIds } } });
       await tx.refund.deleteMany({ where: { orderId: { in: orderIds } } });
+      await tx.orderDocument.deleteMany({ where: { orderId: { in: orderIds }, parentDocumentId: { not: null } } });
+      await tx.orderDocument.deleteMany({ where: { orderId: { in: orderIds } } });
       await tx.paymentAttempt.deleteMany({ where: { payment: { orderId: { in: orderIds } } } });
       await tx.payment.deleteMany({ where: { orderId: { in: orderIds } } });
       await tx.orderItem.deleteMany({ where: { orderId: { in: orderIds } } });

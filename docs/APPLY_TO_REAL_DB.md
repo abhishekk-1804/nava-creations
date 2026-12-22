@@ -186,3 +186,21 @@ DIRECT_URL="$DIRECT_URL" pnpm --filter @nava/db exec prisma migrate deploy --sch
 - Adds nullable `recipient_name`, `phone`, and `label` (`'Home'`) onto `customer_addresses` plus nullable `user_id` FK (`ON DELETE SET NULL`) onto `enquiries`.
 - Creates `bangle_size_profiles` (strict `TEXT` `bangle_size`, `inner_diameter_mm`, `folded_hand_circumference_cm`, `measurement_method`, `fit_preference`, `is_default`) and `wishlist_items` (unique `[user_id, product_id]`), both protected with Row-Level Security (`nava_app_all`) and strict `anon` / `authenticated` denial (45 total RLS policies).
 - Rehearsal & rollback: tested forward + rollback twice against isolated `nava_scratch_test` restored from `D:\nava-db-backup\nava_gateb_test_pre_2026121403.dump`. Emergency rollback SQL lives at `packages/db/prisma/migrations/2026121403_v5_customer_portal_wishlist_size_profiles/rollback.sql`.
+
+---
+
+## Migration 2026122201: Immutable Order Receipts, GST-Only Sequential Invoice Counter & Credit Notes
+
+Migration folder: `packages/db/prisma/migrations/2026122201_v5_order_documents_and_invoice_sequences`
+
+Apply safely with `DIRECT_URL`:
+
+```bash
+DIRECT_URL="$DIRECT_URL" pnpm --filter @nava/db exec prisma migrate deploy --schema=prisma/schema.prisma
+```
+
+- Creates enums `OrderDocumentType` (`ORDER_RECEIPT`, `TAX_INVOICE`, `CREDIT_NOTE`) and `OrderDocumentStatus` (`ISSUED`, `VOIDED`, `CREDITED`).
+- Creates `invoice_sequences` (`financial_year` PK e.g. `'2026-27'`, `last_number` integer) for race-free atomic GST-only sequential numbering (`NV2627/00001`, `<= 16` chars).
+- Creates `order_documents` (`id`, `order_id` FK `ON DELETE RESTRICT`, `order_number`, `document_type`, `document_number` UNIQUE, `financial_year`, `status`, `parent_document_id` self-FK `ON DELETE RESTRICT`, `idempotency_key` UNIQUE, `snapshot_json` immutable frozen JSONB, `reason`, `issued_by_user_id`, `issued_at`, `created_at`).
+- Enables PostgreSQL Row-Level Security (`nava_app_all`) and revokes `anon` / `authenticated` access on both tables (**47 total RLS policies**).
+- Rehearsal & rollback: backed up `nava_gateb_test` to `D:\nava-db-backup\nava_gateb_test_pre_2026122201.dump` (`9,571,264` bytes, `473` TOC lines), verified forward + rollback **twice** against isolated `nava_scratch_test`, dropped `nava_scratch_test`, and deployed cleanly via `prisma migrate deploy`. Emergency rollback SQL lives at `packages/db/prisma/migrations/2026122201_v5_order_documents_and_invoice_sequences/rollback.sql`.

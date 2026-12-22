@@ -35,6 +35,12 @@ interface CustomerOrder {
   courierAwb?: string | null;
   trackingUrl?: string | null;
   invoiceAvailable?: boolean;
+  documentNumber?: string | null;
+  documentType?: string | null;
+  hasCreditNote?: boolean;
+  giftWrap?: boolean;
+  giftMessage?: string | null;
+  hidePriceOnPackingSlip?: boolean;
   createdAt: string;
   items: CustomerOrderItem[];
 }
@@ -365,15 +371,36 @@ export function AccountOrdersView() {
                     </button>
 
                     {order.invoiceAvailable && (
-                      <button
-                        type="button"
-                        onClick={() => handleViewInvoice(order.orderNumber)}
-                        data-testid={`invoice-btn-${order.orderNumber}`}
-                        className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 text-[13px] font-medium"
+                      <>
+                        <a
+                          href={`/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf`}
+                          download
+                          data-testid={`download-receipt-pdf-btn-${order.orderNumber}`}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-brand-sand bg-brand-cream hover:bg-brand-sand text-brand-maroon text-[13px] font-medium"
+                        >
+                          <CheckIcon className="w-4 h-4 text-emerald-700" />
+                          <span>Download Receipt (PDF)</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleViewInvoice(order.orderNumber)}
+                          data-testid={`invoice-btn-${order.orderNumber}`}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 text-[13px] font-medium"
+                        >
+                          <span>View Receipt</span>
+                        </button>
+                      </>
+                    )}
+
+                    {(order.giftWrap || order.giftMessage || order.hidePriceOnPackingSlip) && !isCancelled && (
+                      <a
+                        href={`/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf&type=gift`}
+                        download
+                        data-testid={`download-gift-slip-pdf-btn-${order.orderNumber}`}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-brand-sand bg-white hover:bg-brand-cream text-brand-maroon text-[13px] font-medium"
                       >
-                        <CheckIcon className="w-4 h-4 text-emerald-700" />
-                        <span>View Receipt</span>
-                      </button>
+                        <span>Download Gift Slip</span>
+                      </a>
                     )}
 
                     <a
@@ -423,13 +450,22 @@ export function AccountOrdersView() {
                 <div>Payment Ref: {invoiceModal.invoice.maskedPaymentRef}</div>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="w-full min-h-[44px] py-2.5 bg-brand-maroon text-white rounded-xl text-[13px] font-semibold"
-            >
-              Print / Save PDF
-            </button>
+            <div className="flex flex-col gap-2">
+              <a
+                href={`/api/orders/${encodeURIComponent(invoiceModal.orderNumber)}/invoice?format=pdf`}
+                download
+                className="w-full min-h-[44px] inline-flex items-center justify-center py-2.5 bg-brand-maroon text-white rounded-xl text-[13px] font-semibold hover:bg-brand-deepMaroon"
+              >
+                Download Receipt (PDF)
+              </a>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="w-full min-h-[44px] py-2.5 border border-stone-300 text-stone-800 rounded-xl text-[13px] font-medium hover:bg-stone-50"
+              >
+                Print Summary
+              </button>
+            </div>
           </div>
         </div>
       )}

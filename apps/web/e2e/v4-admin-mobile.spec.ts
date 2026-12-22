@@ -207,6 +207,15 @@ test.describe('NAVA V4 Section 7 — Admin on a Phone (Mobile Admin & Accessibil
 
       await ctx.close();
     } finally {
+      await prisma.orderDocument.deleteMany({
+        where: {
+          order: { orderNumber: { in: [approveOrderNum, rejectOrderNum] } },
+          parentDocumentId: { not: null },
+        },
+      });
+      await prisma.orderDocument.deleteMany({
+        where: { order: { orderNumber: { in: [approveOrderNum, rejectOrderNum] } } },
+      });
       await prisma.payment.deleteMany({
         where: { order: { orderNumber: { in: [approveOrderNum, rejectOrderNum] } } },
       });

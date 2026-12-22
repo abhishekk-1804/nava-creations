@@ -104,6 +104,13 @@ export async function POST(
       });
     });
 
+    try {
+      const { OrderDocumentService } = await import('@/lib/order-document-service');
+      await OrderDocumentService.issueOrderDocumentIfEligible(order.orderNumber, {
+        issuedByUserId: session.userId,
+      });
+    } catch (_docErr) {}
+
     return NextResponse.json({ success: true, codRemittanceStatus: 'REMITTED_TO_BANK' });
   }
 

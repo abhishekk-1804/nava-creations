@@ -2081,6 +2081,15 @@ export class OrderService {
 
     try {
       if (finalPaymentState === 'paid') {
+        const { OrderDocumentService } = await import('./order-document-service');
+        await OrderDocumentService.issueOrderDocumentIfEligible(order.orderNumber, {
+          issuedByUserId: input.verifiedByUserId,
+        });
+      }
+    } catch (_docErr) {}
+
+    try {
+      if (finalPaymentState === 'paid') {
         const { NotificationService } = await import('./notification-service');
         await NotificationService.dispatchLifecycleNotification('PAYMENT_VERIFIED_CONFIRMED', order);
         if (order.status === 'SHIPPED' || order.status === 'OUT_FOR_DELIVERY' || order.payment?.courierAwb) {
@@ -2245,6 +2254,15 @@ export class OrderService {
     memoryOrders.set(order.orderNumber, order);
 
     try {
+      const { OrderDocumentService } = await import('./order-document-service');
+      await OrderDocumentService.issueCreditNoteForOrder(order.orderNumber, {
+        reason: cleanReason,
+        reasonKey: 'CANCELLED',
+        issuedByUserId: input.rejectedByUserId,
+      });
+    } catch (_docErr) {}
+
+    try {
       const { NotificationService } = await import('./notification-service');
       const targetEvent =
         input.eventType || (order.payment?.claimedUtr ? 'PAYMENT_REJECTED' : 'ORDER_CANCELLED');
@@ -2377,6 +2395,23 @@ export class OrderService {
     }
 
     memoryOrders.set(order.orderNumber, order);
+
+    try {
+      const { OrderDocumentService } = await import('./order-document-service');
+      if (['SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(newStatus)) {
+        await OrderDocumentService.issueOrderDocumentIfEligible(order.orderNumber, {
+          issuedByUserId: metadata?.updatedBy,
+          courierName: metadata?.courierName || order.courierName || null,
+          courierAwb: metadata?.courierAwb || order.courierAwb || null,
+        });
+      } else if (newStatus === 'CANCELLED') {
+        await OrderDocumentService.issueCreditNoteForOrder(order.orderNumber, {
+          reason: metadata?.reason || 'Order cancelled',
+          reasonKey: 'CANCELLED',
+          issuedByUserId: metadata?.updatedBy,
+        });
+      }
+    } catch (_docErr) {}
 
     try {
       const { NotificationService } = await import('./notification-service');

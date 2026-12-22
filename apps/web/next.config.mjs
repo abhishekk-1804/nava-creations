@@ -15,7 +15,10 @@ const nextConfig = {
   // so crawlers, curl/HTTP checks, and Lighthouse see <title>, description, and canonical in initial HTML.
   htmlLimitedBots: /.*/,
   transpilePackages: ['@nava/domain', '@nava/shared', '@nava/db'],
-  serverExternalPackages: ['sharp'],
+  serverExternalPackages: ['sharp', 'pdf-lib', 'fontkit'],
+  outputFileTracingIncludes: {
+    '/api/orders/[orderNumber]/invoice': ['./assets/fonts/**/*'],
+  },
   experimental: {
     middlewareClientMaxBodySize: '20mb',
   },
