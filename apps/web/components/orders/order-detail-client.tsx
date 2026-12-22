@@ -56,6 +56,8 @@ interface OrderDetailClientProps {
   orderNumber: string;
   initialOrder: OrderDto;
   signedToken?: string | null;
+  initialEmailBounced?: boolean;
+  initialBouncedEmail?: string | null;
   studioSettings?: StudioSettingsSummary;
 }
 
@@ -70,6 +72,8 @@ export function OrderDetailClient({
   orderNumber,
   initialOrder,
   signedToken,
+  initialEmailBounced = false,
+  initialBouncedEmail = null,
   studioSettings = {
     standardLeadTimeDays: 4,
     underReviewEtaText: '2 to 4 business hours',
@@ -82,6 +86,10 @@ export function OrderDetailClient({
   const [order, setOrder] = useState<OrderDto | null>(initialOrder);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [emailBounced, setEmailBounced] = useState(initialEmailBounced);
+  const [newEmailInput, setNewEmailInput] = useState(initialBouncedEmail || '');
+  const [emailUpdateBusy, setEmailUpdateBusy] = useState(false);
+  const [emailUpdateFeedback, setEmailUpdateFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     setHydrated(true);
@@ -721,6 +729,62 @@ export function OrderDetailClient({
   const supportPhone = studioSettings.whatsappNumber || CONFIG.whatsapp.number || '917204628513';
   const waHelpText = `Hi NAVA Creations, I need help with Order ${order.orderNumber} (${formatPrice(order.totalPaise)}).`;
   const waHelpUrl = buildWhatsAppLink(waHelpText, supportPhone);
+  const safeTrackOnlyUrl = `${origin}/track?order=${encodeURIComponent(order.orderNumber)}`;
+  const sendSummaryWaUrl = `https://wa.me/?text=${encodeURIComponent(
+    `NAVA Creations Order ${order.orderNumber} (${formatPrice(order.totalPaise)})\nTrack status anytime: ${safeTrackOnlyUrl}`
+  )}`;
+  const orderCustomerEmail = (order.shippingAddress?.email || order.billingAddress?.email || '').trim();
+  const hasRealCustomerEmail = Boolean(
+    orderCustomerEmail &&
+      orderCustomerEmail.includes('@') &&
+      !orderCustomerEmail.toLowerCase().endsWith('@customer.nava-creations.com') &&
+      orderCustomerEmail.toLowerCase() !== 'patron@nava-creations.com'
+  );
+
+  const handleUpdateBouncedEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (emailUpdateBusy) return;
+    setEmailUpdateBusy(true);
+    setEmailUpdateFeedback(null);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (signedToken) headers['x-guest-order-token'] = signedToken;
+      const res = await fetch(`/api/orders/${encodeURIComponent(order.orderNumber)}/contact-email`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ email: newEmailInput.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEmailUpdateFeedback({
+          type: 'err',
+          text: data.message || data.error || 'Could not update email address.',
+        });
+        return;
+      }
+      setEmailBounced(false);
+      setOrder((prev) =>
+        prev
+          ? {
+              ...prev,
+              shippingAddress: { ...prev.shippingAddress, email: data.email },
+              billingAddress: { ...prev.billingAddress, email: data.email },
+            }
+          : prev
+      );
+      setEmailUpdateFeedback({
+        type: 'ok',
+        text: 'Email updated. Your order summary has been queued to your new address.',
+      });
+    } catch {
+      setEmailUpdateFeedback({
+        type: 'err',
+        text: 'Network error updating email. Please try again.',
+      });
+    } finally {
+      setEmailUpdateBusy(false);
+    }
+  };
 
   let currentStage = 1;
   if (order.status === 'DELIVERED') {
@@ -2080,8 +2144,60 @@ export function OrderDetailClient({
               </div>
             )}
 
+            {/* Bounce Email Inline Recovery Notice */}
+            {emailBounced && (
+              <div
+                data-testid="email-bounced-notice"
+                className="border-t border-amber-200 bg-amber-50/80 rounded-lg p-3.5 space-y-2 text-[13px] text-amber-950"
+              >
+                <p className="font-medium">
+                  Your last order email could not be delivered. Update your email below to receive receipts and tracking updates.
+                </p>
+                <form onSubmit={handleUpdateBouncedEmail} className="flex flex-wrap gap-2">
+                  <input
+                    type="email"
+                    required
+                    value={newEmailInput}
+                    onChange={(e) => setNewEmailInput(e.target.value)}
+                    placeholder="you@example.com"
+                    aria-label="Updated email address"
+                    data-testid="update-order-email-input"
+                    className="flex-1 min-w-[200px] min-h-[44px] text-base sm:text-[13px] border border-amber-300 rounded-lg px-3 py-2 bg-white text-stone-900"
+                  />
+                  <button
+                    type="submit"
+                    disabled={emailUpdateBusy}
+                    data-testid="update-order-email-btn"
+                    className="min-h-[44px] px-4 py-2 rounded-lg bg-brand-maroon hover:bg-brand-deepMaroon text-white text-[13px] font-semibold disabled:opacity-50"
+                  >
+                    {emailUpdateBusy ? 'Updating...' : 'Update & Resend'}
+                  </button>
+                </form>
+                {emailUpdateFeedback && (
+                  <p
+                    className={
+                      emailUpdateFeedback.type === 'err' ? 'text-red-700 text-xs' : 'text-emerald-800 text-xs'
+                    }
+                  >
+                    {emailUpdateFeedback.text}
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Subtle Secondary Order Actions inside Summary Card */}
             <div className="border-t border-stone-100 pt-3 flex flex-wrap items-center gap-2">
+              <a
+                href={sendSummaryWaUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="send-summary-whatsapp-btn"
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 rounded-lg text-[13px] font-medium transition-colors"
+              >
+                <WhatsAppIcon className="w-4 h-4 text-emerald-700" />
+                <span>Send summary to my WhatsApp</span>
+              </a>
+
               <a
                 href={waHelpUrl}
                 target="_blank"
@@ -2264,7 +2380,9 @@ export function OrderDetailClient({
         <div id="printable-tax-invoice" data-testid="printable-order-receipt" className="bg-white rounded-xl border border-stone-200 p-6 sm:p-8 shadow-sm space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
             <span className="text-[13px] font-medium text-emerald-800">
-              Your receipt is ready.
+              {hasRealCustomerEmail && !emailBounced
+                ? 'Your receipt is ready and will be sent to your email.'
+                : 'Your receipt is ready.'}
             </span>
             <a
               href={`/api/orders/${encodeURIComponent(order.orderNumber)}/invoice?format=pdf`}

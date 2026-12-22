@@ -204,3 +204,20 @@ DIRECT_URL="$DIRECT_URL" pnpm --filter @nava/db exec prisma migrate deploy --sch
 - Creates `order_documents` (`id`, `order_id` FK `ON DELETE RESTRICT`, `order_number`, `document_type`, `document_number` UNIQUE, `financial_year`, `status`, `parent_document_id` self-FK `ON DELETE RESTRICT`, `idempotency_key` UNIQUE, `snapshot_json` immutable frozen JSONB, `reason`, `issued_by_user_id`, `issued_at`, `created_at`).
 - Enables PostgreSQL Row-Level Security (`nava_app_all`) and revokes `anon` / `authenticated` access on both tables (**47 total RLS policies**).
 - Rehearsal & rollback: backed up `nava_gateb_test` to `D:\nava-db-backup\nava_gateb_test_pre_2026122201.dump` (`9,571,264` bytes, `473` TOC lines), verified forward + rollback **twice** against isolated `nava_scratch_test`, dropped `nava_scratch_test`, and deployed cleanly via `prisma migrate deploy`. Emergency rollback SQL lives at `packages/db/prisma/migrations/2026122201_v5_order_documents_and_invoice_sequences/rollback.sql`.
+
+---
+
+## Migration 2026122202: Transactional Outbox, Email Bounce Suppressions & Worker Heartbeat
+
+Migration folder: `packages/db/prisma/migrations/2026122202_v5_outbox_bounces_worker_heartbeat`
+
+Apply safely with `DIRECT_URL`:
+
+```bash
+DIRECT_URL="$DIRECT_URL" pnpm --filter @nava/db exec prisma migrate deploy --schema=prisma/schema.prisma
+```
+
+- Extends `notification_deliveries` with `recipient_type`, `suppressed_reason`, `has_pdf_attachment`, `attempts`, `max_attempts`, `next_retry_at`, and `last_attempt_at` plus index `(status, next_retry_at)` for `FOR UPDATE SKIP LOCKED` polling and exponential backoff (`2m -> 10m -> 30m`).
+- Creates `email_suppressions` (normalized lowercase `email`, `reason` `'BOUNCE' | 'COMPLAINT'`, `provider`, `last_event_at`, `suppressed`) and `system_heartbeats` (`job_name` PK, `last_run_at`, `last_status`, `summary_json`).
+- Enables PostgreSQL Row-Level Security (`nava_app_all`) and revokes `anon` / `authenticated` access on both new tables (**49 total RLS policies**).
+- Rehearsal & rollback: backed up `nava_gateb_test` to `D:\nava-db-backup\nava_gateb_test_pre_2026122202.dump` (`10,191,019` bytes, `495` TOC lines), verified forward + RLS + rollback **twice** against isolated `nava_scratch_test`, dropped `nava_scratch_test`, and deployed cleanly via `prisma migrate deploy` (33 total migrations). Emergency rollback SQL lives at `packages/db/prisma/migrations/2026122202_v5_outbox_bounces_worker_heartbeat/rollback.sql`.

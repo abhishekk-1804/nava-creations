@@ -24,10 +24,14 @@ function statusPillClasses(status: string): string {
     case 'SENT':
     case 'DELIVERED':
       return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+    case 'BOUNCED':
     case 'FAILED':
       return 'bg-red-50 text-red-800 border-red-200';
     case 'SKIPPED_UNCONFIGURED':
+    case 'RETRY_PENDING':
       return 'bg-amber-50 text-amber-800 border-amber-200';
+    case 'SUPPRESSED_STALE':
+      return 'bg-stone-100 text-stone-600 border-stone-300';
     default:
       return 'bg-stone-100 text-stone-700 border-stone-200';
   }
@@ -41,6 +45,14 @@ function humanStatusText(status: string): string {
       return 'Delivered';
     case 'FAILED':
       return 'Failed';
+    case 'BOUNCED':
+      return 'Bounced';
+    case 'SUPPRESSED_STALE':
+      return 'Skipped (Outdated)';
+    case 'PENDING':
+      return 'Pending';
+    case 'RETRY_PENDING':
+      return 'Retrying';
     case 'SKIPPED_UNCONFIGURED':
       return 'Not Configured (Skipped)';
     case 'TEST_CAPTURED':
@@ -228,6 +240,11 @@ export function AdminOrderNotificationsCard({
                       </span>
                       {item.provider && item.provider !== 'NONE' && (
                         <span className="text-xs text-stone-500">via {item.provider}</span>
+                      )}
+                      {item.hasPdfAttachment && (
+                        <span className="px-2 py-0.5 rounded bg-brand-cream border border-brand-sand text-xs font-medium text-brand-maroon">
+                          PDF Receipt Attached
+                        </span>
                       )}
                     </div>
                     <span className="text-xs text-stone-500">

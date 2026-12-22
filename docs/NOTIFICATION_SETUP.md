@@ -1,25 +1,30 @@
-# NAVA CREATIONS — Multi-Channel Notification Setup Guide
+# NAVA CREATIONS — Multi-Channel Notification, Outbox & Storage Setup Guide
 
-NAVA CREATIONS delivers customer order lifecycle updates across **Email**, **WhatsApp**, and **India TRAI DLT SMS** without blocking checkout or leaking sensitive payment/order tokens.
+NAVA CREATIONS delivers customer order lifecycle updates through a **durable PostgreSQL transactional outbox** (`notification_deliveries`) across **Email**, **WhatsApp**, and **India TRAI DLT SMS** without blocking checkout, losing messages on crash, or leaking sensitive payment/order tokens.
 
-> **Honest Delivery Policy:** Unconfigured channels are automatically recorded as `SKIPPED_UNCONFIGURED` in the database (`notification_deliveries`) and displayed honestly in **Admin → Settings → WhatsApp & Alerts** and **Admin → Orders → [Order Detail]**.
+> **Honest Delivery Policy:** Unconfigured channels are recorded honestly as `SKIPPED_UNCONFIGURED`. Outdated queued messages are suppressed before send as `SUPPRESSED_STALE`. Hard-bounced / spam-complaint addresses are recorded in `email_suppressions` and marked `BOUNCED`. Isolated test runs force `ALLOW_TEST_NOTIFICATION_CAPTURE=true` (strictly blocked outside the 3-part isolated test gate).
 
 ---
 
-## 1. Transactional Email (Free Options Available)
+## 1. Transactional Email (Resend, Brevo, or Generic SMTP)
 
-Configure **either** Resend API or SMTP (including Gmail App Passwords). If `RESEND_API_KEY` is valid, Resend is used; otherwise SMTP is used.
+Provider selection order: **Resend** (`RESEND_API_KEY`) → **Brevo** (`BREVO_API_KEY`) → **Generic SMTP** (`SMTP_HOST` + `SMTP_USER` + `SMTP_PASS`).
 
-### Option A — Resend HTTP API (Free tier: 3,000 emails/month)
+### Option A — Resend HTTP API (Primary)
 ```env
 RESEND_API_KEY="re_xxxxxxxxxxxxxxxxx"
+RESEND_WEBHOOK_SECRET="whsec_xxxxxxxxxxxxxxxxx"
 EMAIL_FROM="NAVA CREATIONS <orders@navacreations.in>"
 ```
 
-### Option B — Free Gmail App Password SMTP
-1. Enable 2-Step Verification on your studio Google Account.
-2. Create a 16-character App Password under **Google Account → Security → App passwords**.
-3. Configure:
+### Option B — Brevo HTTP API (Secondary / Free Tier)
+```env
+BREVO_API_KEY="xkeysib-xxxxxxxxxxxxxxxxx"
+BREVO_WEBHOOK_SECRET="your-random-32-char-webhook-secret"
+EMAIL_FROM="NAVA CREATIONS <orders@navacreations.in>"
+```
+
+### Option C — Generic SMTP / Gmail App Password
 ```env
 SMTP_HOST="smtp.gmail.com"
 SMTP_PORT="587"
@@ -28,70 +33,88 @@ SMTP_PASS="xxxx xxxx xxxx xxxx"
 EMAIL_FROM="NAVA CREATIONS <studio@yourdomain.com>"
 ```
 
+### Required Domain DNS Records (SPF, DKIM, DMARC)
+Configure these on your sending domain before go-live (never send live customer receipts from `gmail.com` or `onboarding@resend.dev`):
+1. **SPF (`TXT @` or subdomain):** Add the provider's include (e.g., Resend `v=spf1 include:amazonses.com ~all` on your bounce subdomain, or Brevo `v=spf1 include:spf.brevo.com ~all`).
+2. **DKIM (`TXT` / `CNAME`):** Add the exact DKIM selector records issued by Resend or Brevo and confirm **Verified** status in the provider dashboard.
+3. **DMARC (`TXT _dmarc`):** Start with `v=DMARC1; p=quarantine; rua=mailto:dmarc@yourdomain.com; pct=100; adkim=r; aspf=r` (upgrade to `p=reject` after monitoring clean delivery for 2–4 weeks).
+
 ---
 
-## 2. WhatsApp Messaging (Official Cloud API + ₹0 1-Tap Fallback)
+## 2. Final-Bill PDF Receipt Attachments
 
-### Automated Dispatch (Meta WhatsApp Business Cloud API)
-1. Create a Meta Business App with **WhatsApp** product enabled.
-2. Approve utility templates matching:
-   - `nava_order_upi_pending`
-   - `nava_order_cod_confirmed`
-   - `nava_payment_utr_submitted`
-   - `nava_payment_verified_confirmed`
-   - `nava_payment_rejected`
-   - `nava_order_dispatched`
-   - `nava_order_delivered`
-   - `nava_cancellation_requested`
-   - `nava_order_cancelled`
-3. Configure:
-```env
-WHATSAPP_CLOUD_ACCESS_TOKEN="EAAG..."
-WHATSAPP_CLOUD_PHONE_NUMBER_ID="123456789012345"
-WHATSAPP_CLOUD_TEMPLATE_LANG="en"
+Frozen Part A PDF receipts (`NAVA-Receipt-<orderNumber>.pdf` or `NAVA-Tax-Invoice-<orderNumber>.pdf`) are automatically attached **only** when the bill is final:
+- **UPI / Bank Transfer:** attached on `PAYMENT_VERIFIED_CONFIRMED` (never on unpaid pending or UTR submitted).
+- **COD:** attached on `ORDER_DISPATCHED` / `ORDER_DELIVERED` (never on initial COD confirmation before dispatch).
+
+---
+
+## 3. Bounce & Spam Complaint Webhook
+
+Point your email provider webhook to:
 ```
-
-### ₹0 Studio 1-Tap Quick-Send (Zero API Setup Required)
-Even before Meta Cloud API credentials are added, **Admin → Payments** and **Admin → Orders → [Order Detail]** provide pre-filled `wa.me` links for Payment Reminder, Order Confirmation, Shipping/AWB, and Cancellation updates using verified `/track?order=...` links (no raw capability tokens).
+POST https://<your-domain>/api/webhooks/email-events
+```
+- **Resend:** Subscribe to `email.bounced` and `email.complained`; set `RESEND_WEBHOOK_SECRET` to the Svix signing secret (`whsec_...`). Unsigned, tampered, or >5-minute stale requests are rejected with `401`.
+- **Brevo:** Subscribe to `hard_bounce`, `invalid_email`, `blocked`, and `spam`; set `BREVO_WEBHOOK_SECRET` and send HMAC-SHA256 in `x-brevo-signature` (or token in `x-webhook-token` / `Authorization: Bearer`).
+- Hard bounces add the address to `email_suppressions`, mark deliveries `BOUNCED` on Admin Order Detail, and present an inline email-update recovery form to the verified order owner on `/orders/[orderNumber]`.
 
 ---
 
-## 3. India TRAI DLT SMS Setup & Exact Templates (<160 chars)
+## 4. Transactional Outbox Cron Scheduler (1–5 Min Cadence)
 
-Under TRAI regulations in India, promotional or transactional SMS requires Principal Entity (PE) & Template registration on Jio TrueConnect / Airtel DLT / Vilpower / BSNL.
+Every order/payment state change writes `PENDING` rows inside the **same PostgreSQL transaction**, flushes best-effort via Next.js 15 `after()`, and relies on the sweeper endpoint for retries (`2m → 10m → 30m`, dead-letter after 3 attempts) and stale suppression using `FOR UPDATE SKIP LOCKED`:
 
-### Environment Variables (`MSG91` / `FAST2SMS` / `GENERIC_DLT`)
+```
+POST https://<your-domain>/api/cron/process-notifications
+Authorization: Bearer <CRON_SECRET>
+```
+- **Free/managed hosts (e.g., Vercel Hobby, Render, Railway):** Because free tiers limit built-in cron frequency, configure an external scheduler (cron-job.org, GitHub Actions scheduled workflow, or Cloudflare Cron Trigger) to call `POST /api/cron/process-notifications` every **1 to 5 minutes** with `Authorization: Bearer <CRON_SECRET>`.
+- **Go-Live Readiness:** Flags a warning if no `system_heartbeats` entry for `process-notifications` has been recorded within the last **15 minutes**.
+
+---
+
+## 5. Email OTP Fallback
+
+When **both** SMS (`SMS_API_KEY` + DLT) and Meta WhatsApp Cloud API are unconfigured, 6-digit OTPs for `/track` order lookup, high-value COD confirmation, and account verification automatically fall back to **Email OTP** whenever an email address is on file for the order or account.
+- Raw OTP codes are never returned in API responses or logs.
+- **Go-Live Readiness** raises a **FAIL** blocker if **none** of SMS, WhatsApp Cloud, or Email is configured.
+
+---
+
+## 6. WhatsApp Messaging (Official Cloud API + ₹0 1-Tap Fallback)
+
+- Configure `WHATSAPP_CLOUD_ACCESS_TOKEN`, `WHATSAPP_CLOUD_PHONE_NUMBER_ID`, and `WHATSAPP_CLOUD_TEMPLATE_LANG` for automated template messages.
+- Without Cloud API credentials, Admin screens provide 1-tap `wa.me` quick-send links and customer order pages provide **"Send summary to my WhatsApp"** using safe `/track?order=<ORDER_NUMBER>` links (zero raw capability tokens).
+
+---
+
+## 7. India TRAI DLT SMS Setup
+
 ```env
 SMS_PROVIDER="MSG91"
 SMS_API_KEY="your_provider_authkey"
 SMS_SENDER_ID="NAVACR"
 SMS_DLT_ENTITY_ID="1701xxxxxxxxxxxxxxxx"
 ```
-
-Submit these exact concise **Utility / Service Explicit** templates on your DLT portal (each under 160 characters), then set each returned DLT Template ID into the matching variable:
-
-1. `SMS_DLT_TEMPLATE_ID_ORDER_CREATED_UPI_PENDING`
-   > `NAVA CREATIONS: Order {#var#} (Rs.{#var#}) awaits UPI payment & 12-digit UTR. Track: {#var#}`
-2. `SMS_DLT_TEMPLATE_ID_ORDER_CREATED_COD_CONFIRMED`
-   > `NAVA CREATIONS: COD Order {#var#} (Rs.{#var#}) confirmed. Handcrafting begins shortly. Track: {#var#}`
-3. `SMS_DLT_TEMPLATE_ID_PAYMENT_UTR_SUBMITTED`
-   > `NAVA CREATIONS: UTR {#var#} received for {#var#}. Verification takes 2-4 business hours. Track: {#var#}`
-4. `SMS_DLT_TEMPLATE_ID_PAYMENT_VERIFIED_CONFIRMED`
-   > `NAVA CREATIONS: Payment verified for {#var#} (Rs.{#var#}). Order confirmed & being crafted! {#var#}`
-5. `SMS_DLT_TEMPLATE_ID_PAYMENT_REJECTED`
-   > `NAVA CREATIONS: Payment ref on {#var#} not verified. Message studio WhatsApp if debited. Info: {#var#}`
-6. `SMS_DLT_TEMPLATE_ID_ORDER_DISPATCHED`
-   > `NAVA CREATIONS: Order {#var#} dispatched via {#var#} AWB {#var#}. Track: {#var#}`
-7. `SMS_DLT_TEMPLATE_ID_ORDER_DELIVERED`
-   > `NAVA CREATIONS: Order {#var#} delivered! Care tips & order details: {#var#}`
-8. `SMS_DLT_TEMPLATE_ID_CANCELLATION_REQUESTED`
-   > `NAVA CREATIONS: Cancellation request logged for {#var#}. Studio will update after bank review. {#var#}`
-9. `SMS_DLT_TEMPLATE_ID_ORDER_CANCELLED`
-   > `NAVA CREATIONS: Order {#var#} cancelled. Refunds (if paid) take 3-5 working days. {#var#}`
+Set each returned DLT template ID (`SMS_DLT_TEMPLATE_ID_<EVENT>`) as listed in `.env.example`.
 
 ---
 
-## 4. Notification Security Guarantees
+## 8. Verified Cloudflare R2 / S3 Media Storage Env Vars
 
-- Customer emails, WhatsApp copy, and SMS **never** contain `guestAccessToken`, raw capability cookie values, `?token=` query params, or unmasked 12-digit UTRs (UTR values are masked as `••••••••1234`).
-- External links route buyers to `/track?order=<ORDER_NUMBER>`, which enforces OTP ownership verification before showing order status.
+Confirmed directly from `apps/web/lib/image-storage.ts` and `apps/web/lib/env-validator.ts` (all 5 must be set together in production; unused Cloudinary placeholders have been removed from `.env.example`):
+```env
+S3_ENDPOINT="https://<account-id>.r2.cloudflarestorage.com"
+S3_BUCKET="nava-media-prod"
+S3_ACCESS_KEY_ID="<r2-access-key-id>"
+S3_SECRET_ACCESS_KEY="<r2-secret-access-key>"
+MEDIA_PUBLIC_BASE_URL="https://media.navacreations.in"
+```
+
+---
+
+## 9. Security Guarantees
+
+- Zero `guestAccessToken`, raw capability cookies, `?token=` params, or unmasked 12-digit UTRs (masked as `••••••••1234`) in any email, header, webhook, SMS, WhatsApp copy, or log.
+- CR/LF control characters are stripped from all email subjects/headers; all customer inputs are HTML-escaped and length-limited; emails contain both HTML and plain-text parts with zero tracking pixels and IST timestamps.

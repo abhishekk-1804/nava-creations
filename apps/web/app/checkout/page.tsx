@@ -20,7 +20,7 @@ import { trackFunnelEvent } from '@/lib/analytics';
 import { lookupLocalIndianPincode } from '@/lib/pincode-lookup';
 import { calculateBulkTierForLine, isValidGstin } from '@/lib/bulk-pricing';
 import { readUtmAttribution } from '@/lib/utm-attribution';
-import { buildUpiPaymentUri, type UpiAccountMode } from '@nava/domain';
+import { buildUpiPaymentUri, suggestEmailTypoCorrection, type UpiAccountMode } from '@nava/domain';
 
 const CHECKOUT_DRAFT_KEY = 'nava_checkout_draft_v1';
 
@@ -1089,6 +1089,9 @@ export default function CheckoutPage() {
                 <label htmlFor="checkout-email" className="block text-xs font-medium text-stone-800 mb-1">
                   Get receipt by email <span className="text-stone-500 font-normal">(Optional)</span>
                 </label>
+                <p className="text-[13px] text-stone-600 mb-1.5">
+                  For your receipt and tracking updates.
+                </p>
                 <input
                   id="checkout-email"
                   ref={emailRef}
@@ -1106,6 +1109,29 @@ export default function CheckoutPage() {
                       : 'border-stone-300 focus:border-brand-maroon focus:ring-brand-maroon/20'
                   }`}
                 />
+                {(() => {
+                  const typoFix = suggestEmailTypoCorrection(formData.email);
+                  if (!typoFix) return null;
+                  return (
+                    <div
+                      data-testid="checkout-email-typo-suggestion"
+                      className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+                    >
+                      <span>Did you mean <strong>{typoFix}</strong>?</span>
+                      <button
+                        type="button"
+                        data-testid="checkout-email-typo-fix-btn"
+                        onClick={() => {
+                          setFormData((prev) => ({ ...prev, email: typoFix }));
+                          setFieldErrors((prev) => ({ ...prev, email: '' }));
+                        }}
+                        className="min-h-[32px] px-2.5 py-1 rounded bg-white border border-amber-300 text-brand-maroon font-semibold hover:bg-amber-100"
+                      >
+                        Use {typoFix}
+                      </button>
+                    </div>
+                  );
+                })()}
                 {fieldErrors.email && (
                   <p className="text-xs text-red-700 mt-1">{fieldErrors.email}</p>
                 )}

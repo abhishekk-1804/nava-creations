@@ -1,3 +1,5 @@
+import { sanitizeEmailHeader } from './outbox.js';
+
 export type NotificationLifecycleEvent =
   | 'ORDER_CREATED_UPI_PENDING'
   | 'ORDER_CREATED_COD_CONFIRMED'
@@ -181,18 +183,24 @@ export function renderNotificationTemplates(
   input: RenderNotificationInput
 ): RenderedNotificationTemplates {
   const eventType = normalizeNotificationEventType(input.eventType);
-  const customerName = (input.customerName || 'Valued Patron').trim();
+  const customerName = sanitizeEmailHeader(input.customerName || 'Valued Patron', 80) || 'Valued Patron';
   const safeTrackUrl = buildSafeOrderPortalLink(input.storefrontOrigin, input.orderNumber);
   const supportWhatsappUrl = buildWhatsappHelpUrl(input.studioSupportPhone, input.orderNumber);
   const amountFormatted = formatInrAmount(input.totalPaise);
   const istTime = formatIstDateTime(input.createdAt);
-  const items = Array.isArray(input.items) ? input.items : [];
+  const items = Array.isArray(input.items)
+    ? input.items.map((item) => ({
+        ...item,
+        title: String(item.title || 'Handcrafted piece').slice(0, 120),
+        sku: item.sku ? String(item.sku).slice(0, 48) : undefined,
+      }))
+    : [];
   const itemSummary = buildItemSummaryText(items);
   const maskedUtr = maskUtrLast4(input.verifiedTransactionId || input.claimedUtr);
-  const etaText = (input.underReviewEtaText || '2 to 4 business hours').trim();
-  const courierName = (input.courierName || 'Insured Courier Partner').trim();
-  const trackingNumber = (input.trackingNumber || '').trim();
-  const safeReason = (input.reason || '').trim();
+  const etaText = (input.underReviewEtaText || '2 to 4 business hours').trim().slice(0, 80);
+  const courierName = sanitizeEmailHeader(input.courierName || 'Insured Courier Partner', 60);
+  const trackingNumber = sanitizeEmailHeader(input.trackingNumber || '', 60);
+  const safeReason = String(input.reason || '').replace(/[\r\n\0]+/g, ' ').trim().slice(0, 280);
 
   let statusLabel = 'Update';
   let statusTone: RenderedNotificationTemplates['statusTone'] = 'confirmed';
@@ -494,7 +502,7 @@ export function renderNotificationTemplates(
     statusLabel,
     statusTone,
     safeTrackUrl,
-    emailSubject: redactSensitiveText(emailSubject),
+    emailSubject: sanitizeEmailHeader(redactSensitiveText(emailSubject), 180),
     emailHtml: redactSensitiveText(emailHtml),
     emailText: safeEmailText,
     whatsappMessage: safeWhatsappMessage,

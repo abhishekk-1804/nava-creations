@@ -199,6 +199,9 @@ export function validateEnvironment(env: Record<string, string | undefined> = pr
   if (isProduction && !isTestGate && env.ALLOW_TEST_MOCK_STORAGE === 'true') {
     errors.push('ALLOW_TEST_MOCK_STORAGE=true is strictly forbidden in production.');
   }
+  if (isProduction && !isIsolatedTestGate(env) && env.ALLOW_TEST_NOTIFICATION_CAPTURE === 'true') {
+    errors.push('ALLOW_TEST_NOTIFICATION_CAPTURE=true is strictly forbidden in production.');
+  }
 
   return {
     isValid: errors.length === 0,

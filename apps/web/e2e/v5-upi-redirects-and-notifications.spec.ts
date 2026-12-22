@@ -144,14 +144,25 @@ test.describe('NAVA V5 — Mobile UPI App Redirects & Transactional Multi-Channe
       createdOrders.push(orderNumber);
       await attachGuestOrderCookies(guestCtx, orderNumber, createRes.headers()['set-cookie'] || '');
 
-      // Verify initial ORDER_CREATED_UPI_PENDING deliveries persisted honestly (never fake SENT when unconfigured)
+      // Verify initial ORDER_CREATED_UPI_PENDING deliveries persisted honestly (never fake SENT when unconfigured; email uses safe isolated capture)
+      await expect
+        .poll(
+          async () => {
+            const rows = await prisma.notificationDelivery.findMany({
+              where: { orderNumber, eventType: 'ORDER_CREATED_UPI_PENDING' },
+            });
+            return rows.length === 3 && rows.every((r: any) => !['PENDING', 'PROCESSING_CLAIM'].includes(r.status));
+          },
+          { timeout: 10000 }
+        )
+        .toBe(true);
       const pendingLogs = await prisma.notificationDelivery.findMany({
         where: { orderNumber, eventType: 'ORDER_CREATED_UPI_PENDING' },
       });
       expect(pendingLogs.length).toBe(3); // EMAIL, WHATSAPP, SMS
       for (const row of pendingLogs) {
         expect(row.status).not.toBe('SENT');
-        expect(['SKIPPED_UNCONFIGURED', 'FAILED']).toContain(row.status);
+        expect(row.status).toBe('TEST_CAPTURED');
         expect((row.payloadPreview || '').toLowerCase()).not.toContain('order confirmed');
         if (guestToken) {
           expect(row.payloadPreview || '').not.toContain(guestToken);
@@ -257,6 +268,17 @@ test.describe('NAVA V5 — Mobile UPI App Redirects & Transactional Multi-Channe
       });
       expect(utrRes.ok()).toBe(true);
 
+      await expect
+        .poll(
+          async () => {
+            const rows = await prisma.notificationDelivery.findMany({
+              where: { orderNumber, eventType: 'PAYMENT_UTR_SUBMITTED' },
+            });
+            return rows.length === 3 && rows.every((r: any) => !['PENDING', 'PROCESSING_CLAIM'].includes(r.status));
+          },
+          { timeout: 10000 }
+        )
+        .toBe(true);
       const utrLogs = await prisma.notificationDelivery.findMany({
         where: { orderNumber, eventType: 'PAYMENT_UTR_SUBMITTED' },
       });
@@ -295,6 +317,17 @@ test.describe('NAVA V5 — Mobile UPI App Redirects & Transactional Multi-Channe
       });
       expect(dispatchRes.ok()).toBe(true);
 
+      await expect
+        .poll(
+          async () => {
+            const rows = await prisma.notificationDelivery.findMany({
+              where: { orderNumber, eventType: 'ORDER_DISPATCHED' },
+            });
+            return rows.length === 3 && rows.every((r: any) => !['PENDING', 'PROCESSING_CLAIM'].includes(r.status));
+          },
+          { timeout: 10000 }
+        )
+        .toBe(true);
       const dispatchLogs = await prisma.notificationDelivery.findMany({
         where: { orderNumber, eventType: 'ORDER_DISPATCHED' },
       });
@@ -354,6 +387,17 @@ test.describe('NAVA V5 — Mobile UPI App Redirects & Transactional Multi-Channe
         }
       );
       expect(cancelReqRes.ok()).toBe(true);
+      await expect
+        .poll(
+          async () => {
+            const rows = await prisma.notificationDelivery.findMany({
+              where: { orderNumber: order2.orderNumber, eventType: 'CANCELLATION_REQUESTED' },
+            });
+            return rows.length === 3 && rows.every((r: any) => !['PENDING', 'PROCESSING_CLAIM'].includes(r.status));
+          },
+          { timeout: 10000 }
+        )
+        .toBe(true);
       const cancelReqLogs = await prisma.notificationDelivery.findMany({
         where: { orderNumber: order2.orderNumber, eventType: 'CANCELLATION_REQUESTED' },
       });
@@ -422,7 +466,7 @@ test.describe('NAVA V5 — Mobile UPI App Redirects & Transactional Multi-Channe
       const main = adminPage.getByRole('main');
       const card = main.getByTestId('admin-order-notifications-card');
       await expect(card).toBeVisible();
-      await expect(card).toContainText('Not Configured (Skipped)');
+      await expect(card).toContainText('Captured (Test)');
       await expect(card.getByTestId('wa-quick-send-payment_reminder')).toHaveAttribute(
         'href',
         /https:\/\/wa\.me\/919845/
@@ -432,10 +476,10 @@ test.describe('NAVA V5 — Mobile UPI App Redirects & Transactional Multi-Channe
         /track%3Forder%3D/
       );
 
-      // Click Resend Email -> updates honest feedback + increments attempt count
+      // Click Resend Email -> honest isolated test capture feedback (never sends live email in tests)
       await card.getByTestId('resend-order-email-btn').click();
       await expect(card.getByTestId('notification-resend-feedback')).toContainText(
-        'Messaging provider is not configured'
+        'Captured safely in isolated test mode'
       );
       await saveShotSafely(adminPage, path.join(SHOT_DIR, 'admin-order-notifications-1440px.png'));
 

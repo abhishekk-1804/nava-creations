@@ -98,6 +98,8 @@ export async function POST(
           identifier: identifierKey,
           purpose: 'ORDER_ACCESS',
           orderId: order.id,
+          orderNumber: order.orderNumber,
+          fallbackEmail: order.shippingAddress?.email || order.billingAddress?.email || null,
           ipAddress: clientIp,
         });
         if (issued.rateLimited) {

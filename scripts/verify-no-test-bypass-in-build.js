@@ -93,6 +93,13 @@ if (fs.existsSync(mediaUploadRouteFile)) {
     console.error('[FAIL] Media upload route is missing the 3-part isolated test-gate guard for mock image storage.');
     failures++;
   }
+  if (
+    !combinedAllChunks.includes('ALLOW_TEST_NOTIFICATION_CAPTURE') ||
+    !combinedAllChunks.includes('ALLOW_TEST_NOTIFICATION_CAPTURE=true is strictly forbidden in production')
+  ) {
+    console.error('[FAIL] Production bundle is missing the 3-part isolated test-gate guard for notification capture transport.');
+    failures++;
+  }
 }
 
 const sessionStatusRouteFile = path.join(nextServerDir, 'app/api/admin/session-status/route.js');

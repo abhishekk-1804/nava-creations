@@ -584,7 +584,7 @@ test.describe('V5 Part A: Immutable PDF Order Receipt, Gift Slip & Tax Snapshot'
       await pageA.goto(`/orders/${upiOrderNum}`);
       await expect(pageA.locator('[data-testid="download-receipt-pdf-btn"]')).toBeVisible({ timeout: 10000 });
       await expect(pageA.locator('[data-testid="download-gift-slip-pdf-btn"]')).toBeVisible();
-      await expect(pageA.locator('body')).toContainText('Your receipt is ready.');
+      await expect(pageA.locator('body')).toContainText('Your receipt is ready and will be sent to your email.');
       expect(findCopyGuardViolations(await pageA.locator('[data-testid="download-receipt-pdf-btn"]').innerText())).toEqual([]);
 
       await pageA.goto('/account/orders');

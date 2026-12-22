@@ -1,14 +1,21 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
-import { prisma } from '@nava/db';
+import { after } from 'next/server';
+import { prisma, type Prisma } from '@nava/db';
 import {
   renderNotificationTemplates,
   normalizeNotificationEventType,
   normalizeIndianPhoneForMessaging,
   maskUtrLast4,
   redactSensitiveText,
+  sanitizeEmailHeader,
+  computeOutboxRetryDelayMs,
+  evaluateStaleSuppression,
+  shouldAttachReceiptPdf,
+  OUTBOX_DEFAULT_MAX_ATTEMPTS,
   type NotificationLifecycleEvent,
 } from '@nava/domain';
+import { isIsolatedTestGate } from './env-validator';
 import { formatWhatsAppNumber } from './format-utils';
 
 export type NotificationChannel = 'SMS' | 'WHATSAPP' | 'EMAIL';
@@ -18,19 +25,30 @@ export type NotificationEventType =
   | 'SHIPMENT_DISPATCHED';
 
 export type NotificationStatus =
+  | 'PENDING'
+  | 'RETRY_PENDING'
   | 'SENT'
   | 'FAILED'
   | 'SKIPPED_UNCONFIGURED'
+  | 'SUPPRESSED_STALE'
+  | 'BOUNCED'
   | 'TEST_CAPTURED'
   | 'QUEUED'
   | 'DELIVERED';
 
 export interface ChannelConfigurationStatus {
   emailConfigured: boolean;
-  emailProvider: 'RESEND' | 'SMTP' | 'NONE';
+  emailProvider: 'RESEND' | 'BREVO' | 'SMTP' | 'NONE';
   whatsappCloudConfigured: boolean;
   dltSmsConfigured: boolean;
   smsProvider: 'MSG91' | 'FAST2SMS' | 'GENERIC_DLT' | 'NONE';
+  captureModeActive: boolean;
+}
+
+export interface EmailAttachmentPayload {
+  filename: string;
+  content: Uint8Array;
+  contentType: string;
 }
 
 export interface OrderNotificationRecord {
@@ -43,7 +61,12 @@ export interface OrderNotificationRecord {
   providerMessageId?: string | null;
   messagePreview: string;
   errorMessage?: string | null;
+  suppressedReason?: string | null;
+  hasPdfAttachment?: boolean;
   attemptCount?: number;
+  attempts?: number;
+  maxAttempts?: number;
+  nextRetryAt?: string | null;
   whatsappShareUrl?: string;
   sentAt: string;
   deliveryReceiptAt?: string;
@@ -83,6 +106,7 @@ export interface NotificationOrderPayload {
   courierAwb?: string | null;
   trackingUrl?: string | null;
   payment?: {
+    status?: string | null;
     claimedUtr?: string | null;
     verifiedTransactionId?: string | null;
     courierAwb?: string | null;
@@ -96,6 +120,32 @@ export interface DispatchLifecycleOptions {
   channels?: NotificationChannel[];
   forceResend?: boolean;
   idempotencySuffix?: string;
+  bypassStaleCheck?: boolean;
+}
+
+export interface CapturedNotificationItem {
+  channel: NotificationChannel | 'EMAIL_RAW';
+  to: string;
+  subject?: string;
+  textPreview: string;
+  hasAttachment: boolean;
+  attachmentFilename?: string;
+  attachmentBytes?: number;
+  capturedAt: string;
+}
+
+const globalForCapture = globalThis as unknown as {
+  __nava_captured_notifications__?: CapturedNotificationItem[];
+};
+if (!globalForCapture.__nava_captured_notifications__) {
+  globalForCapture.__nava_captured_notifications__ = [];
+}
+
+function recordCaptured(entry: CapturedNotificationItem) {
+  const list = globalForCapture.__nava_captured_notifications__ || [];
+  list.unshift(entry);
+  if (list.length > 200) list.length = 200;
+  globalForCapture.__nava_captured_notifications__ = list;
 }
 
 function isConfiguredSecret(raw?: string | null): boolean {
@@ -115,14 +165,32 @@ function isConfiguredSecret(raw?: string | null): boolean {
 }
 
 export class NotificationService {
+  /**
+   * Capture mode forces safe local recording without outbound network calls.
+   * Strictly gated by the 3-part isolated test gate so real production can never enable it.
+   */
+  static isCaptureModeActive(): boolean {
+    return (
+      process.env.ALLOW_TEST_NOTIFICATION_CAPTURE === 'true' &&
+      isIsolatedTestGate()
+    );
+  }
+
+  static getCapturedNotifications(): CapturedNotificationItem[] {
+    return [...(globalForCapture.__nava_captured_notifications__ || [])];
+  }
+
   static getChannelConfigurationStatus(): ChannelConfigurationStatus {
     const hasResend = isConfiguredSecret(process.env.RESEND_API_KEY);
+    const hasBrevo = isConfiguredSecret(process.env.BREVO_API_KEY);
     const hasSmtp =
       isConfiguredSecret(process.env.SMTP_HOST) &&
       Boolean((process.env.SMTP_USER || '').trim()) &&
       isConfiguredSecret(process.env.SMTP_PASS);
     const emailProvider: ChannelConfigurationStatus['emailProvider'] = hasResend
       ? 'RESEND'
+      : hasBrevo
+      ? 'BREVO'
       : hasSmtp
       ? 'SMTP'
       : 'NONE';
@@ -153,6 +221,7 @@ export class NotificationService {
       whatsappCloudConfigured,
       dltSmsConfigured,
       smsProvider,
+      captureModeActive: this.isCaptureModeActive(),
     };
   }
 
@@ -211,6 +280,51 @@ export class NotificationService {
     }
   }
 
+  static async isEmailSuppressed(email: string): Promise<{ suppressed: boolean; reason?: string }> {
+    const normalized = String(email || '').trim().toLowerCase();
+    if (!normalized) return { suppressed: false };
+    try {
+      const row = await prisma.emailSuppression.findUnique({ where: { email: normalized } });
+      if (row && row.suppressed) {
+        return {
+          suppressed: true,
+          reason: `Suppressed due to prior ${row.reason.toLowerCase()} (${row.provider}).`,
+        };
+      }
+      return { suppressed: false };
+    } catch {
+      return { suppressed: false };
+    }
+  }
+
+  static async recordEmailSuppression(params: {
+    email: string;
+    reason: 'BOUNCE' | 'COMPLAINT';
+    provider: string;
+    eventId?: string | null;
+  }): Promise<void> {
+    const normalized = String(params.email || '').trim().toLowerCase();
+    if (!normalized || !normalized.includes('@')) return;
+    await prisma.emailSuppression.upsert({
+      where: { email: normalized },
+      update: {
+        reason: params.reason,
+        provider: params.provider,
+        eventId: params.eventId || null,
+        suppressed: true,
+        lastEventAt: new Date(),
+      },
+      create: {
+        email: normalized,
+        reason: params.reason,
+        provider: params.provider,
+        eventId: params.eventId || null,
+        suppressed: true,
+        lastEventAt: new Date(),
+      },
+    });
+  }
+
   static async isWhatsAppOptedOut(phone: string): Promise<boolean> {
     const clean = this.cleanPhone(phone);
     if (!clean) return false;
@@ -246,19 +360,79 @@ export class NotificationService {
     });
   }
 
-  private static async sendEmailAdapter(params: {
+  private static parseFromField(rawFrom: string): { name: string; email: string } {
+    const clean = sanitizeEmailHeader(rawFrom, 140);
+    const match = /^(.*?)<([^>]+)>$/.exec(clean);
+    if (match?.[2]) {
+      return {
+        name: (match[1] || 'NAVA CREATIONS').trim().replace(/^["']|["']$/g, '') || 'NAVA CREATIONS',
+        email: match[2].trim(),
+      };
+    }
+    return { name: 'NAVA CREATIONS', email: clean || 'orders@navacreations.in' };
+  }
+
+  /**
+   * Unified transactional email sender (Resend, Brevo, generic SMTP, and isolated test capture).
+   * Reused by order outbox, Enquiry notifications, and Email OTP fallback.
+   */
+  static async sendRawTransactionalEmail(params: {
     to: string;
     subject: string;
     html: string;
     text: string;
+    attachments?: EmailAttachmentPayload[];
+    skipSuppressionCheck?: boolean;
   }): Promise<{
     status: NotificationStatus;
     provider: string;
     providerMessageId?: string | null;
     errorMessage?: string | null;
+    suppressedReason?: string | null;
   }> {
+    const safeTo = sanitizeEmailHeader(params.to, 180);
+    const safeSubject = sanitizeEmailHeader(params.subject, 180);
+    const safeText = redactSensitiveText(params.text);
+    const safeHtml = redactSensitiveText(params.html);
+    const attachments = params.attachments || [];
+
+    if (!params.skipSuppressionCheck) {
+      const sup = await this.isEmailSuppressed(safeTo);
+      if (sup.suppressed) {
+        return {
+          status: 'BOUNCED',
+          provider: 'SUPPRESSED',
+          suppressedReason: sup.reason || 'Recipient address is suppressed.',
+          errorMessage: sup.reason || 'Recipient address is suppressed.',
+        };
+      }
+    }
+
+    // Isolated test capture transport: NEVER hits external network even if keys exist in shell
+    if (this.isCaptureModeActive()) {
+      const firstAtt = attachments[0];
+      recordCaptured({
+        channel: 'EMAIL',
+        to: safeTo,
+        subject: safeSubject,
+        textPreview: safeText.slice(0, 240),
+        hasAttachment: attachments.length > 0,
+        attachmentFilename: firstAtt?.filename,
+        attachmentBytes: firstAtt?.content?.byteLength,
+        capturedAt: new Date().toISOString(),
+      });
+      return {
+        status: 'TEST_CAPTURED',
+        provider: 'TEST_CAPTURE',
+        providerMessageId: `cap_${crypto.randomBytes(6).toString('hex')}`,
+      };
+    }
+
     const cfg = this.getChannelConfigurationStatus();
-    const fromEmail = (process.env.EMAIL_FROM || process.env.SMTP_FROM || 'orders@navacreations.in').trim();
+    const fromEmail = sanitizeEmailHeader(
+      process.env.EMAIL_FROM || process.env.SMTP_FROM || 'NAVA CREATIONS <orders@navacreations.in>',
+      160
+    );
 
     if (cfg.emailProvider === 'RESEND') {
       try {
@@ -270,12 +444,20 @@ export class NotificationService {
           },
           body: JSON.stringify({
             from: fromEmail,
-            to: [params.to],
-            subject: params.subject,
-            html: params.html,
-            text: params.text,
+            to: [safeTo],
+            subject: safeSubject,
+            html: safeHtml,
+            text: safeText,
+            ...(attachments.length > 0
+              ? {
+                  attachments: attachments.map((a) => ({
+                    filename: sanitizeEmailHeader(a.filename, 80),
+                    content: Buffer.from(a.content).toString('base64'),
+                  })),
+                }
+              : {}),
           }),
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(10000),
         });
         const data = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
         if (!res.ok) {
@@ -295,6 +477,51 @@ export class NotificationService {
       }
     }
 
+    if (cfg.emailProvider === 'BREVO') {
+      try {
+        const sender = this.parseFromField(fromEmail);
+        const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+          method: 'POST',
+          headers: {
+            'api-key': String(process.env.BREVO_API_KEY || '').trim(),
+            'Content-Type': 'application/json',
+            accept: 'application/json',
+          },
+          body: JSON.stringify({
+            sender,
+            to: [{ email: safeTo }],
+            subject: safeSubject,
+            htmlContent: safeHtml,
+            textContent: safeText,
+            ...(attachments.length > 0
+              ? {
+                  attachment: attachments.map((a) => ({
+                    name: sanitizeEmailHeader(a.filename, 80),
+                    content: Buffer.from(a.content).toString('base64'),
+                  })),
+                }
+              : {}),
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        const data = (await res.json().catch(() => ({}))) as { messageId?: string; message?: string };
+        if (!res.ok) {
+          return {
+            status: 'FAILED',
+            provider: 'BREVO',
+            errorMessage: redactSensitiveText(data.message || `Brevo HTTP ${res.status}`),
+          };
+        }
+        return { status: 'SENT', provider: 'BREVO', providerMessageId: data.messageId || null };
+      } catch (err) {
+        return {
+          status: 'FAILED',
+          provider: 'BREVO',
+          errorMessage: err instanceof Error ? err.message : 'Brevo request timed out',
+        };
+      }
+    }
+
     if (cfg.emailProvider === 'SMTP') {
       try {
         const port = Number(process.env.SMTP_PORT || 587);
@@ -308,14 +535,23 @@ export class NotificationService {
           },
           connectionTimeout: 8000,
           greetingTimeout: 8000,
-          socketTimeout: 8000,
+          socketTimeout: 10000,
         });
         const info = await transporter.sendMail({
           from: fromEmail,
-          to: params.to,
-          subject: params.subject,
-          html: params.html,
-          text: params.text,
+          to: safeTo,
+          subject: safeSubject,
+          html: safeHtml,
+          text: safeText,
+          ...(attachments.length > 0
+            ? {
+                attachments: attachments.map((a) => ({
+                  filename: sanitizeEmailHeader(a.filename, 80),
+                  content: Buffer.from(a.content),
+                  contentType: a.contentType || 'application/pdf',
+                })),
+              }
+            : {}),
         });
         return { status: 'SENT', provider: 'SMTP', providerMessageId: info.messageId || null };
       } catch (err) {
@@ -340,6 +576,21 @@ export class NotificationService {
     providerMessageId?: string | null;
     errorMessage?: string | null;
   }> {
+    if (this.isCaptureModeActive()) {
+      recordCaptured({
+        channel: 'WHATSAPP',
+        to: params.toDigits,
+        textPreview: `${params.templateName}: ${params.bodyParams.join(' | ')}`.slice(0, 240),
+        hasAttachment: false,
+        capturedAt: new Date().toISOString(),
+      });
+      return {
+        status: 'TEST_CAPTURED',
+        provider: 'TEST_CAPTURE',
+        providerMessageId: `cap_wa_${crypto.randomBytes(5).toString('hex')}`,
+      };
+    }
+
     const cfg = this.getChannelConfigurationStatus();
     if (!cfg.whatsappCloudConfigured) {
       return { status: 'SKIPPED_UNCONFIGURED', provider: 'NONE' };
@@ -409,6 +660,21 @@ export class NotificationService {
     providerMessageId?: string | null;
     errorMessage?: string | null;
   }> {
+    if (this.isCaptureModeActive()) {
+      recordCaptured({
+        channel: 'SMS',
+        to: params.toDigits,
+        textPreview: redactSensitiveText(params.message).slice(0, 160),
+        hasAttachment: false,
+        capturedAt: new Date().toISOString(),
+      });
+      return {
+        status: 'TEST_CAPTURED',
+        provider: 'TEST_CAPTURE',
+        providerMessageId: `cap_sms_${crypto.randomBytes(5).toString('hex')}`,
+      };
+    }
+
     const cfg = this.getChannelConfigurationStatus();
     if (!cfg.dltSmsConfigured) {
       return { status: 'SKIPPED_UNCONFIGURED', provider: 'NONE' };
@@ -442,7 +708,9 @@ export class NotificationService {
           return {
             status: 'FAILED',
             provider: 'FAST2SMS',
-            errorMessage: redactSensitiveText(Array.isArray(data.message) ? data.message.join(', ') : data.message || `Fast2SMS HTTP ${res.status}`),
+            errorMessage: redactSensitiveText(
+              Array.isArray(data.message) ? data.message.join(', ') : data.message || `Fast2SMS HTTP ${res.status}`
+            ),
           };
         }
         return { status: 'SENT', provider: 'FAST2SMS', providerMessageId: data.request_id || null };
@@ -492,6 +760,132 @@ export class NotificationService {
     }
   }
 
+  /**
+   * Builds final PDF receipt attachment using frozen Part A snapshot ONLY when eligible.
+   */
+  private static async buildReceiptPdfAttachment(
+    orderNumber: string,
+    eventType: NotificationLifecycleEvent,
+    paymentMethod?: string | null
+  ): Promise<EmailAttachmentPayload | null> {
+    if (!shouldAttachReceiptPdf(eventType, paymentMethod)) {
+      return null;
+    }
+    try {
+      const { OrderDocumentService } = await import('./order-document-service');
+      const { generateOrderReceiptPdf } = await import('./order-pdf-generator');
+      const doc = await OrderDocumentService.issueOrderDocumentIfEligible(orderNumber);
+      if (!doc) return null;
+      const snapshot = doc.snapshotJson as unknown as Parameters<typeof generateOrderReceiptPdf>[0];
+      const pdfBytes = await generateOrderReceiptPdf(snapshot);
+      const safeOrder = orderNumber.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'order';
+      const prefix = doc.documentType === 'TAX_INVOICE' ? 'NAVA-Tax-Invoice' : 'NAVA-Receipt';
+      return {
+        filename: `${prefix}-${safeOrder}.pdf`,
+        content: pdfBytes,
+        contentType: 'application/pdf',
+      };
+    } catch (err) {
+      console.warn(
+        '[NotificationService:PDF] Non-blocking receipt PDF generation warning:',
+        err instanceof Error ? err.message : String(err)
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Inserts customer outbox rows (PENDING) INSIDE the same Prisma transaction as the order/payment state change.
+   * Guarantees zero lost messages if the server crashes between DB commit and HTTP send.
+   */
+  static async enqueueOutboxInTx(
+    tx: Prisma.TransactionClient,
+    rawEvent: NotificationEventType | string,
+    order: {
+      id: string;
+      orderNumber: string;
+      paymentMethod?: string | null;
+      shippingAddress?: { email?: string | null; phone?: string | null } | null;
+      customer?: { email?: string | null; phone?: string | null } | null;
+    },
+    opts?: {
+      channels?: NotificationChannel[];
+      idempotencySuffix?: string;
+      recipientType?: 'CUSTOMER' | 'STUDIO';
+      payloadPreview?: string;
+    }
+  ): Promise<void> {
+    const eventType = normalizeNotificationEventType(rawEvent);
+    const channels = opts?.channels?.length
+      ? opts.channels
+      : (['EMAIL', 'WHATSAPP', 'SMS'] as NotificationChannel[]);
+    const suffix = opts?.idempotencySuffix ? `:${opts.idempotencySuffix}` : '';
+    const email = this.resolveRealEmail({
+      id: order.id,
+      orderNumber: order.orderNumber,
+      totalPaise: 0,
+      customer: order.customer,
+      shippingAddress: order.shippingAddress,
+    });
+    const phoneDigits = this.resolvePhone({
+      id: order.id,
+      orderNumber: order.orderNumber,
+      totalPaise: 0,
+      customer: order.customer,
+      shippingAddress: order.shippingAddress,
+    });
+    const willAttachPdf = shouldAttachReceiptPdf(eventType, order.paymentMethod);
+
+    const rows: Prisma.NotificationDeliveryCreateManyInput[] = [];
+    for (const channel of channels) {
+      const recipient = channel === 'EMAIL' ? email : phoneDigits;
+      if (!recipient) continue;
+      rows.push({
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        channel,
+        eventType,
+        recipient,
+        recipientType: opts?.recipientType || 'CUSTOMER',
+        status: 'PENDING',
+        idempotencyKey: `notif:${order.orderNumber}:${eventType}:${channel}${suffix}`,
+        payloadPreview: opts?.payloadPreview
+          ? redactSensitiveText(opts.payloadPreview).slice(0, 500)
+          : `Queued ${eventType.replace(/_/g, ' ').toLowerCase()}`,
+        hasPdfAttachment: channel === 'EMAIL' ? willAttachPdf : false,
+        attemptCount: 0,
+        attempts: 0,
+        maxAttempts: OUTBOX_DEFAULT_MAX_ATTEMPTS,
+        nextRetryAt: new Date(),
+      });
+    }
+    if (rows.length > 0) {
+      await tx.notificationDelivery.createMany({
+        data: rows,
+        skipDuplicates: true,
+      });
+    }
+  }
+
+  /**
+   * Schedules best-effort immediate outbox processing after the HTTP response finishes
+   * using Next.js 15 `after()`. Falls back safely when called outside a request context.
+   */
+  static scheduleImmediateOutboxFlush(orderNumber?: string): void {
+    const task = async () => {
+      try {
+        await this.processPendingOutboxBatch({ limit: 10, orderNumber });
+      } catch {
+        // Cron sweeper guarantees retry on failure
+      }
+    };
+    try {
+      after(task);
+    } catch {
+      void task();
+    }
+  }
+
   private static async persistDelivery(params: {
     orderId?: string | null;
     orderNumber: string;
@@ -504,6 +898,8 @@ export class NotificationService {
     idempotencyKey: string;
     payloadPreview: string;
     errorMessage?: string | null;
+    suppressedReason?: string | null;
+    hasPdfAttachment?: boolean;
     whatsappShareUrl?: string;
     forceResend?: boolean;
   }): Promise<OrderNotificationRecord> {
@@ -511,6 +907,7 @@ export class NotificationService {
     const safePreview = redactSensitiveText(params.payloadPreview).slice(0, 500);
     let recordId = `notif_${crypto.randomUUID()}`;
     let attemptCount = 1;
+    let attempts = 1;
     let sentAtIso = now.toISOString();
 
     try {
@@ -518,7 +915,9 @@ export class NotificationService {
         where: { idempotencyKey: params.idempotencyKey },
       });
 
-      if (existing && !params.forceResend) {
+      const isTerminalSuccess = params.status === 'SENT' || params.status === 'TEST_CAPTURED';
+
+      if (existing && !params.forceResend && existing.status !== 'PENDING' && existing.status !== 'RETRY_PENDING') {
         return {
           id: existing.id,
           channel: existing.channel as NotificationChannel,
@@ -529,30 +928,79 @@ export class NotificationService {
           providerMessageId: existing.providerMessageId,
           messagePreview: existing.payloadPreview || safePreview,
           errorMessage: existing.errorMessage,
+          suppressedReason: existing.suppressedReason,
+          hasPdfAttachment: existing.hasPdfAttachment,
           attemptCount: existing.attemptCount,
+          attempts: existing.attempts,
+          maxAttempts: existing.maxAttempts,
+          nextRetryAt: existing.nextRetryAt ? existing.nextRetryAt.toISOString() : null,
           whatsappShareUrl: params.whatsappShareUrl,
           sentAt: (existing.sentAt || existing.createdAt).toISOString(),
         };
       }
 
-      if (existing && params.forceResend) {
+      if (existing) {
+        const nextAttempts = existing.attempts + 1;
+        const shouldRetry = params.status === 'FAILED' && nextAttempts < existing.maxAttempts;
+        const resolvedStatus: NotificationStatus = shouldRetry ? 'RETRY_PENDING' : params.status;
+        const nextRetryAt = shouldRetry
+          ? new Date(now.getTime() + computeOutboxRetryDelayMs(nextAttempts))
+          : null;
+
         const updated = await prisma.notificationDelivery.update({
           where: { id: existing.id },
           data: {
             recipient: params.recipient,
-            status: params.status,
+            status: resolvedStatus,
             provider: params.provider || null,
             providerMessageId: params.providerMessageId || null,
             payloadPreview: safePreview,
             errorMessage: params.errorMessage || null,
+            suppressedReason: params.suppressedReason || null,
+            hasPdfAttachment: Boolean(params.hasPdfAttachment || existing.hasPdfAttachment),
             attemptCount: { increment: 1 },
-            sentAt: params.status === 'SENT' ? now : existing.sentAt,
+            attempts: nextAttempts,
+            lastAttemptAt: now,
+            nextRetryAt,
+            sentAt: isTerminalSuccess ? now : existing.sentAt,
           },
         });
         recordId = updated.id;
         attemptCount = updated.attemptCount;
+        attempts = updated.attempts;
         sentAtIso = (updated.sentAt || updated.updatedAt).toISOString();
+
+        // Mirror initial completion from PENDING/RETRY_PENDING/PROCESSING_CLAIM into ORDER_NOTIFICATION audit trail
+        if (
+          existing.status === 'PENDING' ||
+          existing.status === 'RETRY_PENDING' ||
+          existing.status === 'PROCESSING_CLAIM'
+        ) {
+          await prisma.auditLog
+            .create({
+              data: {
+                action: `${params.eventType}_${params.channel}`,
+                entity: 'ORDER_NOTIFICATION',
+                entityId: params.orderNumber,
+                newValues: {
+                  deliveryId: updated.id,
+                  channel: params.channel,
+                  eventType: params.eventType,
+                  recipient: params.recipient,
+                  status: resolvedStatus,
+                  provider: params.provider || null,
+                  hasPdfAttachment: Boolean(params.hasPdfAttachment),
+                  messagePreview: safePreview,
+                  whatsappShareUrl: params.whatsappShareUrl,
+                  sentAt: sentAtIso,
+                },
+              },
+            })
+            .catch(() => {});
+        }
       } else {
+        const shouldRetry = params.status === 'FAILED';
+        const resolvedStatus: NotificationStatus = shouldRetry ? 'RETRY_PENDING' : params.status;
         const created = await prisma.notificationDelivery.create({
           data: {
             orderId: params.orderId || null,
@@ -560,21 +1008,28 @@ export class NotificationService {
             channel: params.channel,
             eventType: params.eventType,
             recipient: params.recipient,
-            status: params.status,
+            recipientType: 'CUSTOMER',
+            status: resolvedStatus,
             provider: params.provider || null,
             providerMessageId: params.providerMessageId || null,
             idempotencyKey: params.idempotencyKey,
             payloadPreview: safePreview,
             errorMessage: params.errorMessage || null,
+            suppressedReason: params.suppressedReason || null,
+            hasPdfAttachment: Boolean(params.hasPdfAttachment),
             attemptCount: 1,
-            sentAt: params.status === 'SENT' ? now : null,
+            attempts: 1,
+            maxAttempts: OUTBOX_DEFAULT_MAX_ATTEMPTS,
+            lastAttemptAt: now,
+            nextRetryAt: shouldRetry ? new Date(now.getTime() + computeOutboxRetryDelayMs(1)) : null,
+            sentAt: isTerminalSuccess ? now : null,
           },
         });
         recordId = created.id;
         attemptCount = created.attemptCount;
+        attempts = created.attempts;
         sentAtIso = (created.sentAt || created.createdAt).toISOString();
 
-        // Mirror notification record in ORDER_NOTIFICATION audit trail for existing downstream consumers
         await prisma.auditLog
           .create({
             data: {
@@ -586,8 +1041,9 @@ export class NotificationService {
                 channel: params.channel,
                 eventType: params.eventType,
                 recipient: params.recipient,
-                status: params.status,
+                status: resolvedStatus,
                 provider: params.provider || null,
+                hasPdfAttachment: Boolean(params.hasPdfAttachment),
                 messagePreview: safePreview,
                 whatsappShareUrl: params.whatsappShareUrl,
                 sentAt: sentAtIso,
@@ -613,7 +1069,10 @@ export class NotificationService {
       providerMessageId: params.providerMessageId || null,
       messagePreview: safePreview,
       errorMessage: params.errorMessage || null,
+      suppressedReason: params.suppressedReason || null,
+      hasPdfAttachment: Boolean(params.hasPdfAttachment),
       attemptCount,
+      attempts,
       whatsappShareUrl: params.whatsappShareUrl,
       sentAt: sentAtIso,
     };
@@ -621,7 +1080,8 @@ export class NotificationService {
 
   /**
    * Unified non-blocking, DB-idempotent dispatcher across Email, WhatsApp Cloud, and India DLT SMS.
-   * Never blocks or rolls back an order transaction on provider failures or missing keys.
+   * Performs mandatory live-order stale suppression and email bounce suppression checks before transmitting,
+   * and attaches the frozen Part A PDF receipt strictly on final-bill milestones.
    */
   static async dispatchLifecycleNotification(
     rawEvent: NotificationEventType | string,
@@ -639,6 +1099,40 @@ export class NotificationService {
     const trackingNumber = order.trackingNumber || order.courierAwb || order.payment?.courierAwb || null;
     const claimedUtr = order.payment?.claimedUtr || null;
     const verifiedTxId = order.payment?.verifiedTransactionId || null;
+
+    // Live DB state check for mandatory stale suppression before sending
+    let staleDecision: { suppressed: boolean; reason?: string } = { suppressed: false };
+    if (!options?.bypassStaleCheck) {
+      try {
+        const live = await prisma.order.findFirst({
+          where: { OR: [{ orderNumber: order.orderNumber }, { id: order.id }] },
+          select: {
+            status: true,
+            paymentState: true,
+            payments: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true } },
+          },
+        });
+        if (live) {
+          staleDecision = evaluateStaleSuppression(eventType, {
+            status: live.status,
+            paymentState: live.paymentState,
+            paymentStatus: live.payments[0]?.status ?? null,
+          });
+        } else {
+          staleDecision = evaluateStaleSuppression(eventType, {
+            status: order.status,
+            paymentState: order.paymentState,
+            paymentStatus: order.payment?.status ?? null,
+          });
+        }
+      } catch {
+        staleDecision = evaluateStaleSuppression(eventType, {
+          status: order.status,
+          paymentState: order.paymentState,
+          paymentStatus: order.payment?.status ?? null,
+        });
+      }
+    }
 
     const rendered = renderNotificationTemplates({
       eventType,
@@ -673,6 +1167,21 @@ export class NotificationService {
     const results: OrderNotificationRecord[] = [];
     const suffix = options?.idempotencySuffix ? `:${options.idempotencySuffix}` : '';
 
+    // Pre-generate final PDF receipt once if email is queued for a final-bill milestone
+    let cachedPdfAttachment: EmailAttachmentPayload | null = null;
+    if (
+      !staleDecision.suppressed &&
+      channels.includes('EMAIL') &&
+      customerEmail &&
+      shouldAttachReceiptPdf(eventType, order.paymentMethod)
+    ) {
+      cachedPdfAttachment = await this.buildReceiptPdfAttachment(
+        order.orderNumber,
+        eventType,
+        order.paymentMethod
+      );
+    }
+
     for (const channel of channels) {
       const idempotencyKey = `notif:${order.orderNumber}:${eventType}:${channel}${suffix}`;
 
@@ -681,7 +1190,7 @@ export class NotificationService {
           const existing = await prisma.notificationDelivery.findUnique({
             where: { idempotencyKey },
           });
-          if (existing) {
+          if (existing && existing.status !== 'PENDING' && existing.status !== 'RETRY_PENDING') {
             results.push({
               id: existing.id,
               channel: existing.channel as NotificationChannel,
@@ -692,7 +1201,11 @@ export class NotificationService {
               providerMessageId: existing.providerMessageId,
               messagePreview: existing.payloadPreview || rendered.payloadPreview,
               errorMessage: existing.errorMessage,
+              suppressedReason: existing.suppressedReason,
+              hasPdfAttachment: existing.hasPdfAttachment,
               attemptCount: existing.attemptCount,
+              attempts: existing.attempts,
+              maxAttempts: existing.maxAttempts,
               whatsappShareUrl:
                 channel === 'WHATSAPP' && phoneDigits
                   ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(rendered.whatsappMessage)}`
@@ -706,14 +1219,39 @@ export class NotificationService {
         }
       }
 
+      if (staleDecision.suppressed) {
+        const recipient = channel === 'EMAIL' ? customerEmail : phoneDigits;
+        if (!recipient) continue;
+        results.push(
+          await this.persistDelivery({
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            channel,
+            eventType,
+            recipient,
+            status: 'SUPPRESSED_STALE',
+            provider: 'STALE_GUARD',
+            idempotencyKey,
+            payloadPreview: `[Suppressed stale] ${rendered.emailSubject}`,
+            suppressedReason: staleDecision.reason || 'Superseded by newer order state.',
+            forceResend: options?.forceResend,
+          })
+        );
+        continue;
+      }
+
       if (channel === 'EMAIL') {
         if (!customerEmail) continue;
-        const emailResult = await this.sendEmailAdapter({
+        const emailResult = await this.sendRawTransactionalEmail({
           to: customerEmail,
           subject: rendered.emailSubject,
           html: rendered.emailHtml,
           text: rendered.emailText,
+          attachments: cachedPdfAttachment ? [cachedPdfAttachment] : undefined,
         });
+        const attNote = cachedPdfAttachment
+          ? ` [PDF: ${cachedPdfAttachment.filename}, ${cachedPdfAttachment.content.byteLength}B]`
+          : '';
         results.push(
           await this.persistDelivery({
             orderId: order.id,
@@ -727,8 +1265,10 @@ export class NotificationService {
             idempotencyKey,
             payloadPreview: `${rendered.emailSubject}${
               claimedUtr || verifiedTxId ? ` (Ref ${maskUtrLast4(verifiedTxId || claimedUtr)})` : ''
-            } | ${rendered.safeTrackUrl}`,
+            }${attNote} | ${rendered.safeTrackUrl}`,
             errorMessage: emailResult.errorMessage,
+            suppressedReason: emailResult.suppressedReason,
+            hasPdfAttachment: Boolean(cachedPdfAttachment),
             forceResend: options?.forceResend,
           })
         );
@@ -807,8 +1347,190 @@ export class NotificationService {
   }
 
   /**
+   * Race-safe PostgreSQL outbox worker using `FOR UPDATE SKIP LOCKED`.
+   * Re-checks live order state for stale suppression, skips suppressed bounced addresses,
+   * attaches frozen Part A PDF receipts on final-bill milestones, applies exponential backoff
+   * (2m -> 10m -> 30m), dead-letters after maxAttempts, and records worker heartbeat.
+   */
+  static async processPendingOutboxBatch(opts?: {
+    limit?: number;
+    orderNumber?: string;
+    recordHeartbeat?: boolean;
+  }): Promise<{
+    claimed: number;
+    sent: number;
+    captured: number;
+    skipped: number;
+    suppressedStale: number;
+    bounced: number;
+    retried: number;
+    failed: number;
+  }> {
+    const limit = Math.max(1, Math.min(50, opts?.limit ?? 20));
+    const stats = {
+      claimed: 0,
+      sent: 0,
+      captured: 0,
+      skipped: 0,
+      suppressedStale: 0,
+      bounced: 0,
+      retried: 0,
+      failed: 0,
+    };
+
+    const claimedIds = await prisma.$transaction(async (tx) => {
+      const rows = opts?.orderNumber
+        ? await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT "id" FROM "notification_deliveries"
+            WHERE (
+              "status" IN ('PENDING', 'RETRY_PENDING')
+              OR ("status" = 'PROCESSING_CLAIM' AND "last_attempt_at" < NOW() - INTERVAL '5 minutes')
+            )
+              AND "order_number" = ${opts.orderNumber}
+              AND ("next_retry_at" IS NULL OR "next_retry_at" <= NOW())
+              AND "attempts" < "max_attempts"
+            ORDER BY "created_at" ASC
+            LIMIT ${limit}
+            FOR UPDATE SKIP LOCKED
+          `
+        : await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT "id" FROM "notification_deliveries"
+            WHERE (
+              "status" IN ('PENDING', 'RETRY_PENDING')
+              OR ("status" = 'PROCESSING_CLAIM' AND "last_attempt_at" < NOW() - INTERVAL '5 minutes')
+            )
+              AND ("next_retry_at" IS NULL OR "next_retry_at" <= NOW())
+              AND "attempts" < "max_attempts"
+            ORDER BY "created_at" ASC
+            LIMIT ${limit}
+            FOR UPDATE SKIP LOCKED
+          `;
+
+      if (rows.length === 0) return [] as string[];
+      const ids = rows.map((r) => r.id);
+      await tx.notificationDelivery.updateMany({
+        where: { id: { in: ids } },
+        data: {
+          status: 'PROCESSING_CLAIM',
+          lastAttemptAt: new Date(),
+        },
+      });
+      return ids;
+    });
+
+    stats.claimed = claimedIds.length;
+
+    const { OrderService } = await import('./order-service');
+    for (const id of claimedIds) {
+      const row = await prisma.notificationDelivery.findUnique({ where: { id } });
+      if (!row) continue;
+
+      try {
+        const order = await OrderService.getOrder(row.orderNumber);
+        if (!order) {
+          await prisma.notificationDelivery.update({
+            where: { id: row.id },
+            data: {
+              status: 'SUPPRESSED_STALE',
+              suppressedReason: 'Order no longer exists.',
+              provider: 'STALE_GUARD',
+              nextRetryAt: null,
+            },
+          });
+          stats.suppressedStale++;
+          continue;
+        }
+
+        const results = await this.dispatchLifecycleNotification(
+          row.eventType as NotificationEventType,
+          order,
+          {
+            channels: [row.channel as NotificationChannel],
+            forceResend: true,
+            idempotencySuffix: row.idempotencyKey.startsWith(
+              `notif:${row.orderNumber}:${row.eventType}:${row.channel}:`
+            )
+              ? row.idempotencyKey.slice(
+                  `notif:${row.orderNumber}:${row.eventType}:${row.channel}:`.length
+                )
+              : undefined,
+          }
+        );
+
+        const r = results[0];
+        if (!r) {
+          await prisma.notificationDelivery.update({
+            where: { id: row.id },
+            data: {
+              status: 'SUPPRESSED_STALE',
+              suppressedReason: 'Recipient contact missing at send time.',
+              nextRetryAt: null,
+            },
+          });
+          stats.suppressedStale++;
+        } else if (r.status === 'SENT') stats.sent++;
+        else if (r.status === 'TEST_CAPTURED') stats.captured++;
+        else if (r.status === 'SUPPRESSED_STALE') stats.suppressedStale++;
+        else if (r.status === 'BOUNCED') stats.bounced++;
+        else if (r.status === 'SKIPPED_UNCONFIGURED') stats.skipped++;
+        else if (r.status === 'FAILED') {
+          const fresh = await prisma.notificationDelivery.findUnique({
+            where: { id: row.id },
+            select: { status: true },
+          });
+          if (fresh?.status === 'RETRY_PENDING') stats.retried++;
+          else stats.failed++;
+        }
+      } catch (err) {
+        const nextAttempts = row.attempts + 1;
+        const deadLetter = nextAttempts >= row.maxAttempts;
+        await prisma.notificationDelivery
+          .update({
+            where: { id: row.id },
+            data: {
+              status: deadLetter ? 'FAILED' : 'RETRY_PENDING',
+              attempts: nextAttempts,
+              attemptCount: { increment: 1 },
+              errorMessage: redactSensitiveText(
+                err instanceof Error ? err.message : 'Outbox worker error'
+              ),
+              nextRetryAt: deadLetter
+                ? null
+                : new Date(Date.now() + computeOutboxRetryDelayMs(nextAttempts)),
+            },
+          })
+          .catch(() => {});
+        if (deadLetter) stats.failed++;
+        else stats.retried++;
+      }
+    }
+
+    if (opts?.recordHeartbeat !== false) {
+      await prisma.systemHeartbeat
+        .upsert({
+          where: { jobName: 'process-notifications' },
+          update: {
+            lastRunAt: new Date(),
+            lastStatus: stats.failed > 0 ? 'WARN' : 'OK',
+            processedCount: stats.claimed,
+            meta: stats as unknown as Prisma.InputJsonValue,
+          },
+          create: {
+            jobName: 'process-notifications',
+            lastRunAt: new Date(),
+            lastStatus: stats.failed > 0 ? 'WARN' : 'OK',
+            processedCount: stats.claimed,
+            meta: stats as unknown as Prisma.InputJsonValue,
+          },
+        })
+        .catch(() => {});
+    }
+
+    return stats;
+  }
+
+  /**
    * Backwards-compatible order confirmation router.
-   * Crucially distinguishes unpaid UPI pending vs COD/verified confirmed so an unpaid UPI order is NEVER labelled "Confirmed".
    */
   static async sendOrderConfirmationNotifications(
     order: NotificationOrderPayload
@@ -857,9 +1579,6 @@ export class NotificationService {
     return this.dispatchLifecycleNotification('DELIVERY_CARE_REVIEW', order);
   }
 
-  /**
-   * Builds a safe manual 1-Tap WhatsApp URL for studio operators (₹0 fallback when Meta Cloud API is unconfigured).
-   */
   static async buildManualWhatsappUrlForEvent(
     rawEvent: NotificationEventType | string,
     order: NotificationOrderPayload,
@@ -903,9 +1622,6 @@ export class NotificationService {
     };
   }
 
-  /**
-   * Retrieves notification deliveries from `notification_deliveries` merged cleanly with legacy `ORDER_NOTIFICATION` audit logs.
-   */
   static async getOrderNotificationLogs(orderIdOrNumber: string): Promise<OrderNotificationRecord[]> {
     const records: OrderNotificationRecord[] = [];
     const seenKeys = new Set<string>();
@@ -921,9 +1637,7 @@ export class NotificationService {
 
       for (const row of deliveries) {
         const key = `${row.eventType}_${row.channel}`;
-        if (!seenKeys.has(key)) {
-          seenKeys.add(key);
-        }
+        seenKeys.add(key);
         const waShareUrl =
           row.channel === 'WHATSAPP' && row.recipient
             ? `https://wa.me/${this.cleanPhone(row.recipient) || row.recipient}?text=${encodeURIComponent(
@@ -940,13 +1654,18 @@ export class NotificationService {
           providerMessageId: row.providerMessageId,
           messagePreview: redactSensitiveText(row.payloadPreview || ''),
           errorMessage: row.errorMessage,
+          suppressedReason: row.suppressedReason,
+          hasPdfAttachment: row.hasPdfAttachment,
           attemptCount: row.attemptCount,
+          attempts: row.attempts,
+          maxAttempts: row.maxAttempts,
+          nextRetryAt: row.nextRetryAt ? row.nextRetryAt.toISOString() : null,
           whatsappShareUrl: waShareUrl,
           sentAt: (row.sentAt || row.createdAt).toISOString(),
         });
       }
     } catch {
-      // Non-blocking fallback to legacy logs
+      // Non-blocking fallback
     }
 
     try {
@@ -972,6 +1691,10 @@ export class NotificationService {
                 ? 'SENT'
                 : val.status === 'FAILED'
                 ? 'FAILED'
+                : val.status === 'BOUNCED'
+                ? 'BOUNCED'
+                : val.status === 'SUPPRESSED_STALE'
+                ? 'SUPPRESSED_STALE'
                 : val.status === 'SKIPPED_UNCONFIGURED'
                 ? 'SKIPPED_UNCONFIGURED'
                 : 'QUEUED';

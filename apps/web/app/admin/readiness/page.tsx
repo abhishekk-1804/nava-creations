@@ -5,6 +5,7 @@ import path from 'node:path';
 import { prisma } from '@nava/db';
 import { requireAdminPageSession } from '@/lib/admin-page-guard';
 import { SettingsService, isBankTransferConfigured } from '@/lib/settings-service';
+import { NotificationService } from '@/lib/notification-service';
 import { getImageStorageStatus } from '@/lib/image-storage';
 import { isPlaceholderContactEmail, isPlaceholderContactPhone } from '@/lib/format-utils';
 import { isIsolatedTestGate } from '@/lib/env-validator';
@@ -37,6 +38,8 @@ export default async function AdminReadinessPage() {
   let missingCostCount = 0;
   let twoFaEnabledCount = 0;
   let cronHasRun = false;
+  let outboxHeartbeatAt: Date | null = null;
+  let outboxHeartbeatStatus: string | null = null;
 
   try {
     await prisma.$queryRaw`SELECT 1`;
@@ -50,6 +53,7 @@ export default async function AdminReadinessPage() {
       noCost,
       twoFaCount,
       cronLog,
+      heartbeatRow,
     ] = await Promise.all([
       prisma.order.count({ where: { isTestOrder: true } }),
       prisma.product.count({ where: { isTest: true } }),
@@ -80,6 +84,10 @@ export default async function AdminReadinessPage() {
         where: { action: { in: ['CRON_RESERVATION_SWEEP', 'CRON_DAILY_SUMMARY'] } },
         select: { id: true },
       }),
+      prisma.systemHeartbeat.findUnique({
+        where: { jobName: 'process-notifications' },
+        select: { lastRunAt: true, lastStatus: true },
+      }),
     ]);
 
     testOrdersCount = tOrders;
@@ -89,11 +97,19 @@ export default async function AdminReadinessPage() {
     missingCostCount = noCost;
     twoFaEnabledCount = twoFaCount;
     cronHasRun = Boolean(cronLog);
+    outboxHeartbeatAt = heartbeatRow?.lastRunAt ?? null;
+    outboxHeartbeatStatus = heartbeatRow?.lastStatus ?? null;
   } catch {
     dbOk = false;
   }
 
-  const emailConfigured = Boolean(process.env.RESEND_API_KEY);
+  const msgCfg = NotificationService.getChannelConfigurationStatus();
+  const emailConfigured = msgCfg.emailConfigured;
+  const anyOtpChannelConfigured =
+    msgCfg.dltSmsConfigured || msgCfg.whatsappCloudConfigured || msgCfg.emailConfigured;
+  const workerHealthy = Boolean(
+    outboxHeartbeatAt && Date.now() - outboxHeartbeatAt.getTime() <= 15 * 60 * 1000
+  );
   const upiOk = Boolean(settings.upiVpa && !/test|example/i.test(settings.upiVpa));
   const bankConfigured = isBankTransferConfigured(settings);
   const bankPartial = Boolean(
@@ -157,6 +173,34 @@ export default async function AdminReadinessPage() {
           : 'Production image storage (R2 / S3) is not configured.',
       fixHref: '/admin/system',
       fixLabel: 'Review Storage Config',
+    },
+    {
+      id: 'otp-delivery',
+      label: 'Live OTP Delivery Channel (SMS / WhatsApp / Email)',
+      status: anyOtpChannelConfigured ? 'PASS' : 'FAIL',
+      detail: anyOtpChannelConfigured
+        ? `OTP fallback active via ${[
+            msgCfg.dltSmsConfigured ? `SMS (${msgCfg.smsProvider})` : null,
+            msgCfg.whatsappCloudConfigured ? 'WhatsApp Cloud' : null,
+            msgCfg.emailConfigured ? `Email (${msgCfg.emailProvider})` : null,
+          ]
+            .filter(Boolean)
+            .join(', ')}.`
+        : 'No live OTP channel (SMS, WhatsApp, or Email) is configured — customers could get stuck on /track and COD verification.',
+      fixHref: '/admin/settings',
+      fixLabel: 'Configure Messaging',
+    },
+    {
+      id: 'outbox-worker',
+      label: 'Notification Outbox Worker Heartbeat (15m)',
+      status: workerHealthy ? 'PASS' : 'WARN',
+      detail: workerHealthy && outboxHeartbeatAt
+        ? `Last run ${outboxHeartbeatAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST (${outboxHeartbeatStatus || 'OK'}).`
+        : outboxHeartbeatAt
+        ? `Outbox worker stale (last ran ${outboxHeartbeatAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST). Schedule /api/cron/process-notifications every 1–5 min.`
+        : 'Outbox worker has not recorded a run yet. Schedule POST /api/cron/process-notifications every 1–5 min.',
+      fixHref: '/admin/system',
+      fixLabel: 'Check Worker Health',
     },
     {
       id: 'alerts',

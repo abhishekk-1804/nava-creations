@@ -1,4 +1,5 @@
 import React from 'react';
+import { prisma } from '@nava/db';
 import { OrderService } from '@/lib/order-service';
 import { SettingsService } from '@/lib/settings-service';
 import { authorizeOrderPageRender } from '@/lib/order-access';
@@ -38,12 +39,27 @@ export default async function OrderTrackingPage({ params, searchParams }: OrderP
   const { guestAccessToken: _stripToken, ...sanitized } = order;
   const serializableOrder = JSON.parse(JSON.stringify(sanitized));
   const settings = await SettingsService.getSettings();
+  const latestEmailDelivery = await prisma.notificationDelivery
+    .findFirst({
+      where: {
+        OR: [{ orderId: order.id }, { orderNumber: order.orderNumber }],
+        channel: 'EMAIL',
+        status: { not: 'SUPPRESSED_STALE' },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { status: true, recipient: true },
+    })
+    .catch(() => null);
+  const emailBounced = latestEmailDelivery?.status === 'BOUNCED';
+  const bouncedEmailAddress = emailBounced ? latestEmailDelivery?.recipient || null : null;
 
   return (
     <OrderDetailClient
       orderNumber={order.orderNumber}
       initialOrder={serializableOrder}
       signedToken={access.actorType === 'signed_link' ? queryToken : null}
+      initialEmailBounced={emailBounced}
+      initialBouncedEmail={bouncedEmailAddress}
       studioSettings={{
         standardLeadTimeDays: settings.standardLeadTimeDays,
         underReviewEtaText: settings.underReviewEtaText,

@@ -124,7 +124,7 @@ async function verifyTaskB2() {
   // -------------------------------------------------------------------------
   console.log('\n--- 4. anon & authenticated Role Isolation Assertions ---');
   // Both roles are tested via SET ROLE in an unprivileged session
-  const tablesToTest = ['orders', 'payments', 'users', 'quotes', 'quote_items', 'saree_uploads', 'guest_order_capabilities', 'notification_deliveries', 'bangle_size_profiles', 'wishlist_items', 'order_documents', 'invoice_sequences'];
+  const tablesToTest = ['orders', 'payments', 'users', 'quotes', 'quote_items', 'saree_uploads', 'guest_order_capabilities', 'notification_deliveries', 'bangle_size_profiles', 'wishlist_items', 'order_documents', 'invoice_sequences', 'email_suppressions', 'system_heartbeats'];
   for (const table of tablesToTest) {
     const anonRes = expectFailure('postgres', adminPassword, `SET ROLE anon; SELECT * FROM public.${table};`, 'permission denied');
     console.log(`[PASS] anon denied on "${table}": "${anonRes.detail.split('\n')[0]}"`);

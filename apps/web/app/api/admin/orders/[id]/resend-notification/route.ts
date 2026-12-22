@@ -23,13 +23,18 @@ function inferEventForOrder(order: {
   if (status === 'DELIVERED') return 'ORDER_DELIVERED';
   if (status === 'SHIPPED' || status === 'OUT_FOR_DELIVERY') return 'ORDER_DISPATCHED';
   if (status === 'CANCELLED') return 'ORDER_CANCELLED';
-  if (status === 'AWAITING_PAYMENT_VERIFICATION' || paymentState === 'under_review') {
+  if (paymentState === 'under_review') {
     return 'PAYMENT_UTR_SUBMITTED';
   }
   if (method === 'COD' && (status === 'PAYMENT_CONFIRMED' || status === 'PROCESSING' || status === 'CONFIRMED')) {
     return 'ORDER_CREATED_COD_CONFIRMED';
   }
-  if ((status === 'PENDING_PAYMENT' || status === 'PAYMENT_PENDING') && paymentState !== 'paid') {
+  if (
+    (status === 'PENDING_PAYMENT' ||
+      status === 'PAYMENT_PENDING' ||
+      status === 'AWAITING_PAYMENT_VERIFICATION') &&
+    paymentState !== 'paid'
+  ) {
     return 'ORDER_CREATED_UPI_PENDING';
   }
   return 'PAYMENT_VERIFIED_CONFIRMED';
@@ -121,11 +126,14 @@ export async function POST(
 
   const logs = await NotificationService.getOrderNotificationLogs(order.orderNumber);
   const sentCount = dispatched.filter((d) => d.status === 'SENT').length;
+  const capturedCount = dispatched.filter((d) => d.status === 'TEST_CAPTURED').length;
   const skippedCount = dispatched.filter((d) => d.status === 'SKIPPED_UNCONFIGURED').length;
 
   let summaryMessage = 'No customer email or phone number was available for that channel.';
   if (sentCount > 0) {
     summaryMessage = `Notification dispatched (${sentCount} sent).`;
+  } else if (capturedCount > 0) {
+    summaryMessage = `Captured safely in isolated test mode (${capturedCount} captured; no live email sent).`;
   } else if (skippedCount > 0) {
     summaryMessage =
       'Messaging provider is not configured in environment variables (recorded honestly as Not Configured — preview saved).';

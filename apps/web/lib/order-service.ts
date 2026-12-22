@@ -1078,6 +1078,16 @@ export class OrderService {
         });
         orderDto.guestAccessToken = rawCapabilityToken;
 
+        // Same-transaction durable outbox insert (zero lost messages on crash between commit & send)
+        const { NotificationService: OutboxNotif } = await import('./notification-service');
+        await OutboxNotif.enqueueOutboxInTx(
+          tx,
+          isFullyPaidByWallet || orderDto.paymentMethod === 'COD'
+            ? 'ORDER_CREATED_COD_CONFIRMED'
+            : 'ORDER_CREATED_UPI_PENDING',
+          orderDto
+        );
+
         // Sync local memory cache for immediate queries
         memoryOrders.set(orderDto.orderNumber, orderDto);
 
@@ -1091,13 +1101,9 @@ export class OrderService {
 
     try {
       const { NotificationService } = await import('./notification-service');
-      if (isFullyPaidByWallet || createdOrderDto.paymentMethod === 'COD') {
-        await NotificationService.dispatchLifecycleNotification('ORDER_CREATED_COD_CONFIRMED', createdOrderDto);
-      } else {
-        await NotificationService.dispatchLifecycleNotification('ORDER_CREATED_UPI_PENDING', createdOrderDto);
-      }
+      NotificationService.scheduleImmediateOutboxFlush(createdOrderDto.orderNumber);
     } catch (_notifErr) {
-      console.warn('[OrderService:createOrder] Non-blocking notification error:', _notifErr);
+      console.warn('[OrderService:createOrder] Non-blocking notification schedule error:', _notifErr);
     }
 
     return createdOrderDto;
@@ -1692,6 +1698,11 @@ export class OrderService {
             },
           },
         });
+
+        const { NotificationService: OutboxNotif } = await import('./notification-service');
+        await OutboxNotif.enqueueOutboxInTx(tx, 'PAYMENT_UTR_SUBMITTED', order, {
+          idempotencySuffix: normUtr.slice(-4),
+        });
       });
     } else if (process.env.NODE_ENV === 'production') {
       throw new Error('Database service is unavailable.');
@@ -1715,11 +1726,9 @@ export class OrderService {
 
     try {
       const { NotificationService } = await import('./notification-service');
-      await NotificationService.dispatchLifecycleNotification('PAYMENT_UTR_SUBMITTED', order, {
-        idempotencySuffix: normUtr.slice(-4),
-      });
+      NotificationService.scheduleImmediateOutboxFlush(order.orderNumber);
     } catch (_notifErr) {
-      // Non-blocking notification dispatch
+      // Non-blocking notification flush
     }
 
     return order;
@@ -2033,6 +2042,14 @@ export class OrderService {
             },
           },
         });
+
+        if (finalPaymentState === 'paid') {
+          const { NotificationService: OutboxNotif } = await import('./notification-service');
+          await OutboxNotif.enqueueOutboxInTx(tx, 'PAYMENT_VERIFIED_CONFIRMED', order);
+          if (finalOrderStatus === 'SHIPPED' || finalOrderStatus === 'OUT_FOR_DELIVERY' || order.payment?.courierAwb) {
+            await OutboxNotif.enqueueOutboxInTx(tx, 'ORDER_DISPATCHED', order);
+          }
+        }
       });
     } catch (error: any) {
       // Map Prisma unique constraint violation (duplicate verifiedTransactionId) to ConflictError
@@ -2091,10 +2108,7 @@ export class OrderService {
     try {
       if (finalPaymentState === 'paid') {
         const { NotificationService } = await import('./notification-service');
-        await NotificationService.dispatchLifecycleNotification('PAYMENT_VERIFIED_CONFIRMED', order);
-        if (order.status === 'SHIPPED' || order.status === 'OUT_FOR_DELIVERY' || order.payment?.courierAwb) {
-          await NotificationService.dispatchLifecycleNotification('ORDER_DISPATCHED', order);
-        }
+        NotificationService.scheduleImmediateOutboxFlush(order.orderNumber);
       }
       // Note: Cashback & referral rewards are intentionally deferred until DELIVERED + returnWindowDays.
     } catch (_notifErr) {}
@@ -2232,6 +2246,11 @@ export class OrderService {
           },
         },
       });
+
+      const { NotificationService: OutboxNotif } = await import('./notification-service');
+      const txTargetEvent =
+        input.eventType || (order.payment?.claimedUtr ? 'PAYMENT_REJECTED' : 'ORDER_CANCELLED');
+      await OutboxNotif.enqueueOutboxInTx(tx, txTargetEvent, order);
     });
 
     if (order.payment?.claimedUtr) {
@@ -2264,14 +2283,9 @@ export class OrderService {
 
     try {
       const { NotificationService } = await import('./notification-service');
-      const targetEvent =
-        input.eventType || (order.payment?.claimedUtr ? 'PAYMENT_REJECTED' : 'ORDER_CANCELLED');
-      await NotificationService.dispatchLifecycleNotification(targetEvent, order, {
-        reason: cleanReason,
-        hasSubmittedPaymentProof: Boolean(order.payment?.claimedUtr || order.payment?.verifiedTransactionId),
-      });
+      NotificationService.scheduleImmediateOutboxFlush(order.orderNumber);
     } catch (_notifErr) {
-      // Non-blocking notification dispatch
+      // Non-blocking notification flush
     }
 
     return order;
@@ -2354,36 +2368,49 @@ export class OrderService {
 
     if (isDatabaseAvailable()) {
       try {
-        await prisma.order.update({
-          where: { orderNumber },
-          data: {
-            status: newStatus,
-            paymentState: nextLifecycleState,
-            rtoAwb: metadata?.rtoAwb || undefined,
-          },
-        });
-
-        if (metadata?.courierAwb) {
-          await prisma.payment.updateMany({
-            where: { orderId: order.id },
-            data: { courierAwb: metadata.courierAwb },
-          });
-        }
-
-        if (newStatus === 'DELIVERED') {
-          await prisma.auditLog.create({
+        await prisma.$transaction(async (tx) => {
+          await tx.order.update({
+            where: { orderNumber },
             data: {
-              userId: null,
-              action: 'ORDER_DELIVERED',
-              entity: 'Order',
-              entityId: order.id,
-              newValues: {
-                orderNumber: order.orderNumber,
-                deliveredAt: new Date().toISOString(),
-              },
+              status: newStatus,
+              paymentState: nextLifecycleState,
+              rtoAwb: metadata?.rtoAwb || undefined,
             },
           });
-        }
+
+          if (metadata?.courierAwb) {
+            await tx.payment.updateMany({
+              where: { orderId: order.id },
+              data: { courierAwb: metadata.courierAwb },
+            });
+          }
+
+          if (newStatus === 'DELIVERED') {
+            await tx.auditLog.create({
+              data: {
+                userId: null,
+                action: 'ORDER_DELIVERED',
+                entity: 'Order',
+                entityId: order.id,
+                newValues: {
+                  orderNumber: order.orderNumber,
+                  deliveredAt: new Date().toISOString(),
+                },
+              },
+            });
+          }
+
+          const { NotificationService: OutboxNotif } = await import('./notification-service');
+          if (newStatus === 'PAYMENT_CONFIRMED') {
+            await OutboxNotif.enqueueOutboxInTx(tx, 'PAYMENT_VERIFIED_CONFIRMED', order);
+          } else if (newStatus === 'SHIPPED' || newStatus === 'OUT_FOR_DELIVERY' || Boolean(metadata?.courierAwb)) {
+            await OutboxNotif.enqueueOutboxInTx(tx, 'ORDER_DISPATCHED', order);
+          } else if (newStatus === 'DELIVERED') {
+            await OutboxNotif.enqueueOutboxInTx(tx, 'ORDER_DELIVERED', order);
+          } else if (newStatus === 'CANCELLED') {
+            await OutboxNotif.enqueueOutboxInTx(tx, 'ORDER_CANCELLED', order);
+          }
+        });
       } catch (err: unknown) {
         console.error('[OrderService:updateOrderStatus] Database query failed:', err instanceof Error ? err.message : String(err));
         if (process.env.NODE_ENV === 'production') {
@@ -2415,15 +2442,7 @@ export class OrderService {
 
     try {
       const { NotificationService } = await import('./notification-service');
-      if (newStatus === 'PAYMENT_CONFIRMED') {
-        await NotificationService.dispatchLifecycleNotification('PAYMENT_VERIFIED_CONFIRMED', order);
-      } else if (newStatus === 'SHIPPED' || newStatus === 'OUT_FOR_DELIVERY' || Boolean(metadata?.courierAwb)) {
-        await NotificationService.dispatchLifecycleNotification('ORDER_DISPATCHED', order);
-      } else if (newStatus === 'DELIVERED') {
-        await NotificationService.dispatchLifecycleNotification('ORDER_DELIVERED', order);
-      } else if (newStatus === 'CANCELLED') {
-        await NotificationService.dispatchLifecycleNotification('ORDER_CANCELLED', order);
-      }
+      NotificationService.scheduleImmediateOutboxFlush(order.orderNumber);
       // Note: Cashback & referral rewards are intentionally deferred until DELIVERED + returnWindowDays.
     } catch (_notifErr) {}
 

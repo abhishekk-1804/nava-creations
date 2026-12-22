@@ -1220,13 +1220,20 @@ model NotificationDelivery {
   channel           String
   eventType         String    @map("event_type")
   recipient         String
+  recipientType     String    @default("CUSTOMER") @map("recipient_type")
   status            String
   provider          String?
   providerMessageId String?   @map("provider_message_id")
   idempotencyKey    String    @unique @map("idempotency_key")
   payloadPreview    String?   @map("payload_preview")
   errorMessage      String?   @map("error_message")
+  suppressedReason  String?   @map("suppressed_reason")
+  hasPdfAttachment  Boolean   @default(false) @map("has_pdf_attachment")
   attemptCount      Int       @default(1) @map("attempt_count")
+  attempts          Int       @default(0)
+  maxAttempts       Int       @default(3) @map("max_attempts")
+  nextRetryAt       DateTime? @map("next_retry_at")
+  lastAttemptAt     DateTime? @map("last_attempt_at")
   sentAt            DateTime? @map("sent_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
@@ -1237,7 +1244,33 @@ model NotificationDelivery {
   @@index([orderNumber, createdAt])
   @@index([eventType, channel])
   @@index([status])
+  @@index([status, nextRetryAt])
   @@map("notification_deliveries")
+}
+
+model EmailSuppression {
+  email       String   @id
+  reason      String
+  provider    String
+  eventId     String?  @map("event_id")
+  suppressed  Boolean  @default(true)
+  lastEventAt DateTime @default(now()) @map("last_event_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([suppressed])
+  @@map("email_suppressions")
+}
+
+model SystemHeartbeat {
+  jobName        String   @id @map("job_name")
+  lastRunAt      DateTime @default(now()) @map("last_run_at")
+  lastStatus     String   @default("OK") @map("last_status")
+  processedCount Int      @default(0) @map("processed_count")
+  meta           Json?
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("system_heartbeats")
 }
 
 // -----------------------------------------------------------------------------

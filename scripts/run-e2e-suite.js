@@ -90,6 +90,8 @@ async function main() {
   const testOnlySigningSecret = `test-only-e2e-sign-${crypto.randomBytes(24).toString('hex')}`;
   const testOnlyCronSecret = `test-only-e2e-cron-${crypto.randomBytes(24).toString('hex')}`;
   const testOnlyWebhookSecret = `test-only-e2e-webhook-${crypto.randomBytes(24).toString('hex')}`;
+  const testOnlyResendWebhookSecret = `whsec_${crypto.randomBytes(32).toString('base64')}`;
+  const testOnlyBrevoWebhookSecret = `test-only-e2e-brevo-${crypto.randomBytes(24).toString('hex')}`;
 
   const sharedTestEnv = {
     DATABASE_URL: env.DATABASE_URL,
@@ -98,6 +100,16 @@ async function main() {
     SESSION_SIGNING_SECRET: testOnlySigningSecret,
     CRON_SECRET: testOnlyCronSecret,
     UPI_WEBHOOK_SECRET: testOnlyWebhookSecret,
+    RESEND_WEBHOOK_SECRET: testOnlyResendWebhookSecret,
+    BREVO_WEBHOOK_SECRET: testOnlyBrevoWebhookSecret,
+    RESEND_API_KEY: '',
+    BREVO_API_KEY: '',
+    SMTP_HOST: '',
+    SMTP_USER: '',
+    SMTP_PASS: '',
+    WHATSAPP_CLOUD_ACCESS_TOKEN: '',
+    WHATSAPP_CLOUD_TOKEN: '',
+    SMS_API_KEY: '',
     MERCHANT_UPI_VPA: 'nava.creations@bharatpe',
     MERCHANT_ONBOARDING_APPROVED: 'true',
     MERCHANT_DISPLAY_NAME: 'NAVA CREATIONS',
@@ -114,6 +126,7 @@ async function main() {
     NODE_ENV: 'production',
     APP_ENV: 'test',
     ALLOW_TEST_MOCK_STORAGE: 'true',
+    ALLOW_TEST_NOTIFICATION_CAPTURE: 'true',
     PORT: '3000',
   };
 

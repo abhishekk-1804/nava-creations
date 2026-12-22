@@ -94,6 +94,8 @@ export async function POST(
             },
           },
         });
+        const { NotificationService: OutboxNotif } = await import('@/lib/notification-service');
+        await OutboxNotif.enqueueOutboxInTx(tx, 'CANCELLATION_REQUESTED', order);
       });
     }
 
@@ -109,12 +111,9 @@ export async function POST(
 
     try {
       const { NotificationService } = await import('@/lib/notification-service');
-      await NotificationService.dispatchLifecycleNotification('CANCELLATION_REQUESTED', order, {
-        reason: cleanReason,
-        hasSubmittedPaymentProof: Boolean(order.payment?.claimedUtr || order.payment?.verifiedTransactionId),
-      });
+      NotificationService.scheduleImmediateOutboxFlush(order.orderNumber);
     } catch {
-      // Non-blocking notification dispatch
+      // Cron sweeper guarantees retry
     }
 
     return NextResponse.json({

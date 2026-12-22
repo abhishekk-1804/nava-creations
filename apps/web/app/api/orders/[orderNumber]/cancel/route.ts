@@ -277,6 +277,8 @@ export async function POST(
             },
           },
         });
+
+        await NotificationService.enqueueOutboxInTx(tx, 'ORDER_CANCELLED', order);
       });
     }
 
@@ -325,30 +327,11 @@ export async function POST(
       }
     }
 
-    // 5. Automated Multi-Channel Cancellation Dispatch (SMS, WhatsApp, Email)
+    // 5. Trigger non-blocking outbox flush via Next.js after() (row is already durable in DB tx)
     try {
-      await NotificationService.sendOrderCancellationNotifications(
-        {
-          id: order.id,
-          orderNumber: order.orderNumber,
-          totalPaise: order.totalPaise,
-          customer: {
-            name: order.shippingAddress?.name,
-            phone: order.shippingAddress?.phone,
-            email: order.shippingAddress?.email,
-          },
-          shippingAddress: order.shippingAddress,
-          items: order.items.map((i) => ({
-            title: i.title,
-            quantity: i.quantity,
-            unitPricePaise: i.unitPricePaise || Math.round(i.totalPaise / i.quantity) || 0,
-            totalPaise: i.totalPaise || (i.unitPricePaise || 0) * i.quantity,
-          })),
-        },
-        reason
-      );
+      NotificationService.scheduleImmediateOutboxFlush(order.orderNumber);
     } catch {
-      // Non-blocking notification dispatch
+      // Cron sweeper guarantees retry
     }
 
     return NextResponse.json({

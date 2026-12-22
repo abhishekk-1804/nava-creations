@@ -1,16 +1,5 @@
-/**
- * Transactional Email Service (Resend Integration)
- * 
- * Manages transactional notifications (bridal enquiries, order confirmations).
- * Uses zero-dependency native fetch to https://api.resend.com/emails.
- * Respects sandbox environments and strictly prevents unsolicited email dispatch during tests.
- * 
- * Explicit Delivery Statuses:
- * - SIMULATED: Development/test mock log (no network calls, key unconfigured).
- * - ACCEPTED_BY_PROVIDER: HTTP 200 from Resend API (queued by provider, not proof of inbox delivery).
- * - FAILED: API error, network failure, or timeout.
- * - UNCONFIGURED: Provider credentials completely missing.
- */
+import { sanitizeEmailHeader } from '@nava/domain';
+import { NotificationService } from './notification-service';
 
 export interface EnquiryEmailPayload {
   enquiryNumber: string;
@@ -33,33 +22,30 @@ export interface EmailDispatchResult {
   error?: string;
 }
 
+function escapeHtml(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Thin compatibility wrapper unifying bridal enquiry email dispatch onto NotificationService.
+ */
 export class EmailService {
-  /**
-   * Checks whether a genuine Resend API key is configured.
-   */
   static isConfigured(): boolean {
-    const key = process.env.RESEND_API_KEY;
-    return Boolean(
-      key &&
-      key.trim() !== '' &&
-      !key.includes('placeholder') &&
-      key.startsWith('re_')
-    );
+    if (NotificationService.isCaptureModeActive()) {
+      return false;
+    }
+    return NotificationService.getChannelConfigurationStatus().emailConfigured;
   }
 
-  /**
-   * Sends or simulates bridal consultation enquiry notification to the atelier.
-   */
   static async sendEnquiryNotification(
     enquiry: EnquiryEmailPayload
   ): Promise<EmailDispatchResult> {
-    const isConfigured = this.isConfigured();
-
-    // In test or unconfigured environments: simulate delivery safely without external network calls
-    if (!isConfigured) {
-      console.log(
-        `[EmailService:Simulated] Notification logged for Enquiry ${enquiry.enquiryNumber} (Customer: ${enquiry.customerName}, Phone: ${enquiry.customerPhone.slice(0, 4)}***)`
-      );
+    if (!this.isConfigured()) {
       return {
         success: true,
         status: 'SIMULATED',
@@ -67,78 +53,81 @@ export class EmailService {
       };
     }
 
-    const apiKey = process.env.RESEND_API_KEY!;
-    const fromAddress = process.env.EMAIL_FROM || 'NAVA Atelier <onboarding@resend.dev>';
-    const studioNotificationEmail =
-      process.env.STUDIO_NOTIFICATION_EMAIL || 'orders@navacreations.in';
+    const studioNotificationEmail = sanitizeEmailHeader(
+      process.env.STUDIO_NOTIFICATION_EMAIL || 'orders@navacreations.in',
+      160
+    );
+    const safeEnqNum = escapeHtml(String(enquiry.enquiryNumber || '').slice(0, 40));
+    const safeName = escapeHtml(String(enquiry.customerName || '').slice(0, 80));
+    const safePhone = escapeHtml(String(enquiry.customerPhone || '').slice(0, 30));
+    const safeEmail = enquiry.customerEmail ? escapeHtml(String(enquiry.customerEmail).slice(0, 120)) : '';
+    const safeEvent = escapeHtml(String(enquiry.eventType || '').slice(0, 80));
+    const safeDate = enquiry.eventDate ? escapeHtml(String(enquiry.eventDate).slice(0, 40)) : '';
+    const safeSize = escapeHtml(String(enquiry.bangleSize || 'Not specified').slice(0, 30));
+    const safeNotes = escapeHtml(String(enquiry.notes || '').slice(0, 1200));
+    const safeReceived = escapeHtml(String(enquiry.receivedAt || '').slice(0, 60));
 
     const emailHtml = `
-      <div style="font-family: serif; color: #1c1917; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e7e5e4; border-radius: 8px;">
+      <div style="font-family: Georgia, serif; color: #1c1917; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e7e5e4; border-radius: 8px;">
         <h2 style="color: #6d1a24; border-bottom: 2px solid #b89758; padding-bottom: 8px;">
-          Bespoke Bridal Enquiry: ${enquiry.enquiryNumber}
+          Bespoke Bridal Enquiry: ${safeEnqNum}
         </h2>
-        <p style="font-size: 14px; line-height: 1.6;">
-          A new bespoke bridal jewellery consultation request has been submitted through the NAVA CREATIONS online storefront.
-        </p>
         <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin: 20px 0;">
-          <tr style="border-bottom: 1px solid #f5f5f4;"><td style="padding: 8px; font-weight: bold;">Client Name</td><td style="padding: 8px;">${enquiry.customerName}</td></tr>
-          <tr style="border-bottom: 1px solid #f5f5f4;"><td style="padding: 8px; font-weight: bold;">Contact Phone</td><td style="padding: 8px;">${enquiry.customerPhone}</td></tr>
-          ${enquiry.customerEmail ? `<tr style="border-bottom: 1px solid #f5f5f4;"><td style="padding: 8px; font-weight: bold;">Email</td><td style="padding: 8px;">${enquiry.customerEmail}</td></tr>` : ''}
-          <tr style="border-bottom: 1px solid #f5f5f4;"><td style="padding: 8px; font-weight: bold;">Celebration Event</td><td style="padding: 8px;">${enquiry.eventType}</td></tr>
-          ${enquiry.eventDate ? `<tr style="border-bottom: 1px solid #f5f5f4;"><td style="padding: 8px; font-weight: bold;">Target Event Date</td><td style="padding: 8px;">${enquiry.eventDate}</td></tr>` : ''}
-          <tr style="border-bottom: 1px solid #f5f5f4;"><td style="padding: 8px; font-weight: bold;">Bangle Sizing</td><td style="padding: 8px;">${enquiry.bangleSize || 'Not specified'}</td></tr>
+          <tr style="border-bottom: 1px solid #f5f5f4;"><td style="padding: 8px; font-weight: bold;">Client Name</td><td style="padding: 8px;">${safeName}</td></tr>
+          <tr style="border-bottom: 1px solid #f5f5f4;"><td style="padding: 8px; font-weight: bold;">Contact Phone</td><td style="padding: 8px;">${safePhone}</td></tr>
+          ${safeEmail ? `<tr style="border-bottom: 1px solid #f5f5f4;"><td style="padding: 8px; font-weight: bold;">Email</td><td style="padding: 8px;">${safeEmail}</td></tr>` : ''}
+          <tr style="border-bottom: 1px solid #f5f5f4;"><td style="padding: 8px; font-weight: bold;">Celebration Event</td><td style="padding: 8px;">${safeEvent}</td></tr>
+          ${safeDate ? `<tr style="border-bottom: 1px solid #f5f5f4;"><td style="padding: 8px; font-weight: bold;">Target Event Date</td><td style="padding: 8px;">${safeDate}</td></tr>` : ''}
+          <tr style="border-bottom: 1px solid #f5f5f4;"><td style="padding: 8px; font-weight: bold;">Bangle Sizing</td><td style="padding: 8px;">${safeSize}</td></tr>
         </table>
         <div style="background-color: #fafaf9; border-left: 4px solid #6d1a24; padding: 12px 16px; margin: 20px 0;">
           <strong>Design &amp; Outfit Notes:</strong>
-          <p style="font-size: 13px; margin-top: 6px; white-space: pre-wrap;">${enquiry.notes}</p>
+          <p style="font-size: 13px; margin-top: 6px; white-space: pre-wrap;">${safeNotes}</p>
         </div>
         <p style="font-size: 11px; color: #78716c; margin-top: 24px;">
-          Received at: ${enquiry.receivedAt} IST &bull; Bengaluru Atelier Consultation Queue
+          Received at: ${safeReceived} IST &bull; Bengaluru Atelier Consultation Queue
         </p>
       </div>
     `;
 
-    try {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: [studioNotificationEmail],
-          subject: `[Bridal Enquiry] ${enquiry.customerName} - ${enquiry.eventType} (${enquiry.enquiryNumber})`,
-          html: emailHtml,
-        }),
-        signal: AbortSignal.timeout(6000),
-      });
+    const emailText = [
+      `Bespoke Bridal Enquiry: ${enquiry.enquiryNumber}`,
+      `Client: ${String(enquiry.customerName || '').slice(0, 80)}`,
+      `Phone: ${String(enquiry.customerPhone || '').slice(0, 30)}`,
+      enquiry.customerEmail ? `Email: ${String(enquiry.customerEmail).slice(0, 120)}` : null,
+      `Event: ${String(enquiry.eventType || '').slice(0, 80)}`,
+      enquiry.eventDate ? `Event Date: ${String(enquiry.eventDate).slice(0, 40)}` : null,
+      `Bangle Size: ${String(enquiry.bangleSize || 'Not specified').slice(0, 30)}`,
+      '',
+      String(enquiry.notes || '').slice(0, 1200),
+      '',
+      `Received: ${String(enquiry.receivedAt || '').slice(0, 60)} IST`,
+    ]
+      .filter((line): line is string => line !== null)
+      .join('\n');
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        const errMessage = errorData.message || `Resend API HTTP ${response.status}`;
-        console.error(`[EmailService] Resend dispatch failed: ${errMessage}`);
-        return {
-          success: false,
-          status: 'FAILED',
-          error: errMessage,
-        };
-      }
+    const res = await NotificationService.sendRawTransactionalEmail({
+      to: studioNotificationEmail,
+      subject: `[Bridal Enquiry] ${sanitizeEmailHeader(enquiry.customerName, 50)} - ${sanitizeEmailHeader(enquiry.eventType, 40)} (${sanitizeEmailHeader(enquiry.enquiryNumber, 32)})`,
+      html: emailHtml,
+      text: emailText,
+      skipSuppressionCheck: true,
+    });
 
-      const data = await response.json();
+    if (res.status === 'SENT' || res.status === 'TEST_CAPTURED') {
       return {
         success: true,
         status: 'ACCEPTED_BY_PROVIDER',
-        messageId: data.id,
-      };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error(`[EmailService] Network error during dispatch: ${message}`);
-      return {
-        success: false,
-        status: 'FAILED',
-        error: message,
+        messageId: res.providerMessageId || undefined,
       };
     }
+    if (res.status === 'SKIPPED_UNCONFIGURED') {
+      return { success: true, status: 'UNCONFIGURED' };
+    }
+    return {
+      success: false,
+      status: 'FAILED',
+      error: res.errorMessage || 'Email dispatch failed',
+    };
   }
 }

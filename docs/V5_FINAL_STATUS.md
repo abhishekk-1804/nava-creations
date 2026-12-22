@@ -161,3 +161,27 @@ Zero assertions were weakened; edits reflect canonical single `NAV-` UPI notes, 
   1. `apps/web/e2e/helpers/cleanup.ts`, `scripts/cleanup-test-data.js`, `scripts/seed-test-database.js`: Delete `order_documents` child rows (credit notes first) before `order.deleteMany` to respect intentional `ON DELETE RESTRICT` FK.
   2. `apps/web/e2e/v4-admin-mobile.spec.ts` (`finally` block, line 209): Delete `order_documents` child rows before `order.deleteMany` (zero assertions changed).
 - **Scope Boundary:** Part A ONLY. Part B (Outbox/Retries) and Part C (Telegram/Owner Alerts) have NOT been started.
+
+### Part B — Transactional Outbox, Retries, Stale Suppression, PDF Attachments, Bounce Webhook & Email OTP (Complete)
+- **Migration & Backup:** `2026122202_v5_outbox_bounces_worker_heartbeat` (`D:\nava-db-backup\nava_gateb_test_pre_2026122202.dump`, `10,191,019` bytes / `495` TOC lines; scratch-tested forward + RLS + rollback twice on `nava_scratch_test`; 33 migrations applied; **49 RLS tables verified**, `anon`/`authenticated` strictly denied).
+- **Verified R2 / S3 Storage Env Vars (`apps/web/lib/image-storage.ts:44`, `apps/web/lib/env-validator.ts:189`):** `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `MEDIA_PUBLIC_BASE_URL` (all 5 required together in production; no `R2_*` or `CLOUDINARY_*` vars used).
+- **Verification Gates (Observed Outputs):**
+  - `pnpm test`: **101 passed** (`@nava/domain`: 16 files / 98 tests incl. `outbox.test.ts` with stale-suppression edge cases; `@nava/shared`: 1 file / 3 tests).
+  - `pnpm --filter @nava/web exec tsc --noEmit`: **0 errors**.
+  - `pnpm --filter @nava/web lint`: **0 errors, 0 warnings**.
+  - `pnpm audit --prod`: **No known vulnerabilities found**.
+  - `node scripts/verify-gateb-roles-and-rls.js`: **49/49 RLS tables verified (100% pass)**.
+  - `node scripts/run-gateb-postgres-real-tests.js`: **11/11 passed**.
+  - `node scripts/build-with-test-db.js`: **Pass (`124/124` generated static pages; clean build with zero test bypasses)**.
+  - `node scripts/scan-client-bundles.js`: **0 secret leaks across 235 client bundles**.
+  - `node scripts/verify-no-test-bypass-in-build.js`: **Pass** (including `ALLOW_TEST_NOTIFICATION_CAPTURE` production error guard check).
+  - **Playwright Chromium Suite (`e2e --workers=1`, 456 tests):**
+    - Focused `v5-outbox-retries-bounces-otp.spec.ts`: **2/2 passed (5.1s)**; `v5-upi-redirects-and-notifications.spec.ts`: **3/3 passed**; `payment-integration.spec.ts`: **17/17 passed** (after fixing `evaluateStaleSuppression` for unpaid `AWAITING_PAYMENT_VERIFICATION` + `awaiting_payment`, `inferEventForOrder` + `TEST_CAPTURED` resend message, and excluding `SUPPRESSED_STALE` from the bounce notice query on `/orders/[orderNumber]`).
+    - Full run 1 (seeded, prior to `v5-pdf-receipt-and-snapshot` copy update): **455/456 passed (12.7m)** — line 587 expected `'Your receipt is ready.'` while Part B displays `'Your receipt is ready and will be sent to your email.'` for orders with a valid non-bounced email.
+    - Full run 2 (seeded): **456/456 passed (10.6m), 0 failed, 0 skipped**.
+    - Full run 3 (consecutive `--no-seed`): **456/456 passed (12.9m), 0 failed, 0 skipped**.
+- **Changed Existing Tests (With Exact Reasons, Zero Weakening):**
+  1. `apps/web/e2e/v5-upi-redirects-and-notifications.spec.ts`: Added `expect.poll` waits for async Next.js 15 `after()` outbox flush completion; tightened status assertions to exact `TEST_CAPTURED` (never `SENT`) under forced isolated test capture (`ALLOW_TEST_NOTIFICATION_CAPTURE=true`); updated Admin Order Notifications card assertion to `'Captured (Test)'` and resend feedback to `'Captured safely in isolated test mode'` (while `/admin/settings?tab=alerts` continues asserting `'Not Configured'`).
+  2. `apps/web/e2e/v5-pdf-receipt-and-snapshot.spec.ts` (line 587): Updated expectation from `'Your receipt is ready.'` to `'Your receipt is ready and will be sent to your email.'` because the test order carries a valid non-bounced customer email (Part B conditional email notice).
+- **Known Non-Blocking Test Log Note:** `v5-stage7-campaigns-promotions.spec.ts` Test 2 logged one non-blocking `notification_deliveries_order_id_fkey` warning when cleaning up its test order immediately while `after()` finished flushing; test passed cleanly.
+- **Scope Boundary:** Part B ONLY. Part C (Telegram bot channel, owner alert tiers, dashboard owner-alert UI) has NOT been started.
