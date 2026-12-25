@@ -11,8 +11,20 @@
 
 const { PrismaClient } = require('../packages/db/node_modules/@prisma/client');
 const crypto = require('node:crypto');
+const { parseDbUrl, verifyTestDatabaseSafeguards } = require('./test-db-guard');
 
-const dbUrl = 'postgresql://nava_app:3b2133a8b9865153e6060e2506b751c5b681821a801acc69e0924c419343b2ba@127.0.0.1:5432/nava_prototype_dev?schema=public';
+const dbUrl = (process.env.DATABASE_URL || '').trim();
+if (!dbUrl) {
+  console.error('Error: DATABASE_URL environment variable is required (no hardcoded fallback).');
+  process.exit(1);
+}
+if (parseDbUrl(dbUrl, 'DATABASE_URL').database === 'nava_gateb_test') {
+  verifyTestDatabaseSafeguards({
+    NAVA_GATE_B_TEST_DB: process.env.NAVA_GATE_B_TEST_DB || 'true',
+    DATABASE_URL: dbUrl,
+    DIRECT_URL: (process.env.DIRECT_URL || dbUrl).trim(),
+  });
+}
 
 async function step1_createAndProcess() {
   console.log('--- PHASE 1: CREATE AND PROCESS IN POSTGRESQL ---');

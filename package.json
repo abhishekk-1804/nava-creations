@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
-    "test": "turbo run test",
+    "test": "node scripts/verify-no-hardcoded-secrets.js && turbo run test",
     "test:e2e": "pnpm --filter @nava/web test:e2e",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",

@@ -1,10 +1,30 @@
 const { PrismaClient } = require('../packages/db/node_modules/@prisma/client');
+const { loadEnvTest, parseDbUrl, verifyTestDatabaseSafeguards } = require('./test-db-guard');
+
+const envTest = (() => {
+  try { return loadEnvTest(); } catch { return {}; }
+})();
+const directUrl = (process.env.DIRECT_URL || envTest.DIRECT_URL || '').trim();
+if (!directUrl) {
+  console.error('Error: DIRECT_URL environment variable (or .env.test DIRECT_URL) is required (no hardcoded fallback).');
+  process.exit(1);
+}
+const parsed = parseDbUrl(directUrl, 'DIRECT_URL');
+if (parsed.database !== 'nava_gateb_test') {
+  console.error('Error: verify-gateb-untouched.js is strictly restricted to nava_gateb_test.');
+  process.exit(1);
+}
+verifyTestDatabaseSafeguards({
+  NAVA_GATE_B_TEST_DB: process.env.NAVA_GATE_B_TEST_DB || envTest.NAVA_GATE_B_TEST_DB || 'true',
+  DATABASE_URL: (process.env.DATABASE_URL || envTest.DATABASE_URL || '').trim(),
+  DIRECT_URL: directUrl,
+});
 
 // Connect as nava_migrator to read-only inspect nava_gateb_test
 const prismaGateB = new PrismaClient({
   datasources: {
     db: {
-      url: 'postgresql://nava_migrator:8ba4fe80dc179e93d85c445985eb0ec11cd6e967aff9ba74c5255f0b788484f8@127.0.0.1:5432/nava_gateb_test?schema=public'
+      url: directUrl
     }
   }
 });

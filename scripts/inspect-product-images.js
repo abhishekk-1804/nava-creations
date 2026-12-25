@@ -1,9 +1,18 @@
 const { PrismaClient } = require('../packages/db/node_modules/@prisma/client');
+const { loadEnvTest } = require('./test-db-guard');
+
+const dbUrl = (process.env.DATABASE_URL || (() => {
+  try { return loadEnvTest().DATABASE_URL || ''; } catch { return ''; }
+})()).trim();
+if (!dbUrl) {
+  console.error('Error: DATABASE_URL environment variable is required (no hardcoded fallback).');
+  process.exit(1);
+}
 
 const prisma = new PrismaClient({
   datasources: {
     db: {
-      url: 'postgresql://nava_app:3b2133a8b9865153e6060e2506b751c5b681821a801acc69e0924c419343b2ba@127.0.0.1:5432/nava_prototype_dev?schema=public'
+      url: dbUrl
     }
   }
 });

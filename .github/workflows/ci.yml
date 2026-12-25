@@ -97,6 +97,9 @@ jobs:
       - name: TypeScript Strict Mode Typecheck
         run: pnpm run typecheck
 
+      - name: Scan Tracked Files for Hardcoded Secrets
+        run: node scripts/verify-no-hardcoded-secrets.js
+
       - name: Execute Vitest Domain & Shared Unit Tests
         run: pnpm run test
 

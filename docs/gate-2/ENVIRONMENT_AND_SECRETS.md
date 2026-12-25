@@ -132,5 +132,8 @@ openssl rand -hex 32
      NODE_ENV="development"
      APP_ENV="development"
      ```
-3. **Audit Verification:**
+3. **Script Credential Discipline:**
+   - All maintenance, inspection, and seeding scripts under `scripts/` read `DATABASE_URL` / `DIRECT_URL` strictly from environment variables (or `.env.test` via `scripts/test-db-guard.js` when explicitly targeting `nava_gateb_test`) and exit immediately when unset. Zero literal connection-string fallbacks are permitted.
+   - `scripts/verify-no-hardcoded-secrets.js` runs as part of `pnpm test` and CI to block URL credentials, Telegram bot tokens, Resend API keys, AWS access keys, and private key blocks in tracked files (reporting `file:line` and rule name only, never printing secret values).
+4. **Audit Verification:**
    - Monorepo scans confirm zero occurrences of hardcoded production credentials, production private keys, or merchant credentials in source code.
