@@ -4,6 +4,7 @@ import {
   maskTelegramChatId,
   escapeTelegramHtml,
   stripPiiForOwnerAlert,
+  redactTelegramSecrets,
   classifyOwnerAlertTier,
   shouldSendExternalOwnerAlert,
   buildSafeAdminDeepLink,
@@ -105,5 +106,16 @@ describe('V5 Part C — Zero-PII Owner Telegram & Email Alert Rules', () => {
     expect(shouldSendExternalOwnerAlert({ tier: 'NORMAL', withinQuietHours: false })).toBe(true);
     expect(shouldSendExternalOwnerAlert({ tier: 'INFO', withinQuietHours: false })).toBe(false);
     expect(shouldSendExternalOwnerAlert({ tier: 'INFO', withinQuietHours: true })).toBe(false);
+  });
+
+  it('redacts Telegram API URLs, bot<TOKEN>, exact configured token, and nested Error.cause', () => {
+    const fakeToken = '123456789:TEST_SECRET_TOKEN_XYZ_9876';
+    const causeErr = new Error(`connect failed to https://api.telegram.org/bot${fakeToken}/sendMessage`);
+    const topErr = new Error(`fetch failed for bot${fakeToken}`, { cause: causeErr });
+    const redacted = redactTelegramSecrets(topErr, fakeToken);
+    expect(redacted).not.toContain(fakeToken);
+    expect(redacted).not.toContain('api.telegram.org/bot');
+    expect(redacted).not.toContain('TEST_SECRET_TOKEN_XYZ_9876');
+    expect(redacted).toContain('[telegram-url-redacted]');
   });
 });

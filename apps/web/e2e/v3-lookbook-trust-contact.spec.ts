@@ -1,6 +1,39 @@
 import { test, expect } from '@playwright/test';
+import { PrismaClient } from '@nava/db';
 
 test.describe('NAVA V3 Section 4 — Lookbook PDF, Static Trust Pillars & Contact Page Polish', () => {
+  const suiteStart = new Date();
+
+  test.afterAll(async () => {
+    const dbUrl = process.env.DATABASE_URL;
+    if (!dbUrl) return;
+    const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
+    try {
+      const created = await prisma.enquiry.findMany({
+        where: {
+          createdAt: { gte: suiteStart },
+          enquiryNumber: { not: 'ENQ-2026-1001' },
+          name: { startsWith: 'Burst Patron ' },
+        },
+        select: { id: true, enquiryNumber: true },
+      });
+      if (created.length > 0) {
+        const nums = created.map((e) => e.enquiryNumber);
+        await prisma.notificationDelivery.deleteMany({
+          where: {
+            OR: nums.map((n) => ({ idempotencyKey: { startsWith: `owner:OWNER:NEW_ENQUIRY:${n}:` } })),
+          },
+        });
+        await prisma.adminNotification.deleteMany({
+          where: { eventKey: { in: nums.map((n) => `OWNER:NEW_ENQUIRY:${n}`) } },
+        });
+        await prisma.enquiry.deleteMany({ where: { id: { in: created.map((e) => e.id) } } });
+      }
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
   test('1. /nava-bridal-edit-2026.pdf serves valid downloadable PDF and homepage/collection/lookbook link to it cleanly', async ({
     page,
     request,

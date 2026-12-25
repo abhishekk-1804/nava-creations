@@ -142,7 +142,7 @@ TELEGRAM_CHAT_ID="<chat-id-1>,<chat-id-2>"
 
 ### 3-Tier Routing Rules
 - **Urgent (Telegram + Owner Email immediately, bypasses IST quiet hours + Admin Bell):** UTR submitted, `DUPLICATE_RRN_COLLISION`, `Late (Post-Hold)` UTR, post-UTR cancellation request, high-value order, UPI/bank change, new-device admin sign-in.
-- **Normal (Telegram + Owner Email respecting IST quiet hours + Admin Bell):** New order, new enquiry, quote accepted, customer cancellation, failed notification, daily summary.
+- **Normal (Telegram + Owner Email respecting IST quiet hours + Admin Bell):** New order, new enquiry, quote accepted, customer cancellation, failed notification, daily summary. During configured IST quiet hours, Normal alerts are **never dropped**: the Studio Admin bell item is created immediately, external push is held with status `QUEUED_QUIET_HOURS` in `notification_deliveries`, and the held alerts are included in the **09:00 IST Daily Summary**.
 - **Info (Admin Bell only — zero phone noise):** Low stock warning, new product review.
 
 ### v5.1 Roadmap (Intentionally Deferred)

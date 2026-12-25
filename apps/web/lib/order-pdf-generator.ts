@@ -120,15 +120,30 @@ interface FontKitGlyphChecker {
   hasGlyphForCodePoint(cp: number): boolean;
 }
 
-interface FontAssets {
+export interface PdfFontOptions {
+  /** Optional explicit overrides for testing regional font fallback without modifying bundled assets. */
+  regionalFontPaths?: {
+    kannada?: string;
+    devanagari?: string;
+  };
+  logger?: (line: string) => void;
+}
+
+interface LatinFontAssets {
   regularBytes: Uint8Array;
   boldBytes: Uint8Array;
-  kannadaBytes: Uint8Array;
-  devanagariBytes: Uint8Array;
   regularChecker: FontKitGlyphChecker;
   boldChecker: FontKitGlyphChecker;
-  kannadaChecker: FontKitGlyphChecker;
-  devanagariChecker: FontKitGlyphChecker;
+}
+
+interface RegionalFontAsset {
+  bytes: Uint8Array;
+  checker: FontKitGlyphChecker;
+}
+
+interface FontAssets extends LatinFontAssets {
+  kannadaChecker?: FontKitGlyphChecker | null;
+  devanagariChecker?: FontKitGlyphChecker | null;
 }
 
 interface EmbeddedFontSet {
@@ -139,7 +154,10 @@ interface EmbeddedFontSet {
   assets: FontAssets;
 }
 
-const globalForFonts = globalThis as unknown as { __nava_pdf_fonts__?: FontAssets };
+const globalForFonts = globalThis as unknown as {
+  __nava_pdf_latin_fonts__?: LatinFontAssets;
+  __nava_pdf_regional_fonts__?: Partial<Record<'kannada' | 'devanagari', RegionalFontAsset>>;
+};
 
 function resolveFontsDir(): string {
   const candidates = [
@@ -153,32 +171,57 @@ function resolveFontsDir(): string {
       return dir;
     }
   }
-  throw new Error(`Unable to locate bundled Noto Sans fonts. Searched: ${candidates.join(', ')}`);
+  throw new Error('Unable to locate bundled Noto Sans Latin fonts.');
 }
 
-function loadFontAssets(): FontAssets {
-  if (globalForFonts.__nava_pdf_fonts__) {
-    return globalForFonts.__nava_pdf_fonts__;
+function loadLatinFontAssets(): LatinFontAssets {
+  if (globalForFonts.__nava_pdf_latin_fonts__) {
+    return globalForFonts.__nava_pdf_latin_fonts__;
   }
   const dir = resolveFontsDir();
   const regularBytes = new Uint8Array(fs.readFileSync(path.join(dir, 'NotoSans-Regular.ttf')));
   const boldBytes = new Uint8Array(fs.readFileSync(path.join(dir, 'NotoSans-Bold.ttf')));
-  const kannadaBytes = new Uint8Array(fs.readFileSync(path.join(dir, 'NotoSansKannada-Regular.ttf')));
-  const devanagariBytes = new Uint8Array(fs.readFileSync(path.join(dir, 'NotoSansDevanagari-Regular.ttf')));
-
   const fk = fontkit as unknown as { create: (buf: Uint8Array) => FontKitGlyphChecker };
-  const loaded: FontAssets = {
+  const loaded: LatinFontAssets = {
     regularBytes,
     boldBytes,
-    kannadaBytes,
-    devanagariBytes,
     regularChecker: fk.create(regularBytes),
     boldChecker: fk.create(boldBytes),
-    kannadaChecker: fk.create(kannadaBytes),
-    devanagariChecker: fk.create(devanagariBytes),
   };
-  globalForFonts.__nava_pdf_fonts__ = loaded;
+  globalForFonts.__nava_pdf_latin_fonts__ = loaded;
   return loaded;
+}
+
+function loadRegionalFontAssetLazy(
+  script: 'kannada' | 'devanagari',
+  options?: PdfFontOptions
+): RegionalFontAsset | null {
+  const overridePath = options?.regionalFontPaths?.[script];
+  const fileName =
+    script === 'kannada' ? 'NotoSansKannada-Regular.ttf' : 'NotoSansDevanagari-Regular.ttf';
+  const cache = (globalForFonts.__nava_pdf_regional_fonts__ ||= {});
+  if (!overridePath && cache[script]) {
+    return cache[script] || null;
+  }
+
+  const logFn = options?.logger || ((line: string) => console.warn(line));
+  try {
+    const resolvedPath = overridePath || path.join(resolveFontsDir(), fileName);
+    const bytes = new Uint8Array(fs.readFileSync(resolvedPath));
+    const fk = fontkit as unknown as { create: (buf: Uint8Array) => FontKitGlyphChecker };
+    const asset: RegionalFontAsset = { bytes, checker: fk.create(bytes) };
+    if (!overridePath) {
+      cache[script] = asset;
+    }
+    return asset;
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code || 'READ_ERROR')
+        : 'READ_ERROR';
+    logFn(`[OrderPdfGenerator] Regional font "${fileName}" unavailable (${code}); falling back to Latin font.`);
+    return null;
+  }
 }
 
 /**
@@ -288,10 +331,10 @@ function pickFontAndChecker(
   bold: boolean,
   fonts: EmbeddedFontSet
 ): { font: PDFFont; checker: FontKitGlyphChecker } {
-  if (script === 'kannada' && fonts.kannada) {
+  if (script === 'kannada' && fonts.kannada && fonts.assets.kannadaChecker) {
     return { font: fonts.kannada, checker: fonts.assets.kannadaChecker };
   }
-  if (script === 'devanagari' && fonts.devanagari) {
+  if (script === 'devanagari' && fonts.devanagari && fonts.assets.devanagariChecker) {
     return { font: fonts.devanagari, checker: fonts.assets.devanagariChecker };
   }
   return bold
@@ -414,25 +457,61 @@ function wrapTextToLines(
   return lines;
 }
 
-async function prepareEmbeddedFonts(pdfDoc: PDFDocument, allTextCorpus: string): Promise<EmbeddedFontSet> {
+async function prepareEmbeddedFonts(
+  pdfDoc: PDFDocument,
+  allTextCorpus: string,
+  options?: PdfFontOptions
+): Promise<EmbeddedFontSet> {
   pdfDoc.registerFontkit(fontkit as unknown as Parameters<PDFDocument['registerFontkit']>[0]);
-  const assets = loadFontAssets();
+  const latin = loadLatinFontAssets();
 
   // subset: false is required with fontkit v2 for compatibility with pdf-lib 1.17.x
-  const regular = await pdfDoc.embedFont(assets.regularBytes, { subset: false });
-  const bold = await pdfDoc.embedFont(assets.boldBytes, { subset: false });
+  const regular = await pdfDoc.embedFont(latin.regularBytes, { subset: false });
+  const bold = await pdfDoc.embedFont(latin.boldBytes, { subset: false });
 
   const needsKannada = /[\u0C80-\u0CFF]/.test(allTextCorpus);
   const needsDevanagari = /[\u0900-\u097F]/.test(allTextCorpus);
+  const logFn = options?.logger || ((line: string) => console.warn(line));
 
-  const kannada = needsKannada
-    ? await pdfDoc.embedFont(assets.kannadaBytes, { subset: false })
-    : null;
-  const devanagari = needsDevanagari
-    ? await pdfDoc.embedFont(assets.devanagariBytes, { subset: false })
-    : null;
+  let kannada: PDFFont | null = null;
+  let kannadaChecker: FontKitGlyphChecker | null = null;
+  if (needsKannada) {
+    const asset = loadRegionalFontAssetLazy('kannada', options);
+    if (asset) {
+      try {
+        kannada = await pdfDoc.embedFont(asset.bytes, { subset: false });
+        kannadaChecker = asset.checker;
+      } catch {
+        logFn('[OrderPdfGenerator] Failed to embed Kannada font; falling back to Latin.');
+        kannada = null;
+        kannadaChecker = null;
+      }
+    }
+  }
 
-  return { regular, bold, kannada, devanagari, assets };
+  let devanagari: PDFFont | null = null;
+  let devanagariChecker: FontKitGlyphChecker | null = null;
+  if (needsDevanagari) {
+    const asset = loadRegionalFontAssetLazy('devanagari', options);
+    if (asset) {
+      try {
+        devanagari = await pdfDoc.embedFont(asset.bytes, { subset: false });
+        devanagariChecker = asset.checker;
+      } catch {
+        logFn('[OrderPdfGenerator] Failed to embed Devanagari font; falling back to Latin.');
+        devanagari = null;
+        devanagariChecker = null;
+      }
+    }
+  }
+
+  return {
+    regular,
+    bold,
+    kannada,
+    devanagari,
+    assets: { ...latin, kannadaChecker, devanagariChecker },
+  };
 }
 
 const PAGE_W = 595.28; // A4 width (pt)
@@ -448,7 +527,10 @@ const COL_BORDER = rgb(0.86, 0.83, 0.79);
 const COL_INK = rgb(0.16, 0.145, 0.14); // #292524
 const COL_MUTED = rgb(0.45, 0.42, 0.40);
 
-export async function generateOrderReceiptPdf(snapshot: OrderDocumentSnapshot): Promise<Uint8Array> {
+export async function generateOrderReceiptPdf(
+  snapshot: OrderDocumentSnapshot,
+  options?: PdfFontOptions
+): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`${snapshot.title} - ${snapshot.documentNumber}`);
   doc.setAuthor(sanitizePdfText(snapshot.seller.studioName, 80));
@@ -470,7 +552,7 @@ export async function generateOrderReceiptPdf(snapshot: OrderDocumentSnapshot): 
     snapshot.creditNote?.reason || '',
     ...snapshot.items.map((i) => `${i.title} ${i.sku} ${i.bangleSize || ''}`),
   ];
-  const fonts = await prepareEmbeddedFonts(doc, corpusParts.join(' '));
+  const fonts = await prepareEmbeddedFonts(doc, corpusParts.join(' '), options);
 
   let page = doc.addPage([PAGE_W, PAGE_H]);
   let y = PAGE_H - 36;
@@ -935,7 +1017,10 @@ export async function generateOrderReceiptPdf(snapshot: OrderDocumentSnapshot): 
  * Generates a price-free luxury Gift / Packing Slip PDF.
  * STRICT GUARANTEE: zero prices, totals, discounts, currency symbols, taxes, or payment details.
  */
-export async function generateGiftSlipPdf(data: GiftSlipData): Promise<Uint8Array> {
+export async function generateGiftSlipPdf(
+  data: GiftSlipData,
+  options?: PdfFontOptions
+): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`Gift Slip - ${data.orderNumber}`);
   doc.setAuthor(sanitizePdfText(data.studioName, 80));
@@ -950,7 +1035,7 @@ export async function generateGiftSlipPdf(data: GiftSlipData): Promise<Uint8Arra
     data.giftMessage || '',
     ...data.items.map((i) => `${i.title} ${i.bangleSize || ''}`),
   ].join(' ');
-  const fonts = await prepareEmbeddedFonts(doc, corpus);
+  const fonts = await prepareEmbeddedFonts(doc, corpus, options);
 
   let page = doc.addPage([PAGE_W, PAGE_H]);
   let y = PAGE_H - 36;

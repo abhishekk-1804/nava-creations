@@ -8,53 +8,22 @@
  * 4. Deterministic date formatting locked to Asia/Kolkata timezone (zero hydration mismatch).
  */
 
+import { normalizeIndianPhoneStrict } from '@nava/domain';
+
 /**
  * Normalizes an Indian phone number to its canonical 10-digit mobile representation.
- * Strips formatting (spaces, parentheses, dashes), leading +91 / 91 country codes,
- * and leading 0 trunk prefixes.
+ * Delegates to the strict shared domain normalizer — NEVER slices last 10 digits off invalid input.
  */
 export function normalizeIndianPhone(phone?: string | null): string {
-  if (!phone) return '';
-  const digits = String(phone).replace(/\D/g, '');
-  if (!digits) return '';
-
-  // 12-digit format starting with 91 (e.g. 919845012345)
-  if (digits.length === 12 && digits.startsWith('91')) {
-    return digits.slice(2);
-  }
-
-  // 11-digit format starting with 0 (e.g. 09845012345)
-  if (digits.length === 11 && digits.startsWith('0')) {
-    return digits.slice(1);
-  }
-
-  // 13-digit format starting with 091
-  if (digits.length === 13 && digits.startsWith('091')) {
-    return digits.slice(3);
-  }
-
-  // Exact 10 digits
-  if (digits.length === 10) {
-    return digits;
-  }
-
-  // If longer than 10 digits, slice the last 10 if valid mobile starting digit [6-9]
-  if (digits.length > 10) {
-    const last10 = digits.slice(-10);
-    if (/^[6-9]/.test(last10)) {
-      return last10;
-    }
-  }
-
-  return digits;
+  const res = normalizeIndianPhoneStrict(phone);
+  return res.ok ? res.value : '';
 }
 
 /**
  * Validates whether the normalized phone number is a valid 10-digit Indian mobile.
  */
 export function isValidIndianMobile(phone?: string | null): boolean {
-  const normalized = normalizeIndianPhone(phone);
-  return /^[6-9]\d{9}$/.test(normalized);
+  return normalizeIndianPhoneStrict(phone).ok;
 }
 
 /**
@@ -288,10 +257,14 @@ const OBVIOUS_PLACEHOLDER_PHONES = new Set([
 
 /**
  * Checks whether an operational contact phone uses an obvious dummy digit pattern.
+ * Inspects raw 10-digit body (after stripping optional 91/0 prefix) so non-[6-9]
+ * placeholder sequences like "1234567890" and "0000000000" are always caught.
  */
 export function isPlaceholderContactPhone(phone?: string | null, options?: { strictProduction?: boolean }): boolean {
-  const digits10 = normalizeIndianPhone(phone);
-  if (!digits10) return false;
+  let digits10 = String(phone || '').replace(/\D/g, '');
+  if (digits10.length === 12 && digits10.startsWith('91')) digits10 = digits10.slice(2);
+  else if (digits10.length === 11 && digits10.startsWith('0')) digits10 = digits10.slice(1);
+  if (digits10.length !== 10) return false;
   if (OBVIOUS_PLACEHOLDER_PHONES.has(digits10)) return true;
   if (options?.strictProduction && digits10 === '9876543210') return true;
   return false;

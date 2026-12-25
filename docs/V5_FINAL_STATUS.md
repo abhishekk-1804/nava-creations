@@ -220,3 +220,43 @@ Zero assertions were weakened; edits reflect canonical single `NAV-` UPI notes, 
   4. Complete physical-device ₹1 UPI test on GPay, PhonePe, Paytm, and BHIM using the real bank-verified studio VPA, then click **Send Test Email Alert** and **Send Test Telegram Alert** in `/admin/settings?tab=alerts`.
   5. Confirm GST/CA sign-off before toggling `taxInvoiceCaConfirmed` / `"Tax Invoice"` title.
 - **Deferred v5.1 Roadmap Items:** Interactive "Connect my Telegram" inbound bot webhook, 15-minute alert batching digest, and 30-minute urgent-payment escalation scheduler.
+
+### Pre-RC2 Hardening Pass (Complete — 2 Commits on `feat/nava-v2`, Zero Schema Migrations)
+- **Commit 1 — Secret Hygiene (`9d72074`):**
+  - Removed hardcoded DB URL literals from 6 scripts (referenced by `file:line` only; zero values printed): `scripts/bootstrap-admin.js:44` (obsolete `nava_prototype_dev` tooling, converted to env-only), `scripts/demonstrate-persistence.js:15` (obsolete `nava_prototype_dev` tooling, converted to env-only + `test-db-guard`), `scripts/inspect-product-images.js:6`, `scripts/seed-prototype-database.js:15` (obsolete `nava_prototype_dev` tooling, converted to env-only + `test-db-guard`), `scripts/verify-db-integrity.js:5`, and `scripts/verify-gateb-untouched.js:7` (read-only on `nava_gateb_test`, `DIRECT_URL` env/dotenv only).
+  - Added `scripts/verify-no-hardcoded-secrets.js` (wired into root `package.json` `test` script and `.github/workflows/ci.yml`), printing `file:line [rule]` only; mutation check against a fake 64-hex credential in `docs/CHANGELOG_V2.md` failed (`exit 1`) and passed after `git checkout`.
+  - Updated `docs/gate-2/ENVIRONMENT_AND_SECRETS.md`.
+  - Fixed self-match on `scripts/verify-no-hardcoded-secrets.js:107` (literal dummy Resend allowlist string constructed via concatenation) in Commit 2 to preserve linear history and 2-commit discipline.
+- **Commit 2 — Pre-RC2 Hardening (`feat/nava-v2` HEAD, msg: `fix: harden owner alert sweep phone hydration telegram redaction and font fallback`):**
+  - **Owner-alert reconciliation sweep** (`apps/web/lib/owner-alerts-service.ts`, `apps/web/app/api/cron/process-notifications/route.ts`, `apps/web/lib/order-service.ts`, `apps/web/app/api/enquiries/route.ts`): `reconcileMissingOwnerAlerts()` scans actively pending orders and `NEW` non-test enquiries aged `>2m` and `<24h` (`createdAt: 'desc'`, `scanLimit = Math.max(limit * 4, 100)` with early break at `limit` so already-reconciled rows cannot starve newer missed alerts), using unified deterministic keys (`OWNER:<event>:<orderId>:<paymentId>:<utrSuffix>`, `OWNER:NEW_ENQUIRY:<enquiryNumber>`).
+  - **Strict Indian phone normalization & checkout hydration guard** (`packages/domain/src/contact/indian-phone.ts`, `apps/web/lib/format-utils.ts`, `apps/web/lib/customer-portal-service.ts`, `apps/web/lib/order-service.ts`, `apps/web/app/api/enquiries/route.ts`, `apps/web/app/checkout/page.tsx`): `normalizeIndianPhoneStrict` rejects doubled/invalid digits and keeps `9111111111` intact; `dirtyFieldsRef` prevents draft/profile/default-address hydration from overwriting user-typed digits; fixed `isPlaceholderContactPhone` in `format-utils.ts` to inspect raw 10-digit body so dummy patterns like `1234567890` / `0000000000` still return `true`.
+  - **Complete Telegram secret/URL redaction** (`packages/domain/src/notifications/owner-alerts.ts`, `apps/web/lib/owner-alerts-service.ts`): `redactTelegramSecrets` walks `Error.message` + nested `Error.cause` (depth 4) and strips configured token, `api.telegram.org/bot...` URLs, and bot-token patterns across logs, DB columns, return values, and `/admin` Delivery Health card.
+  - **Quiet hours retention** (`apps/web/lib/owner-alerts-service.ts`, `apps/web/app/api/cron/daily-summary/route.ts`, `docs/NOTIFICATION_SETUP.md`): `NORMAL` alerts stay on Admin Bell and persist honest `QUEUED_QUIET_HOURS` rows surfaced in `buildDailySummary(now)` (`quietHoursHeldAlerts` + `quietHoursAlertTitles`).
+  - **Read-time 10-minute hold expiry & PDF font fallback/tracing** (`apps/web/lib/order-service.ts`, `apps/web/lib/order-pdf-generator.ts`, `apps/web/next.config.mjs`): `OrderService.getOrder` computes `'expired'` before cron runs without blocking Late (Post-Hold) UTR review; regional Kannada/Devanagari TTFs load lazily and fall back cleanly to Latin with redacted warning; `outputFileTracingIncludes` covers all 10 PDF-building routes: `/api/orders/[orderNumber]/invoice`, `/api/cron/process-notifications`, `/api/admin/orders/[id]/verify-payment`, `/api/admin/orders/[id]/cod-remittance`, `/api/admin/orders/[id]/resend-notification`, `/api/admin/orders/[id]`, `/api/admin/orders/[id]/refund`, `/api/orders/[orderNumber]/cancel`, `/api/orders/[orderNumber]/cancel-request`, `/api/orders/[orderNumber]/contact-email`.
+  - **Bell/test cleanup hygiene** (`apps/web/e2e/helpers/cleanup.ts`, `scripts/cleanup-test-data.js`): `cleanupTestOrders` and `cleanup-test-data.js` also delete referencing `notificationDelivery` and `adminNotification` rows.
+- **Verification Gates (Observed Outputs):**
+  - `node scripts/verify-no-hardcoded-secrets.js`: **PASS (`1324` tracked files clean)**.
+  - `pnpm test`: **110 passed** (`@nava/domain`: 18 files / 107 tests incl. `indian-phone.test.ts` 3/3 and `owner-alerts.test.ts` 6/6; `@nava/shared`: 1 file / 3 tests).
+  - `pnpm --filter @nava/web exec tsc --noEmit`: **0 errors**.
+  - `pnpm --filter @nava/web lint`: **0 errors, 0 warnings**.
+  - `pnpm audit --prod`: **No known vulnerabilities found**.
+  - `node scripts/verify-gateb-roles-and-rls.js`: **ALL ASSERTIONS PASSED (100%, 49 RLS tables)**.
+  - `node scripts/run-gateb-postgres-real-tests.js`: **11/11 passed**.
+  - `node scripts/build-with-test-db.js`: **PASS (`125/125` static pages generated)**.
+  - `node scripts/scan-client-bundles.js`: **0 secret leaks across 236 client bundles**.
+  - `node scripts/verify-no-test-bypass-in-build.js`: **PASS**.
+  - **`.nft.json` Font Tracing:** **10/10** PDF routes trace all **5/5** font files (`NotoSans-Bold.ttf`, `NotoSans-Regular.ttf`, `NotoSansDevanagari-Regular.ttf`, `NotoSansKannada-Regular.ttf`, `OFL.txt`, 2,085–2,086 files traced per route).
+  - **Playwright Chromium Suite (`e2e --workers=1`, 463 tests):**
+    - Earlier focused run (`task-42789`): 16 passed, 5 failed (strict phone message/format in `enquiries-integration`, leaked enquiries polluting bell/rate-limit, `422` vs `400` in new hardening spec).
+    - Re-run of 5 focused specs (`task-42841`): **24/24 passed (46.1s)**.
+    - Earlier full run 1 (`task-42846`): 455 passed, 4 failed, 4 did not run (exposed `isPlaceholderContactPhone('1234567890')` regression, `CJ-6` strict-mode transient streaming node, and prior-suite `AdminNotification` spillover into `step2-layout-bell` / `pre-rc2-hardening` Test 1).
+    - Re-run of 4 fixed specs (`task-42886`): **20/20 passed (1.1m)**.
+    - **Final Run 1/3 (seeded, `task-42891`):** **463/463 passed (18.5m), 0 failed, 0 skipped**.
+    - **Final Run 2/3 (`--no-seed`, `task-42900`):** **463/463 passed (18.6m), 0 failed, 0 skipped**.
+    - **Final Run 3/3 (consecutive `--no-seed`, `task-42909`):** **463/463 passed (18.5m), 0 failed, 0 skipped**.
+- **Modified Existing Tests (With Exact Reasons, Zero Weakening):**
+  1. `apps/web/e2e/v5-owner-telegram-and-delivery-health.spec.ts`: Updated `utrEventKey` query to unified `OWNER:UTR_SUBMITTED:...` format shared between `submitCustomerUtr` and `reconcileMissingOwnerAlerts`.
+  2. `apps/web/e2e/enquiries-integration.spec.ts`: Updated `E.5` error text check to `'valid 10-digit Indian mobile number'` and `E.11` phone check to normalized `'9845077112'` plus explicit `https://wa.me/919845077112` link check; added `afterAll` cleanup for test enquiries and their `adminNotification` / `notificationDelivery` rows.
+  3. `apps/web/e2e/v3-lookbook-trust-contact.spec.ts`: Added `afterAll` cleanup for the 20 `'Burst Patron '` rate-limit test enquiries and their `adminNotification` / `notificationDelivery` rows.
+  4. `apps/web/e2e/v5-finish-step2-layout-bell.spec.ts`: Replaced `Load more` loop with deterministic 1-click check expecting exact `18` items (`Today` + `Yesterday`), temporarily isolating pre-existing `isTest: false` rows in `try/finally` and restoring `isTest: false` verbatim afterward.
+  5. `apps/web/e2e/customer-account-journeys.spec.ts` (`CJ-6`): Replaced `locator('button:has-text("My Orders")')` with accessible `getByRole('button', { name: /My Orders/i })` to avoid transient Next.js 15 hidden streaming duplicate matching strict mode.

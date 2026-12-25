@@ -18,6 +18,15 @@ const nextConfig = {
   serverExternalPackages: ['sharp', 'pdf-lib', 'fontkit'],
   outputFileTracingIncludes: {
     '/api/orders/[orderNumber]/invoice': ['./assets/fonts/**/*'],
+    '/api/cron/process-notifications': ['./assets/fonts/**/*'],
+    '/api/admin/orders/[id]/verify-payment': ['./assets/fonts/**/*'],
+    '/api/admin/orders/[id]/cod-remittance': ['./assets/fonts/**/*'],
+    '/api/admin/orders/[id]/resend-notification': ['./assets/fonts/**/*'],
+    '/api/admin/orders/[id]': ['./assets/fonts/**/*'],
+    '/api/admin/orders/[id]/refund': ['./assets/fonts/**/*'],
+    '/api/orders/[orderNumber]/cancel': ['./assets/fonts/**/*'],
+    '/api/orders/[orderNumber]/cancel-request': ['./assets/fonts/**/*'],
+    '/api/orders/[orderNumber]/contact-email': ['./assets/fonts/**/*'],
   },
   experimental: {
     middlewareClientMaxBodySize: '20mb',

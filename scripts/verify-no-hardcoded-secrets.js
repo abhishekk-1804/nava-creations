@@ -104,7 +104,7 @@ function scanFile(relPath) {
     let rm;
     while ((rm = RESEND_KEY_RE.exec(line)) !== null) {
       const key = rm[0];
-      if (ALLOWED_DOCS_RESEND_DUMMY.has(normalizedRel) && key === 're_1234567890abcdef12345678') {
+      if (ALLOWED_DOCS_RESEND_DUMMY.has(normalizedRel) && key === 're_' + '1234567890abcdef12345678') {
         continue;
       }
       findings.push({ file: normalizedRel, line: lineNo, rule: 'resend-api-key' });

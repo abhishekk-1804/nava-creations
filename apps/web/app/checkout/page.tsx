@@ -20,7 +20,12 @@ import { trackFunnelEvent } from '@/lib/analytics';
 import { lookupLocalIndianPincode } from '@/lib/pincode-lookup';
 import { calculateBulkTierForLine, isValidGstin } from '@/lib/bulk-pricing';
 import { readUtmAttribution } from '@/lib/utm-attribution';
-import { buildUpiPaymentUri, suggestEmailTypoCorrection, type UpiAccountMode } from '@nava/domain';
+import {
+  buildUpiPaymentUri,
+  normalizeIndianPhoneStrict,
+  suggestEmailTypoCorrection,
+  type UpiAccountMode,
+} from '@nava/domain';
 
 const CHECKOUT_DRAFT_KEY = 'nava_checkout_draft_v1';
 
@@ -121,6 +126,8 @@ export default function CheckoutPage() {
       : `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
   );
   const submittingRef = useRef(false);
+  // Tracks fields explicitly edited by the user so late draft/profile/address hydration NEVER overwrites or appends
+  const dirtyFieldsRef = useRef<Set<string>>(new Set());
 
   // Refs to focus first invalid field cleanly
   const nameRef = useRef<HTMLInputElement>(null);
@@ -242,18 +249,19 @@ export default function CheckoutPage() {
       const saved = localStorage.getItem(CHECKOUT_DRAFT_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
+        const dirty = dirtyFieldsRef.current;
         setFormData((prev) => ({
           ...prev,
-          name: parsed.name || prev.name,
-          phone: parsed.phone || prev.phone,
-          email: parsed.email || prev.email,
-          postalCode: parsed.postalCode || prev.postalCode,
-          addressLine1: parsed.addressLine1 || prev.addressLine1,
-          addressLine2: parsed.addressLine2 || prev.addressLine2,
-          landmark: parsed.landmark || prev.landmark,
-          city: parsed.city || prev.city,
-          stateCode: parsed.stateCode || prev.stateCode,
-          stateName: parsed.stateName || prev.stateName,
+          name: dirty.has('name') ? prev.name : parsed.name || prev.name,
+          phone: dirty.has('phone') ? prev.phone : parsed.phone || prev.phone,
+          email: dirty.has('email') ? prev.email : parsed.email || prev.email,
+          postalCode: dirty.has('postalCode') ? prev.postalCode : parsed.postalCode || prev.postalCode,
+          addressLine1: dirty.has('addressLine1') ? prev.addressLine1 : parsed.addressLine1 || prev.addressLine1,
+          addressLine2: dirty.has('addressLine2') ? prev.addressLine2 : parsed.addressLine2 || prev.addressLine2,
+          landmark: dirty.has('landmark') ? prev.landmark : parsed.landmark || prev.landmark,
+          city: dirty.has('city') ? prev.city : parsed.city || prev.city,
+          stateCode: dirty.has('stateCode') ? prev.stateCode : parsed.stateCode || prev.stateCode,
+          stateName: dirty.has('stateName') ? prev.stateName : parsed.stateName || prev.stateName,
         }));
       }
     } catch {
@@ -313,12 +321,15 @@ export default function CheckoutPage() {
       .then((data) => {
         if (data?.user) {
           setCustomerUser(data.user);
-          setFormData((prev) => ({
-            ...prev,
-            name: prev.name || data.user?.name || '',
-            email: prev.email || data.user?.email || '',
-            phone: prev.phone || data.user?.phone || '',
-          }));
+          setFormData((prev) => {
+            const dirty = dirtyFieldsRef.current;
+            return {
+              ...prev,
+              name: dirty.has('name') ? prev.name : prev.name || data.user?.name || '',
+              email: dirty.has('email') ? prev.email : prev.email || data.user?.email || '',
+              phone: dirty.has('phone') ? prev.phone : prev.phone || data.user?.phone || '',
+            };
+          });
 
           fetch('/api/customer/addresses')
             .then((res) => (res.ok ? res.json() : null))
@@ -333,18 +344,35 @@ export default function CheckoutPage() {
                   const stateMatch = INDIAN_STATES.find(
                     (s) => s.name.toLowerCase() === stateVal.toLowerCase()
                   );
-                  setFormData((prev) => ({
-                    ...prev,
-                    name: prev.name || defaultAddr.recipientName || data.user?.name || '',
-                    phone: prev.phone || defaultAddr.phone || data.user?.phone || '',
-                    addressLine1: defaultAddr.addressLine1 || defaultAddr.streetLine1 || '',
-                    addressLine2: defaultAddr.addressLine2 || defaultAddr.streetLine2 || '',
-                    landmark: defaultAddr.landmark || '',
-                    city: defaultAddr.city || '',
-                    stateName: stateVal || prev.stateName,
-                    stateCode: defaultAddr.stateCode || stateMatch?.code || prev.stateCode,
-                    postalCode: defaultAddr.postalCode || prev.postalCode,
-                  }));
+                  setFormData((prev) => {
+                    const dirty = dirtyFieldsRef.current;
+                    return {
+                      ...prev,
+                      name: dirty.has('name')
+                        ? prev.name
+                        : prev.name || defaultAddr.recipientName || data.user?.name || '',
+                      phone: dirty.has('phone')
+                        ? prev.phone
+                        : prev.phone || defaultAddr.phone || data.user?.phone || '',
+                      addressLine1: dirty.has('addressLine1')
+                        ? prev.addressLine1
+                        : defaultAddr.addressLine1 || defaultAddr.streetLine1 || prev.addressLine1,
+                      addressLine2: dirty.has('addressLine2')
+                        ? prev.addressLine2
+                        : defaultAddr.addressLine2 || defaultAddr.streetLine2 || prev.addressLine2,
+                      landmark: dirty.has('landmark')
+                        ? prev.landmark
+                        : defaultAddr.landmark || prev.landmark,
+                      city: dirty.has('city') ? prev.city : defaultAddr.city || prev.city,
+                      stateName: dirty.has('stateCode') ? prev.stateName : stateVal || prev.stateName,
+                      stateCode: dirty.has('stateCode')
+                        ? prev.stateCode
+                        : defaultAddr.stateCode || stateMatch?.code || prev.stateCode,
+                      postalCode: dirty.has('postalCode')
+                        ? prev.postalCode
+                        : defaultAddr.postalCode || prev.postalCode,
+                    };
+                  });
                 }
               }
             })
@@ -486,7 +514,7 @@ export default function CheckoutPage() {
   }, 0);
   const totalSavingsPaise = mrpSavingsPaise + discountPaise + walletDeductionPaise;
 
-  const isPhoneValid = /^(?:\+91)?[6-9]\d{9}$/.test(formData.phone.replace(/[\s-]/g, ''));
+  const isPhoneValid = normalizeIndianPhoneStrict(formData.phone).ok;
   const needsCodOtpSafeguard =
     !isFullyPaidByWallet &&
     formData.paymentMethod === 'COD' &&
@@ -535,11 +563,8 @@ export default function CheckoutPage() {
         if (!value || value.trim().length < 2) return 'Enter your full name (at least 2 characters).';
         return undefined;
       case 'phone': {
-        const clean = value.replace(/[\s-]/g, '');
-        if (!/^(?:\+91)?[6-9]\d{9}$/.test(clean)) {
-          return 'Enter a valid 10-digit Indian mobile number.';
-        }
-        return undefined;
+        const res = normalizeIndianPhoneStrict(value);
+        return res.ok ? undefined : res.reason;
       }
       case 'email':
         if (value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) {
@@ -578,6 +603,7 @@ export default function CheckoutPage() {
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
   ) => {
     const { name, value } = e.target;
+    dirtyFieldsRef.current.add(name);
     if (name === 'city' || name === 'stateCode') {
       setUserEditedLocation(true);
     }

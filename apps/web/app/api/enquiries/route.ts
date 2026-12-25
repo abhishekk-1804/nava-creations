@@ -6,6 +6,7 @@ import { isDatabaseAvailable } from '@/lib/catalog-service';
 import { EmailService } from '@/lib/email-service';
 import { MemoryRateLimiter } from '@/lib/rate-limiter';
 import { resolveClientIp } from '@/lib/proxy-trust';
+import { normalizeIndianPhoneStrict } from '@nava/domain';
 import { isValidGstin } from '@/lib/bulk-pricing';
 import { SettingsService } from '@/lib/settings-service';
 import { hasZzTestPrefix } from '@/lib/test-markers';
@@ -129,11 +130,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Please provide a valid full name (2–100 characters)' }, { status: 422 });
     }
 
-    const phone = (body.phone || '').trim();
-    const cleanPhone = phone.replace(/[^\d+]/g, '');
-    if (!cleanPhone || cleanPhone.length < 10 || cleanPhone.length > 15) {
-      return NextResponse.json({ error: 'Please provide a valid phone or WhatsApp number (minimum 10 digits)' }, { status: 422 });
+    const phoneResult = normalizeIndianPhoneStrict(body.phone);
+    if (!phoneResult.ok) {
+      return NextResponse.json({ error: phoneResult.reason }, { status: 422 });
     }
+    const phone = phoneResult.value;
+    const cleanPhone = phoneResult.value;
 
     const eventType = sanitizeText(body.eventType || 'Bridal Wedding Set');
     const eventDate = sanitizeText(body.eventDate || '');
@@ -257,7 +259,7 @@ export async function POST(request: NextRequest) {
           const { OwnerAlertsService } = await import('@/lib/owner-alerts-service');
           await OwnerAlertsService.sendOwnerAlert({
             event: 'NEW_ENQUIRY',
-            eventKey: `new-enquiry:${enquiryId}`,
+            eventKey: `OWNER:NEW_ENQUIRY:${enquiryId}`,
             subject: enquiryCategory === 'BRIDAL' ? 'New Bridal Enquiry' : 'New Studio Enquiry',
             message: `${enquiryCategory === 'CORPORATE' ? 'Bulk / corporate' : 'Bespoke'} enquiry ${enquiryId} awaiting studio review.`,
             severity: 'INFO',

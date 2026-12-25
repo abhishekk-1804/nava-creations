@@ -114,7 +114,10 @@ test.describe('V5 Part C: Zero-PII Telegram Owner Alerts, Delivery Health & Test
         data: { claimedUtr: rawUtr },
       });
       expect(utrRes.ok()).toBe(true);
-      createdNotifEventKeys.push(`UTR_SUBMITTED:${orderNum}:${rawUtr.slice(-4)}`);
+      const dbOrder = await prisma.order.findUnique({ where: { orderNumber: orderNum }, include: { payments: true } });
+      const payId = dbOrder?.payments[0]?.id || 'pay';
+      const utrEventKey = `OWNER:UTR_SUBMITTED:${dbOrder!.id}:${payId}:${rawUtr.slice(-4)}`;
+      createdNotifEventKeys.push(utrEventKey);
 
       // Submit post-UTR cancellation request (triggers Urgent CANCELLATION_REQUESTED owner alert)
       const cancelReqRes = await guestCtx.request.post(`${BASE}/api/orders/${orderNum}/cancel-request`, {
@@ -146,7 +149,7 @@ test.describe('V5 Part C: Zero-PII Telegram Owner Alerts, Delivery Health & Test
 
       // Verify admin bell rows contain safe /admin/* deep links and ZERO PII
       const bellRows = await prisma.adminNotification.findMany({
-        where: { eventKey: { in: [`UTR_SUBMITTED:${orderNum}:${rawUtr.slice(-4)}`, `cancel-request-${orderNum}`] } },
+        where: { eventKey: { in: [utrEventKey, `cancel-request-${orderNum}`] } },
       });
       expect(bellRows.length).toBeGreaterThanOrEqual(1);
       for (const b of bellRows) {

@@ -6,6 +6,7 @@ import {
   type BangleFitPreference,
 } from '@nava/domain';
 import { ValidationError, NotFoundError } from '@nava/shared';
+import { normalizeIndianPhoneStrict } from '@nava/domain';
 import { compareIndianPhones } from './format-utils';
 import { getVerifiedUserContactChannels } from './customer-auth';
 import { WalletService } from './wallet-service';
@@ -46,6 +47,14 @@ function cleanOptionalText(val?: string | null, maxLen = 200): string | null {
 function validateAddressPayload(input: AddressInput, requireContact = false) {
   const recipientName = cleanOptionalText(input.recipientName, 120);
   const rawPhone = cleanOptionalText(input.phone, 24);
+  let normalizedPhone: string | null = null;
+  if (rawPhone) {
+    const phoneCheck = normalizeIndianPhoneStrict(rawPhone);
+    if (!phoneCheck.ok) {
+      throw new ValidationError(phoneCheck.reason);
+    }
+    normalizedPhone = phoneCheck.value;
+  }
   const labelRaw = String(input.label || 'Home').trim();
   const label = ['Home', 'Work', 'Other'].includes(labelRaw) ? labelRaw : 'Home';
   const addressLine1 = String(input.addressLine1 || '').trim();
@@ -83,7 +92,7 @@ function validateAddressPayload(input: AddressInput, requireContact = false) {
 
   return {
     recipientName,
-    phone: rawPhone,
+    phone: normalizedPhone,
     label,
     addressLine1,
     addressLine2,

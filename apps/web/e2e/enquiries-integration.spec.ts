@@ -1,6 +1,41 @@
 import { test, expect } from '@playwright/test';
+import { PrismaClient } from '@nava/db';
 
 test.describe('Sprint 2I.2: Customer Enquiry & Consultation Integration', () => {
+  const suiteStart = new Date();
+  const testPhones = ['9845099887', '9886055443', '9741088776', '9886099887', '9845077112'];
+
+  test.afterAll(async () => {
+    const dbUrl = process.env.DATABASE_URL;
+    if (!dbUrl) return;
+    const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
+    try {
+      const created = await prisma.enquiry.findMany({
+        where: {
+          createdAt: { gte: suiteStart },
+          enquiryNumber: { not: 'ENQ-2026-1001' },
+          phone: { in: testPhones },
+        },
+        select: { id: true, enquiryNumber: true },
+      });
+      if (created.length > 0) {
+        const nums = created.map((e) => e.enquiryNumber);
+        const ids = created.map((e) => e.id);
+        await prisma.notificationDelivery.deleteMany({
+          where: {
+            OR: nums.map((n) => ({ idempotencyKey: { startsWith: `owner:OWNER:NEW_ENQUIRY:${n}:` } })),
+          },
+        });
+        await prisma.adminNotification.deleteMany({
+          where: { eventKey: { in: nums.map((n) => `OWNER:NEW_ENQUIRY:${n}`) } },
+        });
+        await prisma.enquiry.deleteMany({ where: { id: { in: ids } } });
+      }
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
   test('E.1: Unpersisted fallback outcome when database is disconnected returns honest guidance', async ({
     request,
   }) => {
@@ -85,7 +120,7 @@ test.describe('Sprint 2I.2: Customer Enquiry & Consultation Integration', () => 
     expect(response.status()).toBe(422);
 
     const body = await response.json();
-    expect(body.error).toContain('valid phone or WhatsApp number');
+    expect(body.error).toContain('valid 10-digit Indian mobile number');
   });
 
   test('E.6: Rejects empty notes with HTTP 422', async ({ request }) => {
@@ -223,6 +258,7 @@ test.describe('Sprint 2I.2: Customer Enquiry & Consultation Integration', () => 
     await page.goto('/admin/enquiries');
     await expect(page.locator('h1').first()).toContainText('Customer Consultations & Enquiries', { timeout: 15000 });
     await expect(page.locator('text=Aishwarya Rai').first()).toBeVisible();
-    await expect(page.locator('text=+91 98450 77112').first()).toBeVisible();
+    await expect(page.locator('text=9845077112').first()).toBeVisible();
+    await expect(page.locator('a[href^="https://wa.me/919845077112"]').first()).toBeVisible();
   });
 });

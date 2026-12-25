@@ -74,6 +74,57 @@ export function escapeTelegramHtml(raw: string): string {
     .trim();
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Redacts Telegram Bot API URLs, `bot<TOKEN>` segments, exact configured bot tokens,
+ * and `<digits>:<secret>` bot-token shapes across strings, Errors, and nested `err.cause`.
+ */
+export function redactTelegramSecrets(
+  raw: unknown,
+  configuredToken?: string | null,
+  maxLength = 320
+): string {
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  let cur: unknown = raw;
+  let depth = 0;
+  while (cur !== undefined && cur !== null && depth < 4 && !seen.has(cur)) {
+    seen.add(cur);
+    if (cur instanceof Error) {
+      if (cur.message) parts.push(cur.message);
+      cur = (cur as Error & { cause?: unknown }).cause;
+    } else if (typeof cur === 'string') {
+      parts.push(cur);
+      break;
+    } else {
+      parts.push(String(cur));
+      break;
+    }
+    depth++;
+  }
+
+  let out = parts.join(' | ');
+  const tok = String(configuredToken || '').trim();
+  if (tok && tok.length >= 6) {
+    out = out.replace(new RegExp(escapeRegExp(tok), 'g'), '[telegram-token-redacted]');
+  }
+  out = out
+    .replace(/https?:\/\/api\.telegram\.org\/bot[^/\s"'?#]+(?:\/[^\s"'?#]*)?/gi, '[telegram-url-redacted]')
+    .replace(/\bbot\d{6,}:[A-Za-z0-9_-]{6,}\b/gi, 'bot[redacted]')
+    .replace(/\b\d{6,}:[A-Za-z0-9_-]{20,}\b/g, '[telegram-token-redacted]')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (out.length > maxLength) {
+    out = out.slice(0, maxLength).trimEnd();
+  }
+  return out;
+}
+
 /**
  * Defense-in-depth sanitizer ensuring zero customer PII (phone numbers, raw UTR/RRN,
  * wa.me links, guest capability tokens, or emails) ever leaks into owner Telegram/Email alerts.

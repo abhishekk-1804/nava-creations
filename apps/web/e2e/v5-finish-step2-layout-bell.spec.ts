@@ -138,8 +138,24 @@ test.describe('V5 Finish Step 2 — Top-Header Notification Bell, Alert Hygiene 
     fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
     const prisma = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL! } } });
     const seedIds: string[] = [];
+    let priorNonTestIds: string[] = [];
 
     try {
+      // Temporarily isolate pre-existing non-test alerts (restored verbatim in finally)
+      // so 99+ cap, 1-click Load more (15 -> 18) and Today/Yesterday checks are deterministic
+      // even after earlier suites emit live alerts into the shared test DB.
+      const existingNonTest = await prisma.adminNotification.findMany({
+        where: { isTest: false },
+        select: { id: true },
+      });
+      priorNonTestIds = existingNonTest.map((r) => r.id);
+      if (priorNonTestIds.length > 0) {
+        await prisma.adminNotification.updateMany({
+          where: { id: { in: priorNonTestIds } },
+          data: { isTest: true },
+        });
+      }
+
       // Seed 101 unread alerts briefly to test '99+' badge cap
       const capSeed = Array.from({ length: 101 }, (_, idx) => ({
         eventType: 'SYSTEM_ALERT',
@@ -234,19 +250,8 @@ test.describe('V5 Finish Step 2 — Top-Header Notification Bell, Alert Hygiene 
       await page.getByTestId('notifications-load-more-btn').click();
       await expect
         .poll(() => dropdown.getByTestId('admin-notification-item').count())
-        .toBeGreaterThan(15);
+        .toBe(18);
       await expect(dropdown).toContainText('Today');
-      for (let pageClicks = 0; pageClicks < 4; pageClicks++) {
-        const text = (await dropdown.textContent()) || '';
-        if (text.includes('Yesterday')) break;
-        const loadMoreBtn = page.getByTestId('notifications-load-more-btn');
-        if ((await loadMoreBtn.count()) === 0 || !(await loadMoreBtn.isVisible())) break;
-        const beforeCount = await dropdown.getByTestId('admin-notification-item').count();
-        await loadMoreBtn.click();
-        await expect
-          .poll(() => dropdown.getByTestId('admin-notification-item').count())
-          .toBeGreaterThan(beforeCount);
-      }
       await expect(dropdown).toContainText('Yesterday');
 
       // Per-item Mark read button
@@ -297,6 +302,14 @@ test.describe('V5 Finish Step 2 — Top-Header Notification Bell, Alert Hygiene 
     } finally {
       if (seedIds.length > 0) {
         await prisma.adminNotification.deleteMany({ where: { id: { in: seedIds } } }).catch(() => {});
+      }
+      if (priorNonTestIds.length > 0) {
+        await prisma.adminNotification
+          .updateMany({
+            where: { id: { in: priorNonTestIds } },
+            data: { isTest: false },
+          })
+          .catch(() => {});
       }
       await prisma.$disconnect();
     }

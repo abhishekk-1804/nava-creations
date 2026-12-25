@@ -89,6 +89,23 @@ export async function cleanupTestOrders(orderNumbers: (string | null | undefined
         where: { acceptedOrderId: { in: orderIds } },
         data: { acceptedOrderId: null },
       });
+      await tx.notificationDelivery.deleteMany({
+        where: {
+          OR: [
+            { orderId: { in: orderIds } },
+            { orderNumber: { in: validNums } },
+          ],
+        },
+      });
+      await tx.adminNotification.deleteMany({
+        where: {
+          OR: [
+            ...validNums.map((n) => ({ eventKey: { contains: n } })),
+            ...orderIds.map((id) => ({ eventKey: { contains: id } })),
+            ...orderIds.map((id) => ({ linkUrl: { contains: id } })),
+          ],
+        },
+      });
       await tx.order.deleteMany({ where: { id: { in: orderIds } } });
     });
   } catch {

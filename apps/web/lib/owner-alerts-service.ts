@@ -5,6 +5,7 @@ import {
   formatOwnerAlertEmail,
   formatOwnerTelegramMessage,
   maskTelegramChatId,
+  redactTelegramSecrets,
   shouldSendExternalOwnerAlert,
   stripPiiForOwnerAlert,
   type OwnerAlertTier,
@@ -51,6 +52,8 @@ export interface OwnerAlertInput {
   exceptionFlag?: string | null;
   tierOverride?: OwnerAlertTier;
   bypassQuietHours?: boolean;
+  /** Optional injectable clock (for deterministic quiet-hours and reconciliation tests; never changes system time). */
+  now?: Date;
   metadata?: Record<string, unknown>;
 }
 
@@ -314,12 +317,14 @@ export class OwnerAlertsService {
           eventType: params.eventType,
           recipient: params.recipient.slice(0, 120),
           recipientType: 'OWNER',
-          status: params.status === 'QUEUED_QUIET_HOURS' ? 'SKIPPED_UNCONFIGURED' : params.status,
+          status: params.status,
           provider: params.provider,
           providerMessageId: params.providerMessageId || null,
           idempotencyKey: params.idempotencyKey.slice(0, 180),
-          payloadPreview: safePreview,
-          errorMessage: params.errorMessage ? stripPiiForOwnerAlert(params.errorMessage, 220) : null,
+          payloadPreview: redactTelegramSecrets(safePreview, process.env.TELEGRAM_BOT_TOKEN, 420),
+          errorMessage: params.errorMessage
+            ? redactTelegramSecrets(stripPiiForOwnerAlert(params.errorMessage, 240), process.env.TELEGRAM_BOT_TOKEN, 240)
+            : null,
           suppressedReason: params.suppressedReason || (params.status === 'QUEUED_QUIET_HOURS' ? 'Held during configured IST quiet hours.' : null),
           hasPdfAttachment: false,
           attemptCount: 1,
@@ -345,7 +350,7 @@ export class OwnerAlertsService {
    * Under `ALLOW_TEST_NOTIFICATION_CAPTURE=true` + isolated test gate, strictly uses capture
    * transport and NEVER contacts `api.telegram.org`.
    */
-  private static async sendTelegramOwnerAlert(params: {
+  static async sendTelegramOwnerAlert(params: {
     event: OwnerAlertEventType;
     eventKey: string;
     orderId?: string | null;
@@ -353,6 +358,11 @@ export class OwnerAlertsService {
     html: string;
     plainPreview: string;
     skipIdempotency?: boolean;
+    /** Optional overrides used strictly for unit/integration verification of redaction & failure paths. */
+    telegramConfigOverride?: { configured: boolean; botToken: string; chatIds: string[] };
+    fetchImpl?: typeof fetch;
+    logger?: (line: string) => void;
+    bypassCapture?: boolean;
   }): Promise<{
     status: 'SENT' | 'TEST_CAPTURED' | 'SKIPPED_UNCONFIGURED' | 'FAILED';
     recipientCount: number;
@@ -363,7 +373,7 @@ export class OwnerAlertsService {
       ? `owner:${params.eventKey}:TELEGRAM:${crypto.randomBytes(4).toString('hex')}`
       : `owner:${params.eventKey}:TELEGRAM`;
 
-    if (NotificationService.isCaptureModeActive()) {
+    if (!params.bypassCapture && NotificationService.isCaptureModeActive()) {
       NotificationService.recordCapturedNotification({
         channel: 'TELEGRAM',
         to: 'telegram-owner-capture',
@@ -390,7 +400,7 @@ export class OwnerAlertsService {
       };
     }
 
-    const tgCfg = NotificationService.getTelegramConfig();
+    const tgCfg = params.telegramConfigOverride || NotificationService.getTelegramConfig();
     if (!tgCfg.configured) {
       await this.recordOwnerDelivery({
         orderId: params.orderId,
@@ -411,6 +421,8 @@ export class OwnerAlertsService {
       };
     }
 
+    const httpFetch = params.fetchImpl || fetch;
+    const logFn = params.logger || ((line: string) => console.warn(line));
     let sentCount = 0;
     let lastError: string | null = null;
     for (const chatId of tgCfg.chatIds) {
@@ -427,7 +439,7 @@ export class OwnerAlertsService {
       }
 
       try {
-        const res = await fetch(`https://api.telegram.org/bot${tgCfg.botToken}/sendMessage`, {
+        const res = await httpFetch(`https://api.telegram.org/bot${tgCfg.botToken}/sendMessage`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -444,7 +456,12 @@ export class OwnerAlertsService {
           result?: { message_id?: number };
         };
         if (!res.ok || data.ok === false) {
-          lastError = stripPiiForOwnerAlert(data.description || `Telegram HTTP ${res.status}`, 160);
+          lastError = redactTelegramSecrets(
+            stripPiiForOwnerAlert(data.description || `Telegram HTTP ${res.status}`, 200),
+            tgCfg.botToken,
+            200
+          );
+          logFn(`[OwnerAlertsService:Telegram] Delivery failed for ${orderRef}: ${lastError}`);
           await this.recordOwnerDelivery({
             orderId: params.orderId,
             orderNumber: orderRef,
@@ -474,7 +491,8 @@ export class OwnerAlertsService {
           payloadPreview: params.plainPreview,
         });
       } catch (err) {
-        lastError = err instanceof Error ? err.message : 'Telegram request timed out';
+        lastError = redactTelegramSecrets(err, tgCfg.botToken, 240) || 'Telegram request failed';
+        logFn(`[OwnerAlertsService:Telegram] Request error for ${orderRef}: ${lastError}`);
         await this.recordOwnerDelivery({
           orderId: params.orderId,
           orderNumber: orderRef,
@@ -684,7 +702,7 @@ export class OwnerAlertsService {
 
   static async sendOwnerAlert(input: OwnerAlertInput): Promise<OwnerAlertDeliveryResult> {
     const settings = await SettingsService.getSettings();
-    const now = new Date();
+    const now = input.now instanceof Date ? input.now : new Date();
     const quiet = isWithinIstQuietHours(settings.alertQuietStartIst, settings.alertQuietEndIst, now);
     const hasEmail = Boolean(settings.ownerAlertEmail && settings.ownerAlertEmail.includes('@'));
     const hasWhatsapp = Boolean(settings.ownerAlertWhatsapp && settings.ownerAlertWhatsapp.trim().length >= 10);
@@ -922,5 +940,235 @@ export class OwnerAlertsService {
       isTest: isTestAlert,
       externalResults,
     };
+  }
+
+  /**
+   * Builds real-DB metrics for the 09:00 IST Daily Summary, including any NORMAL alerts
+   * that were held during quiet hours so they are never silently dropped.
+   */
+  static async buildDailySummary(now = new Date()): Promise<{
+    verifiedOrdersCount: number;
+    verifiedRevenuePaise: number;
+    waitingPayments: number;
+    toPackOrders: number;
+    openEnquiries: number;
+    lowStockCount: number;
+    quietHoursHeldAlerts: number;
+    quietHoursAlertTitles: string[];
+  }> {
+    const yesterdayStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const [
+      verifiedOrders,
+      waitingPayments,
+      openEnquiries,
+      toPackOrders,
+      lowStockCount,
+      quietHeldRows,
+    ] = await Promise.all([
+      prisma.order.findMany({
+        where: {
+          isTestOrder: false,
+          paymentState: 'paid',
+          createdAt: { gte: yesterdayStart },
+        },
+        select: { totalPaise: true },
+      }),
+      prisma.order.count({
+        where: {
+          isTestOrder: false,
+          status: 'AWAITING_PAYMENT_VERIFICATION',
+        },
+      }),
+      prisma.enquiry.count({ where: { status: 'NEW' } }),
+      prisma.order.count({
+        where: {
+          isTestOrder: false,
+          status: { in: ['PAYMENT_CONFIRMED', 'PROCESSING'] },
+        },
+      }),
+      prisma.inventoryItem.count({ where: { availableQty: { lte: 3 } } }),
+      prisma.notificationDelivery
+        .findMany({
+          where: {
+            recipientType: 'OWNER',
+            status: 'QUEUED_QUIET_HOURS',
+            createdAt: { gte: yesterdayStart },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 25,
+          select: { payloadPreview: true, eventType: true },
+        })
+        .catch(() => [] as Array<{ payloadPreview: string | null; eventType: string }>),
+    ]);
+
+    const verifiedRevenuePaise = verifiedOrders.reduce((sum, o) => sum + o.totalPaise, 0);
+    const quietHoursAlertTitles = quietHeldRows.map((r) =>
+      stripPiiForOwnerAlert(r.payloadPreview || r.eventType, 80)
+    );
+
+    return {
+      verifiedOrdersCount: verifiedOrders.length,
+      verifiedRevenuePaise,
+      waitingPayments,
+      toPackOrders,
+      openEnquiries,
+      lowStockCount,
+      quietHoursHeldAlerts: quietHeldRows.length,
+      quietHoursAlertTitles,
+    };
+  }
+
+  /**
+   * Idempotent owner-alert reconciliation sweep for the existing notification cron worker.
+   * Scans ONLY records OLDER than 2 minutes (avoids racing live post-commit sends) and
+   * YOUNGER than 24 hours (prevents alert floods on first deploy):
+   *  - Orders actively awaiting payment verification (skips approved, rejected, cancelled, expired)
+   *  - New non-test enquiries lacking a matching OWNER alert delivery row
+   */
+  static async reconcileMissingOwnerAlerts(opts?: {
+    now?: Date;
+    limit?: number;
+  }): Promise<{
+    scannedOrders: number;
+    reconciledOrders: number;
+    scannedEnquiries: number;
+    reconciledEnquiries: number;
+  }> {
+    const now = opts?.now instanceof Date ? opts.now : new Date();
+    const limit = Math.max(1, Math.min(50, opts?.limit ?? 25));
+    const scanLimit = Math.max(limit * 4, 100);
+    const twoMinutesAgo = new Date(now.getTime() - 2 * 60 * 1000);
+    const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+    const stats = {
+      scannedOrders: 0,
+      reconciledOrders: 0,
+      scannedEnquiries: 0,
+      reconciledEnquiries: 0,
+    };
+
+    try {
+      const candidateOrders = await prisma.order.findMany({
+        where: {
+          isTestOrder: false,
+          status: 'AWAITING_PAYMENT_VERIFICATION',
+          paymentState: { in: ['under_review', 'paid_late', 'amount_mismatch'] },
+          payments: {
+            some: {
+              status: 'AWAITING_VERIFICATION',
+              claimSubmittedAt: { gte: twentyFourHoursAgo, lte: twoMinutesAgo },
+            },
+          },
+        },
+        include: {
+          payments: {
+            where: { status: 'AWAITING_VERIFICATION' },
+            orderBy: { updatedAt: 'desc' },
+            take: 1,
+          },
+        },
+        orderBy: { updatedAt: 'desc' },
+        take: scanLimit,
+      });
+
+      stats.scannedOrders = candidateOrders.length;
+      for (const order of candidateOrders) {
+        if (stats.reconciledOrders >= limit) break;
+        const payment = order.payments[0];
+        if (!payment) continue;
+        const alertEvent: OwnerAlertEventType =
+          payment.collisionFlag === 'DUPLICATE_RRN_COLLISION'
+            ? 'DUPLICATE_RRN_COLLISION'
+            : order.paymentState === 'paid_late'
+            ? 'LATE_PAYMENT_UTR'
+            : 'UTR_SUBMITTED';
+        const utrSuffix = (payment.claimedUtr || '').slice(-4) || 'none';
+        const eventKey = `OWNER:${alertEvent}:${order.id}:${payment.id}:${utrSuffix}`;
+
+        const existingOwnerRow = await prisma.notificationDelivery.findFirst({
+          where: {
+            recipientType: 'OWNER',
+            idempotencyKey: { startsWith: `owner:${eventKey}:` },
+          },
+          select: { id: true },
+        });
+        if (existingOwnerRow) continue;
+
+        const shippingAddr = (order.shippingAddress || {}) as { city?: string; stateName?: string };
+        await this.sendOwnerAlert({
+          event: alertEvent,
+          eventKey,
+          subject:
+            alertEvent === 'DUPLICATE_RRN_COLLISION'
+              ? 'Duplicate UTR Flagged'
+              : alertEvent === 'LATE_PAYMENT_UTR'
+              ? 'Late UTR Submitted'
+              : 'UTR Submitted',
+          message:
+            alertEvent === 'DUPLICATE_RRN_COLLISION'
+              ? 'Verify against bank statement before approving. Matching reference exists on another order.'
+              : alertEvent === 'LATE_PAYMENT_UTR'
+              ? 'Submitted after hold expired. Review stock and bank credit manually.'
+              : 'Customer submitted a payment reference. Verify bank credit manually.',
+          severity: 'CRITICAL',
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          amountPaise: order.totalPaise,
+          city: shippingAddr.city || null,
+          state: shippingAddr.stateName || null,
+          exceptionFlag:
+            alertEvent === 'DUPLICATE_RRN_COLLISION'
+              ? 'DUPLICATE_RRN_COLLISION'
+              : alertEvent === 'LATE_PAYMENT_UTR'
+              ? 'Late (Post-Hold)'
+              : null,
+          linkUrl: '/admin/payments',
+          now,
+          metadata: { isTestOrder: false, reconciledBySweep: true },
+        });
+        stats.reconciledOrders++;
+      }
+
+      const candidateEnquiries = await prisma.enquiry.findMany({
+        where: {
+          isTest: false,
+          status: 'NEW',
+          createdAt: { gte: twentyFourHoursAgo, lte: twoMinutesAgo },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: scanLimit,
+      });
+
+      stats.scannedEnquiries = candidateEnquiries.length;
+      for (const enquiry of candidateEnquiries) {
+        if (stats.reconciledEnquiries >= limit) break;
+        const eventKey = `OWNER:NEW_ENQUIRY:${enquiry.enquiryNumber}`;
+        const existingOwnerRow = await prisma.notificationDelivery.findFirst({
+          where: {
+            recipientType: 'OWNER',
+            idempotencyKey: { startsWith: `owner:${eventKey}:` },
+          },
+          select: { id: true },
+        });
+        if (existingOwnerRow) continue;
+
+        await this.sendOwnerAlert({
+          event: 'NEW_ENQUIRY',
+          eventKey,
+          subject: enquiry.enquiryCategory === 'BRIDAL' ? 'New Bridal Enquiry' : 'New Studio Enquiry',
+          message: `${enquiry.enquiryCategory === 'CORPORATE' ? 'Bulk / corporate' : 'Bespoke'} enquiry ${enquiry.enquiryNumber} awaiting studio review.`,
+          severity: 'INFO',
+          city: enquiry.city || null,
+          linkUrl: '/admin/enquiries',
+          now,
+          metadata: { isTest: false, reconciledBySweep: true },
+        });
+        stats.reconciledEnquiries++;
+      }
+    } catch {
+      // Non-fatal sweep failure
+    }
+
+    return stats;
   }
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { NotificationService } from '@/lib/notification-service';
+import { OwnerAlertsService } from '@/lib/owner-alerts-service';
 
 function isAuthorized(request: NextRequest): boolean {
   const configuredSecret = process.env.CRON_SECRET?.trim();
@@ -29,13 +30,16 @@ export async function POST(request: NextRequest) {
     const limitParam = Number(url.searchParams.get('limit') || '25');
     const limit = Number.isFinite(limitParam) ? Math.max(1, Math.min(50, Math.floor(limitParam))) : 25;
 
-    const stats = await NotificationService.processPendingOutboxBatch({
-      limit,
-      recordHeartbeat: true,
-    });
+    const [stats, reconciled] = await Promise.all([
+      NotificationService.processPendingOutboxBatch({
+        limit,
+        recordHeartbeat: true,
+      }),
+      OwnerAlertsService.reconcileMissingOwnerAlerts({ limit }),
+    ]);
 
     return NextResponse.json(
-      { ok: true, stats },
+      { ok: true, stats, reconciled },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err: unknown) {

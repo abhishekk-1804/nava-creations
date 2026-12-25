@@ -38,6 +38,7 @@ import { PaymentConfigService, type PaymentInstructionSnapshot } from './payment
 import { sanitizeUtmSnapshot } from './utm-attribution';
 import { CONFIG, buildWhatsAppLink } from './config';
 import { calculateBulkTierForLine, isValidGstin } from './bulk-pricing';
+import { normalizeIndianPhoneStrict } from '@nava/domain';
 import { normalizeIndianPhone } from './format-utils';
 import { generateRandomCapabilityToken, hashGuestCapabilityToken } from './order-access';
 
@@ -388,9 +389,9 @@ export class OrderService {
     if (!address.name || address.name.trim().length < 2) {
       throw new ValidationError('Customer name must be at least 2 characters.');
     }
-    const cleanPhone = (address.phone || '').replace(/[\s-]/g, '');
-    if (!/^(?:\+91)?[6-9]\d{9}$/.test(cleanPhone)) {
-      throw new ValidationError('Please provide a valid 10-digit Indian mobile number.');
+    const phoneRes = normalizeIndianPhoneStrict(address.phone);
+    if (!phoneRes.ok) {
+      throw new ValidationError(phoneRes.reason);
     }
     if (!address.addressLine1 || address.addressLine1.trim().length < 5) {
       throw new ValidationError('Street address line 1 must be at least 5 characters.');
@@ -427,7 +428,7 @@ export class OrderService {
       totals: totals || null,
       shippingAddress: {
         name: String(addr.name || '').trim(),
-        phone: String(addr.phone || '').replace(/\D/g, '').slice(-10),
+        phone: normalizeIndianPhone(addr.phone) || String(addr.phone || '').trim(),
         addressLine1: String(addr.addressLine1 || '').trim(),
         postalCode: String(addr.postalCode || '').trim(),
         city: String(addr.city || '').trim(),
@@ -1402,17 +1403,32 @@ export class OrderService {
           const latestRefund = (order as any).refunds?.[0];
           const settings = await SettingsService.getSettings();
           const defaultExpiry = new Date(order.createdAt.getTime() + settings.paymentWindowMinutes * 60 * 1000);
+          const effectiveExpiresAt = latestReservation?.expiresAt || defaultExpiry;
+          const derivedPaymentState = derivePaymentLifecycleState({
+            orderStatus: order.status,
+            paymentStatus: payment?.status,
+            paymentMethod: order.paymentMethod,
+            explicitPaymentState: order.paymentState,
+          });
+          // Read-time 10-minute hold expiry evaluation: never display an expired unpaid UPI hold as active while awaiting cron
+          const isUnpaidUpiHold =
+            (order.paymentMethod === 'UPI_MERCHANT_QR' || order.paymentMethod === 'NET_BANKING_DIRECT') &&
+            (derivedPaymentState === 'awaiting_payment' || derivedPaymentState === 'created') &&
+            payment?.status !== 'VERIFIED' &&
+            payment?.status !== 'AWAITING_VERIFICATION' &&
+            !payment?.claimedUtr &&
+            !order.timerPausedAt &&
+            !['PAYMENT_CONFIRMED', 'PROCESSING', 'SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED', 'RETURN_REQUESTED', 'RETURNED', 'CLOSED', 'RTO_DELIVERED'].includes(order.status);
+          const readTimePaymentState =
+            isUnpaidUpiHold && effectiveExpiresAt.getTime() <= Date.now()
+              ? 'expired'
+              : derivedPaymentState;
           return {
             id: order.id,
             orderNumber: order.orderNumber,
             userId: order.userId,
             status: order.status,
-            paymentState: derivePaymentLifecycleState({
-              orderStatus: order.status,
-              paymentStatus: payment?.status,
-              paymentMethod: order.paymentMethod,
-              explicitPaymentState: order.paymentState,
-            }),
+            paymentState: readTimePaymentState,
             paymentMethod: order.paymentMethod,
             totalPaise: order.totalPaise,
             subtotalPaise: order.subtotalPaise,
@@ -1424,7 +1440,7 @@ export class OrderService {
             billingAddress: order.billingAddress as unknown as CustomerAddressInput,
             timerPausedAt: order.timerPausedAt,
             verificationDeadlineAt: order.verificationDeadlineAt,
-            reservationExpiresAt: latestReservation?.expiresAt || defaultExpiry,
+            reservationExpiresAt: effectiveExpiresAt,
             cancellationRequestedAt: order.cancellationRequestedAt || null,
             cancellationRequestReason: order.cancellationRequestReason || null,
             courierAwb: (payment?.courierAwb) || null,
@@ -1770,7 +1786,7 @@ export class OrderService {
         : null;
       await OwnerAlertsService.sendOwnerAlert({
         event: alertEvent,
-        eventKey: `${alertEvent}:${order.orderNumber}:${normUtr.slice(-4)}`,
+        eventKey: `OWNER:${alertEvent}:${order.id}:${order.payment?.id || 'pay'}:${normUtr.slice(-4)}`,
         subject: isDuplicateClaim
           ? 'Duplicate UTR Flagged'
           : isLatePayment

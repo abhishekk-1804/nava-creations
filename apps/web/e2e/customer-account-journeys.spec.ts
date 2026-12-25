@@ -187,7 +187,7 @@ test.describe.serial('NAVA Prototype — Customer Account & Order Lifecycle End-
     await expect(page).toHaveURL(/\/account/);
 
     // Orders tab is default
-    await expect(page.locator('button:has-text("My Orders")')).toBeVisible();
+    await expect(page.getByRole('button', { name: /My Orders/i })).toBeVisible();
     // At least one order exists
     await expect(page.locator('text=NAV-').first()).toBeVisible({ timeout: 10000 });
   });

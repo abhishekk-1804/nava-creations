@@ -26,39 +26,12 @@ export async function POST(request: NextRequest) {
   }
 
   const now = new Date();
-  const yesterdayStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-
-  const [verifiedOrders, waitingPayments, openEnquiries, toPackOrders, lowStockCount] = await Promise.all([
-    prisma.order.findMany({
-      where: {
-        isTestOrder: false,
-        paymentState: 'paid',
-        createdAt: { gte: yesterdayStart },
-      },
-      select: { totalPaise: true },
-    }),
-    prisma.order.count({
-      where: {
-        isTestOrder: false,
-        status: 'AWAITING_PAYMENT_VERIFICATION',
-      },
-    }),
-    prisma.enquiry.count({
-      where: { status: 'NEW' },
-    }),
-    prisma.order.count({
-      where: {
-        isTestOrder: false,
-        status: { in: ['PAYMENT_CONFIRMED', 'PROCESSING'] },
-      },
-    }),
-    prisma.inventoryItem.count({
-      where: { availableQty: { lte: 3 } },
-    }),
-  ]);
-
-  const verifiedRevenuePaise = verifiedOrders.reduce((sum, o) => sum + o.totalPaise, 0);
-  const summaryText = `Daily Summary: ${verifiedOrders.length} verified order(s) (Rs.${(verifiedRevenuePaise / 100).toFixed(0)}), ${waitingPayments} payment(s) awaiting verification, ${toPackOrders} order(s) to pack, ${openEnquiries} new enquir(ies), ${lowStockCount} low-stock SKU(s).`;
+  const summary = await OwnerAlertsService.buildDailySummary(now);
+  const quietSuffix =
+    summary.quietHoursHeldAlerts > 0
+      ? `, ${summary.quietHoursHeldAlerts} quiet-hours alert(s) held overnight (${summary.quietHoursAlertTitles.slice(0, 5).join('; ')})`
+      : '';
+  const summaryText = `Daily Summary: ${summary.verifiedOrdersCount} verified order(s) (Rs.${(summary.verifiedRevenuePaise / 100).toFixed(0)}), ${summary.waitingPayments} payment(s) awaiting verification, ${summary.toPackOrders} order(s) to pack, ${summary.openEnquiries} new enquir(ies), ${summary.lowStockCount} low-stock SKU(s)${quietSuffix}.`;
 
   const suppressAlerts = request.headers.get('x-nava-suppress-alerts') === 'true';
   await OwnerAlertsService.sendOwnerAlert({
@@ -67,14 +40,8 @@ export async function POST(request: NextRequest) {
     message: summaryText,
     linkUrl: '/admin',
     isTest: suppressAlerts,
-    metadata: {
-      verifiedOrdersCount: verifiedOrders.length,
-      verifiedRevenuePaise,
-      waitingPayments,
-      toPackOrders,
-      openEnquiries,
-      lowStockCount,
-    },
+    now,
+    metadata: summary,
   });
 
   await prisma.auditLog.create({
@@ -82,27 +49,13 @@ export async function POST(request: NextRequest) {
       action: 'CRON_DAILY_SUMMARY',
       entity: 'SYSTEM',
       entityId: 'daily-summary',
-      newValues: {
-        verifiedOrdersCount: verifiedOrders.length,
-        verifiedRevenuePaise,
-        waitingPayments,
-        toPackOrders,
-        openEnquiries,
-        lowStockCount,
-      },
+      newValues: summary,
     },
   });
 
   return NextResponse.json({
     ok: true,
-    summary: {
-      verifiedOrdersCount: verifiedOrders.length,
-      verifiedRevenuePaise,
-      waitingPayments,
-      toPackOrders,
-      openEnquiries,
-      lowStockCount,
-    },
+    summary,
   });
 }
 

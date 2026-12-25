@@ -287,6 +287,23 @@ async function runTestDataCleanup(prisma, { apply = false, backupFile = null } =
           where: { acceptedOrderId: { in: orderIds } },
           data: { acceptedOrderId: null },
         });
+        await tx.notificationDelivery.deleteMany({
+          where: {
+            OR: [
+              { orderId: { in: orderIds } },
+              ...(orderNumbers.length > 0 ? [{ orderNumber: { in: orderNumbers } }] : []),
+            ],
+          },
+        });
+        await tx.adminNotification.deleteMany({
+          where: {
+            OR: [
+              ...orderNumbers.map((n) => ({ eventKey: { contains: n } })),
+              ...orderIds.map((id) => ({ eventKey: { contains: id } })),
+              ...orderIds.map((id) => ({ linkUrl: { contains: id } })),
+            ],
+          },
+        });
         await tx.order.deleteMany({ where: { id: { in: orderIds } } });
       }
 
