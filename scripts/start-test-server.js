@@ -46,6 +46,8 @@ const serverEnv = {
   WHATSAPP_CLOUD_ACCESS_TOKEN: '',
   WHATSAPP_CLOUD_TOKEN: '',
   SMS_API_KEY: '',
+  TELEGRAM_BOT_TOKEN: '',
+  TELEGRAM_CHAT_ID: '',
   NEXT_PUBLIC_SITE_URL: env.NEXT_PUBLIC_SITE_URL || 'https://navacreations.com',
   NODE_ENV: 'production',
   APP_ENV: 'test',

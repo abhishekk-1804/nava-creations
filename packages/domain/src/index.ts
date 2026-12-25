@@ -17,3 +17,4 @@ export * from './promotion/types.js';
 export * from './promotion/engine.js';
 export * from './notifications/templates.js';
 export * from './notifications/outbox.js';
+export * from './notifications/owner-alerts.js';

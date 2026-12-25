@@ -236,6 +236,17 @@ test.describe('V5 Finish Step 2 — Top-Header Notification Bell, Alert Hygiene 
         .poll(() => dropdown.getByTestId('admin-notification-item').count())
         .toBeGreaterThan(15);
       await expect(dropdown).toContainText('Today');
+      for (let pageClicks = 0; pageClicks < 4; pageClicks++) {
+        const text = (await dropdown.textContent()) || '';
+        if (text.includes('Yesterday')) break;
+        const loadMoreBtn = page.getByTestId('notifications-load-more-btn');
+        if ((await loadMoreBtn.count()) === 0 || !(await loadMoreBtn.isVisible())) break;
+        const beforeCount = await dropdown.getByTestId('admin-notification-item').count();
+        await loadMoreBtn.click();
+        await expect
+          .poll(() => dropdown.getByTestId('admin-notification-item').count())
+          .toBeGreaterThan(beforeCount);
+      }
       await expect(dropdown).toContainText('Yesterday');
 
       // Per-item Mark read button

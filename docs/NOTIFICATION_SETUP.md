@@ -118,3 +118,34 @@ MEDIA_PUBLIC_BASE_URL="https://media.navacreations.in"
 
 - Zero `guestAccessToken`, raw capability cookies, `?token=` params, or unmasked 12-digit UTRs (masked as `••••••••1234`) in any email, header, webhook, SMS, WhatsApp copy, or log.
 - CR/LF control characters are stripped from all email subjects/headers; all customer inputs are HTML-escaped and length-limited; emails contain both HTML and plain-text parts with zero tracking pixels and IST timestamps.
+
+---
+
+## 10. Owner Instant Push Alerts via Telegram Bot (2-Minute Setup, ₹0)
+
+Studio owners receive instant, **zero-PII** lock-screen alerts (no customer full name, phone number, street address, raw UTR/RRN, guest tokens, or `wa.me` links). Alerts contain only urgency tag, Order Short ID (`NAV-...`), exact ₹ amount, city/state, exception flag (`DUPLICATE_RRN_COLLISION`, `Late (Post-Hold)`), and a safe `/admin/...` deep link.
+
+### Exact Environment Variables
+```env
+TELEGRAM_BOT_TOKEN="<token-from-BotFather>"
+TELEGRAM_CHAT_ID="<chat-id-1>,<chat-id-2>"
+```
+- Supports one chat ID or multiple comma-separated chat IDs (or a single private studio group ID such as `-100...`).
+- **Safety:** Never commit real tokens or chat IDs, and never put real tokens into `.env.test`. Use a separate throwaway bot if testing locally.
+- When unset, Telegram alerts honestly record `SKIPPED_UNCONFIGURED` (never faked as `SENT`).
+
+### 2-Minute `@BotFather` Setup Guide
+1. Open Telegram, message `@BotFather`, send `/newbot`, choose a studio alert name (e.g., `NAVA Studio Alerts`) and username, and copy the bot token into `TELEGRAM_BOT_TOKEN`.
+2. Each studio owner opens the new bot chat and taps **Start** (or add the bot to a private studio group and send one message).
+3. Fetch your numeric chat ID by visiting `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates` once (look for `"chat":{"id":...}`), copy the numeric ID(s) into `TELEGRAM_CHAT_ID`, and restart the server.
+4. Open **Admin → Settings → WhatsApp & Alerts**, confirm **Owner Telegram Push** shows `Configured (N chat(s))`, and click **Send Test Telegram Alert** to verify delivery.
+
+### 3-Tier Routing Rules
+- **Urgent (Telegram + Owner Email immediately, bypasses IST quiet hours + Admin Bell):** UTR submitted, `DUPLICATE_RRN_COLLISION`, `Late (Post-Hold)` UTR, post-UTR cancellation request, high-value order, UPI/bank change, new-device admin sign-in.
+- **Normal (Telegram + Owner Email respecting IST quiet hours + Admin Bell):** New order, new enquiry, quote accepted, customer cancellation, failed notification, daily summary.
+- **Info (Admin Bell only — zero phone noise):** Low stock warning, new product review.
+
+### v5.1 Roadmap (Intentionally Deferred)
+- Interactive **"Connect my Telegram"** inbound webhook onboarding flow.
+- **15-minute batching** digest mode for normal-priority spikes.
+- **30-minute escalation scheduler** for unreviewed urgent payment claims.

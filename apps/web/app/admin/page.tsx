@@ -45,7 +45,7 @@ export default async function AdminDashboardPage({
   const canEditContent = (settings.contentEditorRoles || ['SUPER_ADMIN', 'STORE_MANAGER']).includes(session.role);
   const canViewFinancials = isManager;
 
-  const { needsAttention, todaySnapshot, recentActivity } = commandCenter;
+  const { needsAttention, deliveryHealth, todaySnapshot, recentActivity } = commandCenter;
   const vpaChangedRecently = Boolean(
     settings.vpaChangedAt &&
       Date.now() - new Date(settings.vpaChangedAt).getTime() <= 72 * 60 * 60 * 1000
@@ -392,6 +392,148 @@ export default async function AdminDashboardPage({
               )}
             </div>
           )}
+        </section>
+      )}
+
+      {/* 3b. MESSAGE & EMAIL HEALTH (Hidden from CATALOG_EDITOR) */}
+      {canViewOrdersAndPayments && (
+        <section
+          aria-labelledby="delivery-health-heading"
+          data-testid="dashboard-delivery-health-card"
+          className="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 space-y-4 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 id="delivery-health-heading" className="font-serif text-lg font-bold text-stone-900">
+                Message &amp; Email Health
+              </h2>
+              <p className="text-[13px] text-stone-600 mt-0.5">
+                Live counts from today&apos;s customer receipts and studio alerts (IST).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/admin/orders"
+                className="px-3.5 py-2 min-h-[44px] inline-flex items-center rounded-lg border border-stone-300 bg-white text-[13px] font-semibold text-stone-800 hover:border-brand-maroon transition-colors"
+              >
+                Review Orders
+              </Link>
+              {isManager && (
+                <Link
+                  href="/admin/settings?tab=alerts"
+                  className="px-3.5 py-2 min-h-[44px] inline-flex items-center rounded-lg bg-brand-maroon text-white text-[13px] font-semibold hover:bg-brand-deepMaroon transition-colors"
+                >
+                  Alert Settings
+                </Link>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-[13px]">
+            <div className="p-4 rounded-xl bg-stone-50 border border-stone-200">
+              <span className="text-stone-600 font-medium block">Sent Today</span>
+              <span className="text-xl font-bold text-stone-900 mt-1 block">
+                {deliveryHealth.sentToday}{' '}
+                {deliveryHealth.sentToday === 1 ? 'message sent today' : 'messages sent today'}
+              </span>
+              {(deliveryHealth.capturedToday > 0 || deliveryHealth.skippedToday > 0) && (
+                <span className="text-[13px] text-stone-600 mt-0.5 block">
+                  {deliveryHealth.capturedToday > 0 ? `${deliveryHealth.capturedToday} captured in test mode` : ''}
+                  {deliveryHealth.capturedToday > 0 && deliveryHealth.skippedToday > 0 ? ' · ' : ''}
+                  {deliveryHealth.skippedToday > 0 ? `${deliveryHealth.skippedToday} skipped (not set up)` : ''}
+                </span>
+              )}
+            </div>
+
+            <div
+              className={`p-4 rounded-xl border ${
+                deliveryHealth.failedOrBouncedToday > 0
+                  ? 'bg-red-50 border-red-200'
+                  : 'bg-stone-50 border-stone-200'
+              }`}
+            >
+              <span className="text-stone-700 font-medium block">Failed or Bounced</span>
+              <span
+                className={`text-xl font-bold mt-1 block ${
+                  deliveryHealth.failedOrBouncedToday > 0 ? 'text-red-800' : 'text-stone-900'
+                }`}
+              >
+                {deliveryHealth.failedOrBouncedToday > 0
+                  ? `${deliveryHealth.failedOrBouncedToday} failed or bounced — review orders`
+                  : '0 failed or bounced today'}
+              </span>
+              {deliveryHealth.pendingOutboxCount > 0 && (
+                <span className="text-[13px] text-amber-800 mt-0.5 block font-medium">
+                  {deliveryHealth.pendingOutboxCount} waiting to send
+                </span>
+              )}
+            </div>
+
+            <div
+              className={`p-4 rounded-xl border ${
+                deliveryHealth.outboxWorkerHealthy
+                  ? 'bg-emerald-50/60 border-emerald-200'
+                  : 'bg-amber-50/70 border-amber-200'
+              }`}
+            >
+              <span className="text-stone-700 font-medium block">Background Delivery Check</span>
+              <span
+                className={`text-sm font-bold mt-1 block ${
+                  deliveryHealth.outboxWorkerHealthy ? 'text-emerald-900' : 'text-amber-900'
+                }`}
+              >
+                {deliveryHealth.outboxWorkerHealthy
+                  ? 'Running normally'
+                  : 'No recent run in the last 15 minutes'}
+              </span>
+              {deliveryHealth.outboxWorkerLastRunAt && (
+                <span className="text-[13px] text-stone-600 mt-0.5 block">
+                  Last run:{' '}
+                  {new Date(deliveryHealth.outboxWorkerLastRunAt).toLocaleString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    day: '2-digit',
+                    month: 'short',
+                  })}{' '}
+                  IST
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-[13px]">
+            <span
+              className={`px-3 py-1 rounded-full border font-medium ${
+                deliveryHealth.channels.emailConfigured
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-50 text-amber-900 border-amber-200'
+              }`}
+            >
+              Email: {deliveryHealth.channels.emailConfigured ? 'Ready' : 'Not configured'}
+            </span>
+            <span
+              className={`px-3 py-1 rounded-full border font-medium ${
+                deliveryHealth.channels.telegramConfigured
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-50 text-amber-900 border-amber-200'
+              }`}
+            >
+              Telegram Alerts:{' '}
+              {deliveryHealth.channels.telegramConfigured
+                ? `Ready (${deliveryHealth.channels.telegramChatCount} chat${deliveryHealth.channels.telegramChatCount === 1 ? '' : 's'})`
+                : 'Not configured'}
+            </span>
+            <span
+              className={`px-3 py-1 rounded-full border font-medium ${
+                deliveryHealth.channels.whatsappCloudConfigured
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-stone-100 text-stone-800 border-stone-300'
+              }`}
+            >
+              WhatsApp: {deliveryHealth.channels.whatsappCloudConfigured ? 'Automated' : '1-tap manual'}
+            </span>
+          </div>
         </section>
       )}
 

@@ -1106,6 +1106,29 @@ export class OrderService {
       console.warn('[OrderService:createOrder] Non-blocking notification schedule error:', _notifErr);
     }
 
+    // Non-blocking zero-PII owner alert (NEW_ORDER Normal, or HIGH_VALUE_ORDER Urgent)
+    try {
+      const { OwnerAlertsService } = await import('./owner-alerts-service');
+      const highValThresholdPaise = Math.max(500000, settings.bankTransferThresholdPaise || 2500000);
+      const isHighValue = createdOrderDto.totalPaise >= highValThresholdPaise;
+      await OwnerAlertsService.sendOwnerAlert({
+        event: isHighValue ? 'HIGH_VALUE_ORDER' : 'NEW_ORDER',
+        eventKey: `order-created:${createdOrderDto.orderNumber}`,
+        subject: isHighValue ? 'High-Value Order Placed' : 'New Order Placed',
+        message: `${createdOrderDto.paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI / Bank'} order received.`,
+        severity: isHighValue ? 'CRITICAL' : 'INFO',
+        orderId: createdOrderDto.id,
+        orderNumber: createdOrderDto.orderNumber,
+        amountPaise: createdOrderDto.totalPaise,
+        city: createdOrderDto.shippingAddress?.city || null,
+        state: createdOrderDto.shippingAddress?.stateName || null,
+        linkUrl: `/admin/orders/${createdOrderDto.id}`,
+        metadata: { isTestOrder: Boolean(createdOrderDto.isTestOrder) },
+      });
+    } catch {
+      // Non-blocking owner alert
+    }
+
     return createdOrderDto;
   }
 
@@ -1548,6 +1571,7 @@ export class OrderService {
     const verificationExpiresAt = new Date(now.getTime() + verificationWindowHours * 60 * 60 * 1000);
 
     let isDuplicateClaim = verificationResult.isDuplicateClaim;
+    let isLatePayment = false;
     let collisionFlag: string | null = null;
     const settings = await SettingsService.getSettings();
 
@@ -1617,7 +1641,7 @@ export class OrderService {
           where: { orderId: order.id },
         });
         const pendingRes = activeReservations.filter((r) => r.status === 'PENDING' && r.expiresAt > now);
-        const isLatePayment =
+        isLatePayment =
           freshPaymentState === 'expired' ||
           pendingRes.length === 0 ||
           activeReservations.some((r) => r.status === 'EXPIRED' || (r.status === 'PENDING' && r.expiresAt <= now));
@@ -1729,6 +1753,46 @@ export class OrderService {
       NotificationService.scheduleImmediateOutboxFlush(order.orderNumber);
     } catch (_notifErr) {
       // Non-blocking notification flush
+    }
+
+    // Non-blocking zero-PII urgent owner alert (NEVER includes customer name, phone, address, or raw UTR)
+    try {
+      const { OwnerAlertsService } = await import('./owner-alerts-service');
+      const alertEvent = isDuplicateClaim
+        ? 'DUPLICATE_RRN_COLLISION'
+        : isLatePayment
+        ? 'LATE_PAYMENT_UTR'
+        : 'UTR_SUBMITTED';
+      const exceptionFlag = isDuplicateClaim
+        ? 'DUPLICATE_RRN_COLLISION'
+        : isLatePayment
+        ? 'Late (Post-Hold)'
+        : null;
+      await OwnerAlertsService.sendOwnerAlert({
+        event: alertEvent,
+        eventKey: `${alertEvent}:${order.orderNumber}:${normUtr.slice(-4)}`,
+        subject: isDuplicateClaim
+          ? 'Duplicate UTR Flagged'
+          : isLatePayment
+          ? 'Late UTR Submitted'
+          : 'UTR Submitted',
+        message: isDuplicateClaim
+          ? 'Verify against bank statement before approving. Matching reference exists on another order.'
+          : isLatePayment
+          ? 'Submitted after hold expired. Review stock and bank credit manually.'
+          : 'Customer submitted a payment reference. Verify bank credit manually.',
+        severity: 'CRITICAL',
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        amountPaise: order.totalPaise,
+        city: order.shippingAddress?.city || null,
+        state: order.shippingAddress?.stateName || null,
+        exceptionFlag,
+        linkUrl: '/admin/payments',
+        metadata: { isTestOrder: Boolean(order.isTestOrder) },
+      });
+    } catch {
+      // Non-blocking owner alert
     }
 
     return order;

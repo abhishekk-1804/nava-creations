@@ -82,6 +82,7 @@ export async function GET(request: NextRequest) {
       success: true,
       settings,
       messagingStatus,
+      actorRole: session.role,
       activePaymentVersionNumber: settings.activePaymentVersionNumber ?? null,
     },
     {

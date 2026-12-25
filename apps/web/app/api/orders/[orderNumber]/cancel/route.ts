@@ -334,6 +334,24 @@ export async function POST(
       // Cron sweeper guarantees retry
     }
 
+    if (!adminSession) {
+      const { OwnerAlertsService } = await import('@/lib/owner-alerts-service');
+      await OwnerAlertsService.sendOwnerAlert({
+        event: 'ORDER_CANCELLED',
+        eventKey: `order-cancelled:${order.orderNumber}`,
+        subject: 'Order Cancelled by Customer',
+        message: 'Customer cancelled this order before dispatch. Stock reservation released.',
+        severity: 'WARNING',
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        amountPaise: order.totalPaise,
+        city: order.shippingAddress?.city || null,
+        state: order.shippingAddress?.stateName || null,
+        linkUrl: `/admin/orders/${order.id}`,
+        metadata: { isTestOrder: Boolean(order.isTestOrder) },
+      }).catch(() => {});
+    }
+
     return NextResponse.json({
       success: true,
       orderNumber: order.orderNumber,

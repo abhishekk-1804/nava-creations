@@ -1,5 +1,6 @@
 import { prisma } from '@nava/db';
 import { ReviewService } from './review-service';
+import { NotificationService } from './notification-service';
 import { ADMIN_ACTIVITY_ALLOWLIST, describeAdminActivity } from './activity-allowlist';
 
 export interface OwnerDashboardDto {
@@ -14,6 +15,22 @@ export interface OwnerDashboardDto {
     pendingReviews: number;
     cronLastRunAt: string | null;
     cronIsStale: boolean;
+  };
+  deliveryHealth: {
+    sentToday: number;
+    capturedToday: number;
+    failedOrBouncedToday: number;
+    pendingOutboxCount: number;
+    skippedToday: number;
+    outboxWorkerLastRunAt: string | null;
+    outboxWorkerHealthy: boolean;
+    channels: {
+      emailConfigured: boolean;
+      emailProvider: string;
+      telegramConfigured: boolean;
+      telegramChatCount: number;
+      whatsappCloudConfigured: boolean;
+    };
   };
   todaySnapshot: {
     ordersToday: number;
@@ -69,6 +86,9 @@ export class OwnerDashboardService {
       thisWeekRows,
       lastWeekRows,
       recentAuditRows,
+      deliveryCountsToday,
+      pendingOutboxCount,
+      outboxHeartbeat,
     ] = await Promise.all([
       prisma.order.count({
         where: {
@@ -133,7 +153,40 @@ export class OwnerDashboardService {
         take: 10,
         include: { user: { select: { name: true, email: true, role: true } } },
       }),
+      prisma.notificationDelivery
+        .groupBy({
+          by: ['status'],
+          where: { createdAt: { gte: istTodayStart } },
+          _count: { _all: true },
+        })
+        .catch(() => [] as Array<{ status: string; _count: { _all: number } }>),
+      prisma.notificationDelivery
+        .count({
+          where: { status: { in: ['PENDING', 'RETRY_PENDING'] } },
+        })
+        .catch(() => 0),
+      prisma.systemHeartbeat
+        .findUnique({ where: { jobName: 'process-notifications' } })
+        .catch(() => null),
     ]);
+
+    let sentToday = 0;
+    let capturedToday = 0;
+    let failedOrBouncedToday = 0;
+    let skippedToday = 0;
+    for (const grp of deliveryCountsToday) {
+      const cnt = grp._count?._all || 0;
+      if (grp.status === 'SENT' || grp.status === 'DELIVERED') sentToday += cnt;
+      else if (grp.status === 'TEST_CAPTURED') capturedToday += cnt;
+      else if (grp.status === 'FAILED' || grp.status === 'BOUNCED') failedOrBouncedToday += cnt;
+      else if (grp.status === 'SKIPPED_UNCONFIGURED') skippedToday += cnt;
+    }
+
+    const outboxWorkerLastRunAt = outboxHeartbeat ? outboxHeartbeat.lastRunAt.toISOString() : null;
+    const outboxWorkerHealthy = Boolean(
+      outboxHeartbeat && now.getTime() - outboxHeartbeat.lastRunAt.getTime() <= 15 * 60 * 1000
+    );
+    const channelCfg = NotificationService.getChannelConfigurationStatus();
 
     const lowStockVariants = inventoryItems.filter(
       (item) => Math.max(0, item.availableQty - item.reservedQty) <= 5
@@ -181,6 +234,22 @@ export class OwnerDashboardService {
         pendingReviews: Array.isArray(adminReviews) ? adminReviews.length : 0,
         cronLastRunAt,
         cronIsStale,
+      },
+      deliveryHealth: {
+        sentToday,
+        capturedToday,
+        failedOrBouncedToday,
+        pendingOutboxCount,
+        skippedToday,
+        outboxWorkerLastRunAt,
+        outboxWorkerHealthy,
+        channels: {
+          emailConfigured: channelCfg.emailConfigured,
+          emailProvider: channelCfg.emailProvider,
+          telegramConfigured: channelCfg.telegramConfigured,
+          telegramChatCount: channelCfg.telegramChatCount,
+          whatsappCloudConfigured: channelCfg.whatsappCloudConfigured,
+        },
       },
       todaySnapshot: {
         ordersToday,

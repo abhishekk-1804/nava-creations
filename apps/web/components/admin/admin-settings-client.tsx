@@ -180,12 +180,17 @@ export default function AdminSettingsPage() {
   const [modalError, setModalError] = useState<string | null>(null);
   const [isConflictError, setIsConflictError] = useState(false);
   const [activePaymentVersionNumber, setActivePaymentVersionNumber] = useState<number | null>(null);
+  const [actorRole, setActorRole] = useState<string>('');
+  const [testAlertBusy, setTestAlertBusy] = useState<'EMAIL' | 'TELEGRAM' | null>(null);
+  const [testAlertFeedback, setTestAlertFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [messagingStatus, setMessagingStatus] = useState<{
     emailConfigured: boolean;
-    emailProvider: 'RESEND' | 'SMTP' | 'NONE';
+    emailProvider: 'RESEND' | 'BREVO' | 'SMTP' | 'NONE';
     whatsappCloudConfigured: boolean;
     dltSmsConfigured: boolean;
     smsProvider: 'MSG91' | 'FAST2SMS' | 'GENERIC_DLT' | 'NONE';
+    telegramConfigured?: boolean;
+    telegramChatCount?: number;
   } | null>(null);
   const modalPasswordRef = useRef<HTMLInputElement | null>(null);
 
@@ -304,6 +309,9 @@ export default function AdminSettingsPage() {
         const data = await res.json();
         if (data.messagingStatus) {
           setMessagingStatus(data.messagingStatus);
+        }
+        if (typeof data.actorRole === 'string') {
+          setActorRole(data.actorRole);
         }
         applySettingsToForm(
           data.settings,
@@ -1767,60 +1775,156 @@ export default function AdminSettingsPage() {
                     Reflects server environment credentials honestly. Unconfigured channels record as skipped and never fabricate delivery.
                   </p>
                 </div>
-                <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-4 text-[13px]">
-                  <div className="p-3.5 rounded-lg border border-stone-200 bg-stone-50/60 space-y-1.5" data-testid="channel-status-email">
-                    <div className="font-semibold text-stone-900">Transactional Email</div>
-                    <span
-                      className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                        messagingStatus.emailConfigured
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
-                      }`}
-                    >
-                      {messagingStatus.emailConfigured
-                        ? `Configured (${messagingStatus.emailProvider})`
-                        : 'Not Configured — Preview Logged Only'}
-                    </span>
-                    <p className="text-xs text-stone-600">
-                      Supports Resend API or SMTP (Gmail App Password).
-                    </p>
+                <div className="p-4 sm:p-6 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-[13px]">
+                    <div className="p-3.5 rounded-lg border border-stone-200 bg-stone-50/60 space-y-1.5" data-testid="channel-status-email">
+                      <div className="font-semibold text-stone-900">Customer &amp; Owner Email</div>
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                          messagingStatus.emailConfigured
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {messagingStatus.emailConfigured
+                          ? `Configured (${messagingStatus.emailProvider})`
+                          : 'Not Configured — Preview Logged Only'}
+                      </span>
+                      <p className="text-[13px] text-stone-600">
+                        Supports Resend, Brevo, or SMTP.
+                      </p>
+                    </div>
+
+                    <div className="p-3.5 rounded-lg border border-stone-200 bg-stone-50/60 space-y-1.5" data-testid="channel-status-telegram">
+                      <div className="font-semibold text-stone-900">Owner Telegram Push</div>
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                          messagingStatus.telegramConfigured
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {messagingStatus.telegramConfigured
+                          ? `Configured (${messagingStatus.telegramChatCount || 1} chat${(messagingStatus.telegramChatCount || 1) === 1 ? '' : 's'})`
+                          : 'Not Configured'}
+                      </span>
+                      <p className="text-[13px] text-stone-600">
+                        Instant zero-PII studio alerts. Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in server env.
+                      </p>
+                    </div>
+
+                    <div className="p-3.5 rounded-lg border border-stone-200 bg-stone-50/60 space-y-1.5" data-testid="channel-status-whatsapp">
+                      <div className="font-semibold text-stone-900">WhatsApp Cloud API</div>
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                          messagingStatus.whatsappCloudConfigured
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {messagingStatus.whatsappCloudConfigured
+                          ? 'Configured (Meta Cloud API)'
+                          : 'Not Configured — Manual Quick-Send Active'}
+                      </span>
+                      <p className="text-[13px] text-stone-600">
+                        1-tap studio WhatsApp buttons in Orders &amp; Payments remain ready anytime.
+                      </p>
+                    </div>
+
+                    <div className="p-3.5 rounded-lg border border-stone-200 bg-stone-50/60 space-y-1.5" data-testid="channel-status-sms">
+                      <div className="font-semibold text-stone-900">India DLT SMS</div>
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                          messagingStatus.dltSmsConfigured
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {messagingStatus.dltSmsConfigured
+                          ? `Configured (${messagingStatus.smsProvider})`
+                          : 'Not Configured — Skipped Until DLT Set'}
+                      </span>
+                      <p className="text-[13px] text-stone-600">
+                        Requires registered Entity ID, Header &amp; approved DLT templates.
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="p-3.5 rounded-lg border border-stone-200 bg-stone-50/60 space-y-1.5" data-testid="channel-status-whatsapp">
-                    <div className="font-semibold text-stone-900">WhatsApp Automation</div>
-                    <span
-                      className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                        messagingStatus.whatsappCloudConfigured
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
-                      }`}
-                    >
-                      {messagingStatus.whatsappCloudConfigured
-                        ? 'Configured (Meta Cloud API)'
-                        : 'Not Configured — Manual Quick-Send Active'}
-                    </span>
-                    <p className="text-xs text-stone-600">
-                      1-tap studio WhatsApp buttons in Orders &amp; Payments remain ready anytime.
-                    </p>
-                  </div>
-
-                  <div className="p-3.5 rounded-lg border border-stone-200 bg-stone-50/60 space-y-1.5" data-testid="channel-status-sms">
-                    <div className="font-semibold text-stone-900">India TRAI DLT SMS</div>
-                    <span
-                      className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                        messagingStatus.dltSmsConfigured
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
-                      }`}
-                    >
-                      {messagingStatus.dltSmsConfigured
-                        ? `Configured (${messagingStatus.smsProvider})`
-                        : 'Not Configured — Skipped Until DLT Set'}
-                    </span>
-                    <p className="text-xs text-stone-600">
-                      Requires registered PE Entity ID, Header &amp; approved DLT templates.
-                    </p>
-                  </div>
+                  {(actorRole === 'SUPER_ADMIN' || actorRole === 'STORE_MANAGER') && (
+                    <div className="pt-3 border-t border-stone-200 flex flex-col gap-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          disabled={testAlertBusy !== null}
+                          data-testid="send-test-email-alert-btn"
+                          onClick={async () => {
+                            setTestAlertBusy('EMAIL');
+                            setTestAlertFeedback(null);
+                            try {
+                              const res = await fetch('/api/admin/settings/test-alert', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ channel: 'EMAIL' }),
+                              });
+                              const data = await res.json().catch(() => ({}));
+                              setTestAlertFeedback({
+                                type: res.ok ? 'ok' : 'err',
+                                text: data.message || data.error || 'Could not send test email alert.',
+                              });
+                            } catch {
+                              setTestAlertFeedback({ type: 'err', text: 'Network error sending test email alert.' });
+                            } finally {
+                              setTestAlertBusy(null);
+                            }
+                          }}
+                          className="px-4 py-2 min-h-[44px] rounded-lg border border-stone-300 bg-white hover:border-brand-maroon text-[13px] font-semibold text-stone-800 disabled:opacity-50 transition-colors"
+                        >
+                          {testAlertBusy === 'EMAIL' ? 'Sending Test Email...' : 'Send Test Email Alert'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={testAlertBusy !== null}
+                          data-testid="send-test-telegram-alert-btn"
+                          onClick={async () => {
+                            setTestAlertBusy('TELEGRAM');
+                            setTestAlertFeedback(null);
+                            try {
+                              const res = await fetch('/api/admin/settings/test-alert', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ channel: 'TELEGRAM' }),
+                              });
+                              const data = await res.json().catch(() => ({}));
+                              setTestAlertFeedback({
+                                type: res.ok ? 'ok' : 'err',
+                                text: data.message || data.error || 'Could not send test Telegram alert.',
+                              });
+                            } catch {
+                              setTestAlertFeedback({ type: 'err', text: 'Network error sending test Telegram alert.' });
+                            } finally {
+                              setTestAlertBusy(null);
+                            }
+                          }}
+                          className="px-4 py-2 min-h-[44px] rounded-lg bg-brand-maroon hover:bg-brand-deepMaroon text-[13px] font-semibold text-white disabled:opacity-50 transition-colors"
+                        >
+                          {testAlertBusy === 'TELEGRAM' ? 'Sending Test Telegram...' : 'Send Test Telegram Alert'}
+                        </button>
+                      </div>
+                      {testAlertFeedback && (
+                        <div
+                          role="status"
+                          data-testid="test-alert-feedback"
+                          className={`px-3.5 py-2.5 rounded-lg border text-[13px] ${
+                            testAlertFeedback.type === 'err'
+                              ? 'bg-red-50 border-red-200 text-red-900'
+                              : 'bg-amber-50 border-amber-200 text-stone-900'
+                          }`}
+                        >
+                          {testAlertFeedback.text}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

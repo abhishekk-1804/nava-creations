@@ -461,7 +461,7 @@ test.describe('V5 Customer Portal, Saved Size Profiles, Security IDOR & Mobile S
     expect((await otherCtx.request.get('/api/account/profile')).status()).toBe(200);
 
     await page.goto('/account/profile');
-    await expect(page.locator('[data-testid="account-profile-page"]')).toBeVisible();
+    await expect(page.getByRole('main').locator('[data-testid="account-profile-page"]')).toBeVisible();
     await page.click('[data-testid="sign-out-all-devices-btn"]');
     await expect(page).toHaveURL(/\/login/, { timeout: 10000 });
     expect((await otherCtx.request.get('/api/account/profile')).status()).toBe(401);

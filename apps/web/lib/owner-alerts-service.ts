@@ -1,10 +1,25 @@
 import crypto from 'node:crypto';
 import { prisma } from '@nava/db';
-import { SettingsService } from './settings-service';
+import {
+  classifyOwnerAlertTier,
+  formatOwnerAlertEmail,
+  formatOwnerTelegramMessage,
+  maskTelegramChatId,
+  shouldSendExternalOwnerAlert,
+  stripPiiForOwnerAlert,
+  type OwnerAlertTier,
+} from '@nava/domain';
+import { NotificationService } from './notification-service';
+import { SettingsService, type StudioSettingsDto } from './settings-service';
 
 export type OwnerAlertEventType =
   | 'UTR_SUBMITTED'
+  | 'DUPLICATE_RRN_COLLISION'
+  | 'LATE_PAYMENT_UTR'
   | 'PAYMENT_WAITING_OVERDUE'
+  | 'CANCELLATION_REQUESTED'
+  | 'ORDER_CANCELLED'
+  | 'NEW_ORDER'
   | 'NEW_ENQUIRY'
   | 'QUOTE_ACCEPTED'
   | 'LOW_STOCK'
@@ -14,7 +29,8 @@ export type OwnerAlertEventType =
   | 'NEW_DEVICE_LOGIN'
   | 'VPA_OR_BANK_CHANGED'
   | 'DAILY_SUMMARY'
-  | 'SYSTEM_ALERT';
+  | 'SYSTEM_ALERT'
+  | 'TEST_ALERT';
 
 export interface OwnerAlertInput {
   event: OwnerAlertEventType;
@@ -27,6 +43,14 @@ export interface OwnerAlertInput {
   actorEmail?: string | null;
   isTest?: boolean;
   allowInTestFeed?: boolean;
+  orderId?: string | null;
+  orderNumber?: string | null;
+  amountPaise?: number | null;
+  city?: string | null;
+  state?: string | null;
+  exceptionFlag?: string | null;
+  tierOverride?: OwnerAlertTier;
+  bypassQuietHours?: boolean;
   metadata?: Record<string, unknown>;
 }
 
@@ -50,7 +74,8 @@ export function isWithinIstQuietHours(startIst: string, endIst: string, now = ne
 export interface OwnerAlertDeliveryResult {
   ok: boolean;
   id?: string;
-  channel: 'IN_APP' | 'EMAIL' | 'WHATSAPP' | 'AUDIT_LOG';
+  tier?: OwnerAlertTier;
+  channel: 'IN_APP' | 'EMAIL' | 'TELEGRAM' | 'WHATSAPP' | 'AUDIT_LOG';
   deliveryStatus:
     | 'DELIVERED'
     | 'DEDUPLICATED'
@@ -58,15 +83,23 @@ export interface OwnerAlertDeliveryResult {
     | 'SUPPRESSED_TEST'
     | 'NOT_CONFIGURED'
     | 'QUEUED_QUIET_HOURS'
+    | 'TEST_CAPTURED'
     | 'FAILED';
   detail: string;
   deduplicated?: boolean;
   isTest?: boolean;
+  externalResults?: Array<{
+    channel: 'TELEGRAM' | 'EMAIL';
+    status: 'SENT' | 'TEST_CAPTURED' | 'SKIPPED_UNCONFIGURED' | 'QUEUED_QUIET_HOURS' | 'FAILED';
+    recipientCount: number;
+    detail: string;
+  }>;
 }
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const RATE_LIMIT_MAX_PER_TYPE = 5;
 const PURGE_THROTTLE_MS = 10 * 60 * 1000;
+const TELEGRAM_TIMEOUT_MS = 5000;
 
 const globalForAlerts = globalThis as unknown as {
   __nava_last_alert_purge_ms__?: number;
@@ -75,6 +108,49 @@ const globalForAlerts = globalThis as unknown as {
 function getIstDateStamp(now = new Date()): string {
   const istMs = now.getTime() + 5.5 * 60 * 60 * 1000;
   return new Date(istMs).toISOString().slice(0, 10);
+}
+
+function getSafeBaseOrigin(): string {
+  const raw = (
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.APP_BASE_URL ||
+    'https://navacreations.in'
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  if (!raw || /localhost|127\.0\.0\.1/i.test(raw)) {
+    return 'https://navacreations.in';
+  }
+  return raw;
+}
+
+function isEventEnabledBySettings(event: OwnerAlertEventType, settings: StudioSettingsDto): boolean {
+  const toggles = settings.alertEvents;
+  if (!toggles) return true;
+  switch (event) {
+    case 'UTR_SUBMITTED':
+    case 'DUPLICATE_RRN_COLLISION':
+    case 'LATE_PAYMENT_UTR':
+    case 'CANCELLATION_REQUESTED':
+      return toggles.utrSubmitted !== false;
+    case 'NEW_ENQUIRY':
+      return toggles.newEnquiry !== false;
+    case 'QUOTE_ACCEPTED':
+      return toggles.quoteAccepted !== false;
+    case 'LOW_STOCK':
+      return toggles.lowStock !== false;
+    case 'FAILED_NOTIFICATION':
+      return toggles.failedNotification !== false;
+    case 'NEW_REVIEW':
+      return toggles.newReview !== false;
+    case 'HIGH_VALUE_ORDER':
+      return toggles.highValueOrder !== false;
+    case 'NEW_DEVICE_LOGIN':
+      return toggles.newAdminDevice !== false;
+    default:
+      return true;
+  }
 }
 
 function isSyntheticTestActorOrPayload(input: OwnerAlertInput): boolean {
@@ -105,6 +181,34 @@ function isSyntheticTestActorOrPayload(input: OwnerAlertInput): boolean {
   }
 
   return false;
+}
+
+function resolveDefaultAdminPath(event: OwnerAlertEventType, linkUrl?: string): string {
+  if (linkUrl && linkUrl.startsWith('/admin') && !linkUrl.startsWith('//') && !linkUrl.includes('\\')) {
+    return linkUrl;
+  }
+  switch (event) {
+    case 'UTR_SUBMITTED':
+    case 'DUPLICATE_RRN_COLLISION':
+    case 'LATE_PAYMENT_UTR':
+    case 'PAYMENT_WAITING_OVERDUE':
+    case 'CANCELLATION_REQUESTED':
+      return '/admin/payments';
+    case 'NEW_ENQUIRY':
+    case 'QUOTE_ACCEPTED':
+      return '/admin/enquiries';
+    case 'LOW_STOCK':
+      return '/admin/inventory';
+    case 'NEW_REVIEW':
+      return '/admin/reviews';
+    case 'NEW_DEVICE_LOGIN':
+      return '/admin/security';
+    case 'VPA_OR_BANK_CHANGED':
+    case 'TEST_ALERT':
+      return '/admin/settings?tab=alerts';
+    default:
+      return '/admin';
+  }
 }
 
 export class OwnerAlertsService {
@@ -171,6 +275,413 @@ export class OwnerAlertsService {
     await this.purgeExpiredReadNotifications();
   }
 
+  /**
+   * Records an idempotent owner alert delivery row in `notification_deliveries`
+   * with `recipientType: 'OWNER'` and strictly zero-PII preview text.
+   */
+  private static async recordOwnerDelivery(params: {
+    orderId?: string | null;
+    orderNumber: string;
+    channel: 'TELEGRAM' | 'EMAIL';
+    eventType: string;
+    recipient: string;
+    status: 'SENT' | 'TEST_CAPTURED' | 'SKIPPED_UNCONFIGURED' | 'QUEUED_QUIET_HOURS' | 'FAILED';
+    provider: string;
+    providerMessageId?: string | null;
+    idempotencyKey: string;
+    payloadPreview: string;
+    errorMessage?: string | null;
+    suppressedReason?: string | null;
+  }): Promise<boolean> {
+    const safePreview = stripPiiForOwnerAlert(params.payloadPreview, 420);
+    const now = new Date();
+    const isTerminalSent = params.status === 'SENT' || params.status === 'TEST_CAPTURED';
+
+    try {
+      const existing = await prisma.notificationDelivery.findUnique({
+        where: { idempotencyKey: params.idempotencyKey },
+        select: { id: true, status: true },
+      });
+      if (existing) {
+        return false;
+      }
+
+      await prisma.notificationDelivery.create({
+        data: {
+          orderId: params.orderId || null,
+          orderNumber: params.orderNumber.slice(0, 80),
+          channel: params.channel,
+          eventType: params.eventType,
+          recipient: params.recipient.slice(0, 120),
+          recipientType: 'OWNER',
+          status: params.status === 'QUEUED_QUIET_HOURS' ? 'SKIPPED_UNCONFIGURED' : params.status,
+          provider: params.provider,
+          providerMessageId: params.providerMessageId || null,
+          idempotencyKey: params.idempotencyKey.slice(0, 180),
+          payloadPreview: safePreview,
+          errorMessage: params.errorMessage ? stripPiiForOwnerAlert(params.errorMessage, 220) : null,
+          suppressedReason: params.suppressedReason || (params.status === 'QUEUED_QUIET_HOURS' ? 'Held during configured IST quiet hours.' : null),
+          hasPdfAttachment: false,
+          attemptCount: 1,
+          attempts: 1,
+          maxAttempts: 1,
+          sentAt: isTerminalSent ? now : null,
+        },
+      });
+      return true;
+    } catch (err) {
+      const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+      if (code === 'P2002') return false;
+      // If order was concurrently torn down, retry once with orderId = null
+      if (code === 'P2003' && params.orderId) {
+        return this.recordOwnerDelivery({ ...params, orderId: null });
+      }
+      return false;
+    }
+  }
+
+  /**
+   * Sends a zero-PII Telegram message to one or multiple comma-separated studio owner chat IDs.
+   * Under `ALLOW_TEST_NOTIFICATION_CAPTURE=true` + isolated test gate, strictly uses capture
+   * transport and NEVER contacts `api.telegram.org`.
+   */
+  private static async sendTelegramOwnerAlert(params: {
+    event: OwnerAlertEventType;
+    eventKey: string;
+    orderId?: string | null;
+    orderNumber?: string | null;
+    html: string;
+    plainPreview: string;
+    skipIdempotency?: boolean;
+  }): Promise<{
+    status: 'SENT' | 'TEST_CAPTURED' | 'SKIPPED_UNCONFIGURED' | 'FAILED';
+    recipientCount: number;
+    detail: string;
+  }> {
+    const orderRef = params.orderNumber || params.eventKey.slice(0, 48);
+    const idempBase = params.skipIdempotency
+      ? `owner:${params.eventKey}:TELEGRAM:${crypto.randomBytes(4).toString('hex')}`
+      : `owner:${params.eventKey}:TELEGRAM`;
+
+    if (NotificationService.isCaptureModeActive()) {
+      NotificationService.recordCapturedNotification({
+        channel: 'TELEGRAM',
+        to: 'telegram-owner-capture',
+        textPreview: params.plainPreview.slice(0, 240),
+        hasAttachment: false,
+        capturedAt: new Date().toISOString(),
+      });
+      await this.recordOwnerDelivery({
+        orderId: params.orderId,
+        orderNumber: orderRef,
+        channel: 'TELEGRAM',
+        eventType: params.event,
+        recipient: 'telegram-owner-capture',
+        status: 'TEST_CAPTURED',
+        provider: 'TEST_CAPTURE',
+        providerMessageId: `cap_tg_${crypto.randomBytes(5).toString('hex')}`,
+        idempotencyKey: `${idempBase}:capture`,
+        payloadPreview: params.plainPreview,
+      });
+      return {
+        status: 'TEST_CAPTURED',
+        recipientCount: 1,
+        detail: 'Captured safely in isolated test mode (no live Telegram message sent).',
+      };
+    }
+
+    const tgCfg = NotificationService.getTelegramConfig();
+    if (!tgCfg.configured) {
+      await this.recordOwnerDelivery({
+        orderId: params.orderId,
+        orderNumber: orderRef,
+        channel: 'TELEGRAM',
+        eventType: params.event,
+        recipient: 'unconfigured',
+        status: 'SKIPPED_UNCONFIGURED',
+        provider: 'TELEGRAM_BOT',
+        idempotencyKey: `${idempBase}:unconfigured`,
+        payloadPreview: params.plainPreview,
+        suppressedReason: 'TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not configured.',
+      });
+      return {
+        status: 'SKIPPED_UNCONFIGURED',
+        recipientCount: 0,
+        detail: 'Telegram is not configured in environment variables yet.',
+      };
+    }
+
+    let sentCount = 0;
+    let lastError: string | null = null;
+    for (const chatId of tgCfg.chatIds) {
+      const masked = maskTelegramChatId(chatId);
+      const idempKey = `${idempBase}:${masked}`;
+      if (!params.skipIdempotency) {
+        const exists = await prisma.notificationDelivery
+          .findUnique({ where: { idempotencyKey: idempKey }, select: { id: true } })
+          .catch(() => null);
+        if (exists) {
+          sentCount++;
+          continue;
+        }
+      }
+
+      try {
+        const res = await fetch(`https://api.telegram.org/bot${tgCfg.botToken}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: params.html,
+            parse_mode: 'HTML',
+            disable_web_page_preview: true,
+          }),
+          signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          description?: string;
+          result?: { message_id?: number };
+        };
+        if (!res.ok || data.ok === false) {
+          lastError = stripPiiForOwnerAlert(data.description || `Telegram HTTP ${res.status}`, 160);
+          await this.recordOwnerDelivery({
+            orderId: params.orderId,
+            orderNumber: orderRef,
+            channel: 'TELEGRAM',
+            eventType: params.event,
+            recipient: masked,
+            status: 'FAILED',
+            provider: 'TELEGRAM_BOT',
+            idempotencyKey: idempKey,
+            payloadPreview: params.plainPreview,
+            errorMessage: lastError,
+          });
+          continue;
+        }
+
+        sentCount++;
+        await this.recordOwnerDelivery({
+          orderId: params.orderId,
+          orderNumber: orderRef,
+          channel: 'TELEGRAM',
+          eventType: params.event,
+          recipient: masked,
+          status: 'SENT',
+          provider: 'TELEGRAM_BOT',
+          providerMessageId: data.result?.message_id ? String(data.result.message_id) : null,
+          idempotencyKey: idempKey,
+          payloadPreview: params.plainPreview,
+        });
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : 'Telegram request timed out';
+        await this.recordOwnerDelivery({
+          orderId: params.orderId,
+          orderNumber: orderRef,
+          channel: 'TELEGRAM',
+          eventType: params.event,
+          recipient: masked,
+          status: 'FAILED',
+          provider: 'TELEGRAM_BOT',
+          idempotencyKey: idempKey,
+          payloadPreview: params.plainPreview,
+          errorMessage: lastError,
+        });
+      }
+    }
+
+    if (sentCount > 0) {
+      return {
+        status: 'SENT',
+        recipientCount: sentCount,
+        detail: `Test alert sent to ${sentCount} Telegram chat(s).`,
+      };
+    }
+
+    return {
+      status: 'FAILED',
+      recipientCount: 0,
+      detail: lastError || 'Failed to deliver Telegram alert.',
+    };
+  }
+
+  /**
+   * Sends a zero-PII owner alert email reusing NotificationService's unified email/capture transport.
+   */
+  private static async sendEmailOwnerAlert(params: {
+    event: OwnerAlertEventType;
+    eventKey: string;
+    orderId?: string | null;
+    orderNumber?: string | null;
+    ownerEmail: string;
+    subject: string;
+    html: string;
+    text: string;
+    skipIdempotency?: boolean;
+  }): Promise<{
+    status: 'SENT' | 'TEST_CAPTURED' | 'SKIPPED_UNCONFIGURED' | 'FAILED';
+    recipientCount: number;
+    detail: string;
+  }> {
+    const orderRef = params.orderNumber || params.eventKey.slice(0, 48);
+    const idempKey = params.skipIdempotency
+      ? `owner:${params.eventKey}:EMAIL:${crypto.randomBytes(4).toString('hex')}`
+      : `owner:${params.eventKey}:EMAIL`;
+
+    if (!params.skipIdempotency) {
+      const exists = await prisma.notificationDelivery
+        .findUnique({ where: { idempotencyKey: idempKey }, select: { id: true } })
+        .catch(() => null);
+      if (exists) {
+        return { status: 'SENT', recipientCount: 1, detail: 'Already sent for this event.' };
+      }
+    }
+
+    const effectiveTo = params.ownerEmail.trim() || (NotificationService.isCaptureModeActive() ? 'owner-alert-capture@internal.invalid' : '');
+    if (!effectiveTo) {
+      await this.recordOwnerDelivery({
+        orderId: params.orderId,
+        orderNumber: orderRef,
+        channel: 'EMAIL',
+        eventType: params.event,
+        recipient: 'unconfigured',
+        status: 'SKIPPED_UNCONFIGURED',
+        provider: 'OWNER_EMAIL',
+        idempotencyKey: idempKey,
+        payloadPreview: params.subject,
+        suppressedReason: 'Owner Alert Email is not configured in Studio Settings.',
+      });
+      return {
+        status: 'SKIPPED_UNCONFIGURED',
+        recipientCount: 0,
+        detail: 'Owner Alert Email is not configured in Studio Settings yet.',
+      };
+    }
+
+    const sendRes = await NotificationService.sendRawTransactionalEmail({
+      to: effectiveTo,
+      subject: params.subject,
+      html: params.html,
+      text: params.text,
+      skipSuppressionCheck: effectiveTo.endsWith('@internal.invalid'),
+    });
+
+    const mappedStatus: 'SENT' | 'TEST_CAPTURED' | 'SKIPPED_UNCONFIGURED' | 'FAILED' =
+      sendRes.status === 'SENT'
+        ? 'SENT'
+        : sendRes.status === 'TEST_CAPTURED'
+        ? 'TEST_CAPTURED'
+        : sendRes.status === 'SKIPPED_UNCONFIGURED'
+        ? 'SKIPPED_UNCONFIGURED'
+        : 'FAILED';
+
+    await this.recordOwnerDelivery({
+      orderId: params.orderId,
+      orderNumber: orderRef,
+      channel: 'EMAIL',
+      eventType: params.event,
+      recipient: effectiveTo.endsWith('@internal.invalid') ? 'owner-email-capture' : 'owner-alert-email',
+      status: mappedStatus,
+      provider: sendRes.provider || 'NONE',
+      providerMessageId: sendRes.providerMessageId,
+      idempotencyKey: idempKey,
+      payloadPreview: params.subject,
+      errorMessage: sendRes.errorMessage,
+      suppressedReason: sendRes.suppressedReason,
+    });
+
+    const detail =
+      mappedStatus === 'SENT'
+        ? 'Test email alert sent.'
+        : mappedStatus === 'TEST_CAPTURED'
+        ? 'Captured safely in isolated test mode (no live email sent).'
+        : mappedStatus === 'SKIPPED_UNCONFIGURED'
+        ? 'Email provider is not configured in environment variables yet.'
+        : sendRes.errorMessage || 'Failed to deliver owner email alert.';
+
+    return {
+      status: mappedStatus,
+      recipientCount: mappedStatus === 'SENT' || mappedStatus === 'TEST_CAPTURED' ? 1 : 0,
+      detail,
+    };
+  }
+
+  /**
+   * 1-click admin verification helper for Settings -> WhatsApp & Alerts ("Send Test Email/Telegram Alert").
+   */
+  static async sendTestOwnerAlert(params: {
+    channel: 'EMAIL' | 'TELEGRAM';
+    actorUserId: string;
+    actorRole: string;
+  }): Promise<{
+    ok: boolean;
+    channel: 'EMAIL' | 'TELEGRAM';
+    status: 'SENT' | 'TEST_CAPTURED' | 'SKIPPED_UNCONFIGURED' | 'FAILED';
+    message: string;
+  }> {
+    const settings = await SettingsService.getSettings();
+    const origin = getSafeBaseOrigin();
+    const nowKey = `test-alert-${params.channel.toLowerCase()}-${Date.now()}`;
+
+    const formatInput = {
+      event: 'TEST_ALERT',
+      tier: 'URGENT' as const,
+      actionLabel: 'Test Owner Alert',
+      orderNumber: undefined,
+      amountPaise: undefined,
+      city: settings.studioCity || 'Bengaluru',
+      detailLine: 'Your studio owner alert channel is connected and working.',
+      adminPath: '/admin/settings?tab=alerts',
+      storefrontOrigin: origin,
+    };
+
+    const result =
+      params.channel === 'TELEGRAM'
+        ? await this.sendTelegramOwnerAlert({
+            event: 'TEST_ALERT',
+            eventKey: nowKey,
+            ...formatOwnerTelegramMessage(formatInput),
+            skipIdempotency: true,
+          })
+        : await this.sendEmailOwnerAlert({
+            event: 'TEST_ALERT',
+            eventKey: nowKey,
+            ownerEmail: settings.ownerAlertEmail || '',
+            ...formatOwnerAlertEmail(formatInput),
+            skipIdempotency: true,
+          });
+
+    await prisma.auditLog
+      .create({
+        data: {
+          userId: params.actorUserId,
+          action: 'OWNER_TEST_ALERT_SENT',
+          entity: 'OWNER_ALERT',
+          entityId: params.channel,
+          newValues: {
+            channel: params.channel,
+            actorRole: params.actorRole,
+            status: result.status,
+            recipientCount: result.recipientCount,
+            occurredAt: new Date().toISOString(),
+          },
+        },
+      })
+      .catch(() => {});
+
+    return {
+      ok: result.status !== 'FAILED',
+      channel: params.channel,
+      status: result.status,
+      message:
+        result.status === 'SENT'
+          ? params.channel === 'TELEGRAM'
+            ? `Test alert sent to ${result.recipientCount} Telegram chat(s).`
+            : 'Test email alert sent.'
+          : result.detail,
+    };
+  }
+
   static async sendOwnerAlert(input: OwnerAlertInput): Promise<OwnerAlertDeliveryResult> {
     const settings = await SettingsService.getSettings();
     const now = new Date();
@@ -178,9 +689,21 @@ export class OwnerAlertsService {
     const hasEmail = Boolean(settings.ownerAlertEmail && settings.ownerAlertEmail.includes('@'));
     const hasWhatsapp = Boolean(settings.ownerAlertWhatsapp && settings.ownerAlertWhatsapp.trim().length >= 10);
     const severity = input.severity || 'INFO';
+    const tier =
+      input.tierOverride ||
+      classifyOwnerAlertTier(input.event, {
+        exceptionFlag: input.exceptionFlag,
+        isUrgent: input.bypassQuietHours || severity === 'CRITICAL',
+      });
     const eventKey = this.resolveEventKey(input, now);
     const isTestAlert = isSyntheticTestActorOrPayload(input);
-    const linkUrl = input.linkUrl || '/admin/settings?tab=alerts';
+    const safeAdminPath = resolveDefaultAdminPath(input.event, input.linkUrl);
+    const linkUrl = safeAdminPath;
+    const eventEnabled = isEventEnabledBySettings(input.event, settings);
+
+    // Strip any accidental PII before persisting or pushing externally
+    const safeSubject = stripPiiForOwnerAlert(input.subject, 140);
+    const safeMessage = stripPiiForOwnerAlert(input.message, 280);
 
     let channel: OwnerAlertDeliveryResult['channel'] = 'IN_APP';
     let deliveryStatus: OwnerAlertDeliveryResult['deliveryStatus'] = isTestAlert
@@ -192,17 +715,84 @@ export class OwnerAlertsService {
     let notificationId: string | undefined;
     let deduplicated = false;
 
-    if (!isTestAlert && quiet && severity !== 'CRITICAL') {
-      detail = 'Delivered to Studio Admin bell; external notification queued until quiet hours end (IST).';
-    } else if (!isTestAlert && !hasEmail && !hasWhatsapp) {
-      detail =
-        'Delivered to Studio Admin bell. Owner Alert Email and WhatsApp are not configured — external delivery skipped (not delivered externally).';
-    } else if (!isTestAlert && hasEmail) {
-      channel = 'EMAIL';
-      detail = `Delivered to Studio Admin bell; email provider not configured so email to ${settings.ownerAlertEmail} was not delivered externally.`;
-    } else if (!isTestAlert && hasWhatsapp) {
-      channel = 'WHATSAPP';
-      detail = `Delivered to Studio Admin bell; WhatsApp utility provider not configured so alert was not delivered externally.`;
+    const shouldPushExternal =
+      !isTestAlert &&
+      eventEnabled &&
+      shouldSendExternalOwnerAlert({
+        tier,
+        withinQuietHours: input.bypassQuietHours ? false : quiet,
+      });
+
+    const externalResults: NonNullable<OwnerAlertDeliveryResult['externalResults']> = [];
+
+    if (!isTestAlert && tier === 'INFO') {
+      detail = 'Delivered to Studio Admin bell only (Info alerts do not buzz owner phones).';
+    } else if (!isTestAlert && !eventEnabled) {
+      detail = 'Delivered to Studio Admin bell; external alert muted by Studio Alert Preferences.';
+    } else if (!isTestAlert && quiet && tier === 'NORMAL' && !input.bypassQuietHours) {
+      deliveryStatus = 'QUEUED_QUIET_HOURS';
+      detail = 'Delivered to Studio Admin bell; external notification held during IST quiet hours.';
+      await this.recordOwnerDelivery({
+        orderId: input.orderId,
+        orderNumber: input.orderNumber || eventKey.slice(0, 48),
+        channel: 'TELEGRAM',
+        eventType: input.event,
+        recipient: 'quiet-hours',
+        status: 'QUEUED_QUIET_HOURS',
+        provider: 'QUIET_HOURS',
+        idempotencyKey: `owner:${eventKey}:TELEGRAM:quiet`,
+        payloadPreview: `${safeSubject}`,
+      });
+    } else if (shouldPushExternal) {
+      const origin = getSafeBaseOrigin();
+      const formatPayload = {
+        event: input.event,
+        tier,
+        actionLabel: safeSubject,
+        orderNumber: input.orderNumber,
+        amountPaise: input.amountPaise,
+        city: input.city,
+        state: input.state,
+        exceptionFlag: input.exceptionFlag,
+        detailLine: safeMessage,
+        adminPath: safeAdminPath,
+        storefrontOrigin: origin,
+      };
+      const tgFormatted = formatOwnerTelegramMessage(formatPayload);
+      const emailFormatted = formatOwnerAlertEmail(formatPayload);
+
+      const tgRes = await this.sendTelegramOwnerAlert({
+        event: input.event,
+        eventKey,
+        orderId: input.orderId,
+        orderNumber: input.orderNumber,
+        html: tgFormatted.html,
+        plainPreview: tgFormatted.plainPreview,
+      });
+      externalResults.push({ channel: 'TELEGRAM', ...tgRes });
+
+      const emailRes = await this.sendEmailOwnerAlert({
+        event: input.event,
+        eventKey,
+        orderId: input.orderId,
+        orderNumber: input.orderNumber,
+        ownerEmail: settings.ownerAlertEmail || '',
+        subject: emailFormatted.subject,
+        html: emailFormatted.html,
+        text: emailFormatted.text,
+      });
+      externalResults.push({ channel: 'EMAIL', ...emailRes });
+
+      if (tgRes.status === 'SENT' || tgRes.status === 'TEST_CAPTURED') {
+        channel = 'TELEGRAM';
+        detail = `Bell + Telegram (${tgRes.status === 'TEST_CAPTURED' ? 'captured in test mode' : 'sent'}).`;
+      } else if (emailRes.status === 'SENT' || emailRes.status === 'TEST_CAPTURED') {
+        channel = 'EMAIL';
+        detail = `Bell + Owner Email (${emailRes.status === 'TEST_CAPTURED' ? 'captured in test mode' : 'sent'}).`;
+      } else if (!hasEmail && !hasWhatsapp && !NotificationService.getTelegramConfig().configured) {
+        detail =
+          'Delivered to Studio Admin bell. Owner Telegram, Email, and WhatsApp are not configured yet.';
+      }
     }
 
     // Best-effort retention maintenance
@@ -224,8 +814,8 @@ export class OwnerAlertsService {
           where: { id: existingSameKey.id },
           data: {
             occurrenceCount: { increment: 1 },
-            title: input.subject,
-            message: input.message,
+            title: safeSubject,
+            message: safeMessage,
             severity,
             linkUrl,
             updatedAt: now,
@@ -263,7 +853,7 @@ export class OwnerAlertsService {
                 where: { id: latestOfType.id },
                 data: {
                   occurrenceCount: { increment: 1 },
-                  message: input.message,
+                  message: safeMessage,
                   isRead: false,
                   readAt: null,
                   updatedAt: now,
@@ -279,13 +869,13 @@ export class OwnerAlertsService {
               eventType: input.event,
               eventKey,
               occurrenceCount: 1,
-              title: input.subject,
-              message: input.message,
+              title: safeSubject,
+              message: safeMessage,
               severity,
               linkUrl,
               isRead: false,
               isTest: isTestAlert,
-              channel: 'IN_APP',
+              channel: channel === 'TELEGRAM' ? 'TELEGRAM' : 'IN_APP',
               deliveryStatus: isTestAlert ? 'SUPPRESSED_TEST' : 'DELIVERED',
             },
             select: { id: true },
@@ -305,13 +895,14 @@ export class OwnerAlertsService {
           entity: 'OWNER_ALERT',
           entityId: eventKey,
           newValues: {
+            tier,
             channel,
             deliveryStatus,
             detail,
-            subject: input.subject,
+            subject: safeSubject,
             isTest: isTestAlert,
             deduplicated,
-            metadata: JSON.parse(JSON.stringify(input.metadata || {})),
+            externalCount: externalResults.length,
             occurredAt: now.toISOString(),
           },
         },
@@ -323,11 +914,13 @@ export class OwnerAlertsService {
     return {
       ok: true,
       id: notificationId,
+      tier,
       channel,
       deliveryStatus,
       detail,
       deduplicated,
       isTest: isTestAlert,
+      externalResults,
     };
   }
 }

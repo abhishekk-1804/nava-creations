@@ -144,12 +144,16 @@ test.describe('NAVA V5 — Mobile UPI App Redirects & Transactional Multi-Channe
       createdOrders.push(orderNumber);
       await attachGuestOrderCookies(guestCtx, orderNumber, createRes.headers()['set-cookie'] || '');
 
-      // Verify initial ORDER_CREATED_UPI_PENDING deliveries persisted honestly (never fake SENT when unconfigured; email uses safe isolated capture)
+      // Verify initial ORDER_CREATED_UPI_PENDING customer deliveries persisted honestly (never fake SENT when unconfigured; email uses safe isolated capture)
       await expect
         .poll(
           async () => {
             const rows = await prisma.notificationDelivery.findMany({
-              where: { orderNumber, eventType: 'ORDER_CREATED_UPI_PENDING' },
+              where: {
+                orderNumber,
+                eventType: 'ORDER_CREATED_UPI_PENDING',
+                recipientType: 'CUSTOMER',
+              },
             });
             return rows.length === 3 && rows.every((r: any) => !['PENDING', 'PROCESSING_CLAIM'].includes(r.status));
           },
@@ -157,7 +161,11 @@ test.describe('NAVA V5 — Mobile UPI App Redirects & Transactional Multi-Channe
         )
         .toBe(true);
       const pendingLogs = await prisma.notificationDelivery.findMany({
-        where: { orderNumber, eventType: 'ORDER_CREATED_UPI_PENDING' },
+        where: {
+          orderNumber,
+          eventType: 'ORDER_CREATED_UPI_PENDING',
+          recipientType: 'CUSTOMER',
+        },
       });
       expect(pendingLogs.length).toBe(3); // EMAIL, WHATSAPP, SMS
       for (const row of pendingLogs) {
@@ -391,7 +399,11 @@ test.describe('NAVA V5 — Mobile UPI App Redirects & Transactional Multi-Channe
         .poll(
           async () => {
             const rows = await prisma.notificationDelivery.findMany({
-              where: { orderNumber: order2.orderNumber, eventType: 'CANCELLATION_REQUESTED' },
+              where: {
+                orderNumber: order2.orderNumber,
+                eventType: 'CANCELLATION_REQUESTED',
+                recipientType: 'CUSTOMER',
+              },
             });
             return rows.length === 3 && rows.every((r: any) => !['PENDING', 'PROCESSING_CLAIM'].includes(r.status));
           },
@@ -399,7 +411,11 @@ test.describe('NAVA V5 — Mobile UPI App Redirects & Transactional Multi-Channe
         )
         .toBe(true);
       const cancelReqLogs = await prisma.notificationDelivery.findMany({
-        where: { orderNumber: order2.orderNumber, eventType: 'CANCELLATION_REQUESTED' },
+        where: {
+          orderNumber: order2.orderNumber,
+          eventType: 'CANCELLATION_REQUESTED',
+          recipientType: 'CUSTOMER',
+        },
       });
       expect(cancelReqLogs.length).toBe(3);
       expect(cancelReqLogs.some((r: any) => (r.payloadPreview || '').includes('refund'))).toBe(true);

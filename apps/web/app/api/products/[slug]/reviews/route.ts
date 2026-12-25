@@ -65,6 +65,21 @@ export async function POST(
     const updatedSummary = await ReviewService.getProductReviews(slug);
     revalidateCatalogPaths([slug]);
 
+    try {
+      const { OwnerAlertsService } = await import('@/lib/owner-alerts-service');
+      await OwnerAlertsService.sendOwnerAlert({
+        event: 'NEW_REVIEW',
+        eventKey: `new-review:${review.id}`,
+        subject: 'New Product Review Received',
+        message: `New ${Number(body.rating)}-star review submitted for moderation.`,
+        severity: 'INFO',
+        linkUrl: '/admin/reviews',
+        metadata: { isTest: Boolean(body.isTest) },
+      });
+    } catch {
+      // Non-blocking bell alert
+    }
+
     return NextResponse.json(
       {
         success: true,

@@ -13,6 +13,7 @@ import {
   evaluateStaleSuppression,
   shouldAttachReceiptPdf,
   OUTBOX_DEFAULT_MAX_ATTEMPTS,
+  parseTelegramChatIds,
   type NotificationLifecycleEvent,
 } from '@nava/domain';
 import { isIsolatedTestGate } from './env-validator';
@@ -42,6 +43,8 @@ export interface ChannelConfigurationStatus {
   whatsappCloudConfigured: boolean;
   dltSmsConfigured: boolean;
   smsProvider: 'MSG91' | 'FAST2SMS' | 'GENERIC_DLT' | 'NONE';
+  telegramConfigured: boolean;
+  telegramChatCount: number;
   captureModeActive: boolean;
 }
 
@@ -124,7 +127,7 @@ export interface DispatchLifecycleOptions {
 }
 
 export interface CapturedNotificationItem {
-  channel: NotificationChannel | 'EMAIL_RAW';
+  channel: NotificationChannel | 'EMAIL_RAW' | 'TELEGRAM';
   to: string;
   subject?: string;
   textPreview: string;
@@ -180,6 +183,21 @@ export class NotificationService {
     return [...(globalForCapture.__nava_captured_notifications__ || [])];
   }
 
+  static recordCapturedNotification(entry: CapturedNotificationItem): void {
+    recordCaptured(entry);
+  }
+
+  static getTelegramConfig(): { configured: boolean; botToken: string; chatIds: string[] } {
+    const botToken = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    const validToken = isConfiguredSecret(botToken) && botToken.includes(':') && botToken.length >= 20;
+    const chatIds = parseTelegramChatIds(process.env.TELEGRAM_CHAT_ID);
+    return {
+      configured: validToken && chatIds.length > 0,
+      botToken: validToken ? botToken : '',
+      chatIds,
+    };
+  }
+
   static getChannelConfigurationStatus(): ChannelConfigurationStatus {
     const hasResend = isConfiguredSecret(process.env.RESEND_API_KEY);
     const hasBrevo = isConfiguredSecret(process.env.BREVO_API_KEY);
@@ -215,12 +233,16 @@ export class NotificationService {
       else smsProvider = 'MSG91';
     }
 
+    const telegramCfg = this.getTelegramConfig();
+
     return {
       emailConfigured: emailProvider !== 'NONE',
       emailProvider,
       whatsappCloudConfigured,
       dltSmsConfigured,
       smsProvider,
+      telegramConfigured: telegramCfg.configured,
+      telegramChatCount: telegramCfg.configured ? telegramCfg.chatIds.length : 0,
       captureModeActive: this.isCaptureModeActive(),
     };
   }
@@ -1053,10 +1075,29 @@ export class NotificationService {
           .catch(() => {});
       }
     } catch (dbErr) {
-      console.warn(
-        '[NotificationService:persistDelivery] Non-blocking DB log warning:',
-        dbErr instanceof Error ? dbErr.message : String(dbErr)
-      );
+      const prismaCode =
+        dbErr && typeof dbErr === 'object' && 'code' in dbErr
+          ? String((dbErr as { code?: unknown }).code || '')
+          : '';
+      const msg = dbErr instanceof Error ? dbErr.message : String(dbErr);
+      // Gracefully ignore FK races when an async after() flush runs after a test order is deleted
+      if (prismaCode === 'P2003' || msg.includes('notification_deliveries_order_id_fkey')) {
+        return {
+          id: recordId,
+          channel: params.channel,
+          eventType: params.eventType,
+          recipient: params.recipient,
+          status: 'SUPPRESSED_STALE',
+          provider: 'ORDER_DELETED',
+          messagePreview: safePreview,
+          suppressedReason: 'Order was removed before delivery log write completed.',
+          hasPdfAttachment: Boolean(params.hasPdfAttachment),
+          attemptCount,
+          attempts,
+          sentAt: sentAtIso,
+        };
+      }
+      console.warn('[NotificationService:persistDelivery] Non-blocking DB log warning:', msg);
     }
 
     return {

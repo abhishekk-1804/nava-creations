@@ -252,6 +252,22 @@ export async function POST(request: NextRequest) {
           });
         }
         persistedToDb = true;
+
+        try {
+          const { OwnerAlertsService } = await import('@/lib/owner-alerts-service');
+          await OwnerAlertsService.sendOwnerAlert({
+            event: 'NEW_ENQUIRY',
+            eventKey: `new-enquiry:${enquiryId}`,
+            subject: enquiryCategory === 'BRIDAL' ? 'New Bridal Enquiry' : 'New Studio Enquiry',
+            message: `${enquiryCategory === 'CORPORATE' ? 'Bulk / corporate' : 'Bespoke'} enquiry ${enquiryId} awaiting studio review.`,
+            severity: 'INFO',
+            city: city || null,
+            linkUrl: '/admin/enquiries',
+            metadata: { isTest: isTestEnquiry },
+          });
+        } catch {
+          // Non-blocking owner alert
+        }
       } catch (dbErr) {
         console.error(
           `[EnquiryPersistence] Failed to write enquiry ${enquiryId} to database:`,

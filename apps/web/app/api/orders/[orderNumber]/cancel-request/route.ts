@@ -100,13 +100,19 @@ export async function POST(
     }
 
     await OwnerAlertsService.sendOwnerAlert({
-      event: 'UTR_SUBMITTED',
+      event: 'CANCELLATION_REQUESTED',
       eventKey: `cancel-request-${order.orderNumber}`,
-      subject: `Cancellation Request for ${order.orderNumber}`,
-      message: `Customer submitted a cancellation request while payment is under verification: "${cleanReason}"`,
-      severity: 'WARNING',
+      subject: 'Cancellation Request Submitted',
+      message: 'Customer requested cancellation while payment is under verification. Review in Payments.',
+      severity: 'CRITICAL',
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      amountPaise: order.totalPaise,
+      city: order.shippingAddress?.city || null,
+      state: order.shippingAddress?.stateName || null,
+      exceptionFlag: 'Post-UTR Cancel Request',
       linkUrl: '/admin/payments',
-      metadata: { orderNumber: order.orderNumber, isTest: order.isTestOrder },
+      metadata: { isTestOrder: Boolean(order.isTestOrder) },
     }).catch(() => {});
 
     try {

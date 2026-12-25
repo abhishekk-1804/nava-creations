@@ -110,6 +110,8 @@ async function main() {
     WHATSAPP_CLOUD_ACCESS_TOKEN: '',
     WHATSAPP_CLOUD_TOKEN: '',
     SMS_API_KEY: '',
+    TELEGRAM_BOT_TOKEN: '',
+    TELEGRAM_CHAT_ID: '',
     MERCHANT_UPI_VPA: 'nava.creations@bharatpe',
     MERCHANT_ONBOARDING_APPROVED: 'true',
     MERCHANT_DISPLAY_NAME: 'NAVA CREATIONS',

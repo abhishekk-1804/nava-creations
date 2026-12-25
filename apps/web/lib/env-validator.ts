@@ -203,6 +203,15 @@ export function validateEnvironment(env: Record<string, string | undefined> = pr
     errors.push('ALLOW_TEST_NOTIFICATION_CAPTURE=true is strictly forbidden in production.');
   }
 
+  // Partial Telegram owner-alert config warning (never blocks startup)
+  const hasTgToken = Boolean(env.TELEGRAM_BOT_TOKEN?.trim());
+  const hasTgChat = Boolean(env.TELEGRAM_CHAT_ID?.trim());
+  if (hasTgToken !== hasTgChat) {
+    warnings.push(
+      'Partial Telegram owner-alert configuration: set both TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID together.'
+    );
+  }
+
   return {
     isValid: errors.length === 0,
     errors,

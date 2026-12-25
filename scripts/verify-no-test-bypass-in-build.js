@@ -157,6 +157,7 @@ const CREDENTIAL_PATTERNS = [
   { label: 'Seeded customer password Password123!', pattern: /Password123!/ },
   { label: 'Internal test user domain @nava-creations.internal', pattern: /@nava-creations\.internal/ },
   { label: 'Hardcoded demo VPA nava.creations@bharatpe', pattern: /nava\.creations@bharatpe/ },
+  { label: 'Literal Telegram bot token', pattern: /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/ },
 ];
 
 for (const jsFile of [

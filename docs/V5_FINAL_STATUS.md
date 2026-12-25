@@ -185,3 +185,38 @@ Zero assertions were weakened; edits reflect canonical single `NAV-` UPI notes, 
   2. `apps/web/e2e/v5-pdf-receipt-and-snapshot.spec.ts` (line 587): Updated expectation from `'Your receipt is ready.'` to `'Your receipt is ready and will be sent to your email.'` because the test order carries a valid non-bounced customer email (Part B conditional email notice).
 - **Known Non-Blocking Test Log Note:** `v5-stage7-campaigns-promotions.spec.ts` Test 2 logged one non-blocking `notification_deliveries_order_id_fkey` warning when cleaning up its test order immediately while `after()` finished flushing; test passed cleanly.
 - **Scope Boundary:** Part B ONLY. Part C (Telegram bot channel, owner alert tiers, dashboard owner-alert UI) has NOT been started.
+
+### Part C — Zero-PII Telegram Owner Alerts, Delivery Health & Test-Alert Controls (Complete — Final v5.0 Sprint)
+- **Schema & RLS:** Zero schema migrations required; existing `admin_notifications` and `notification_deliveries` (`recipientType: 'OWNER'`) reused directly. **49/49 RLS tables verified** (`anon` and `authenticated` strictly denied).
+- **Security & Privacy:** Strictly zero customer PII (no full name, phone number, street address, raw UTR/RRN, guest tokens, or `wa.me` links) in Telegram messages or owner alert emails; deep links point to `/admin/payments` or `/admin/orders/[id]` and flow cleanly through `sanitizeRedirectPath`; `ALLOW_TEST_NOTIFICATION_CAPTURE=true` forces safe `TEST_CAPTURED` transport (never contacts `api.telegram.org` or SMTP/Resend); `scripts/verify-no-test-bypass-in-build.js` scans `.next/` for literal Telegram bot tokens.
+- **Verification Gates (Observed Outputs):**
+  - `pnpm test`: **106 passed** (`@nava/domain`: 17 files / 103 tests incl. `owner-alerts.test.ts` 5/5; `@nava/shared`: 1 file / 3 tests).
+  - `pnpm --filter @nava/web exec tsc --noEmit`: **0 errors**.
+  - `pnpm --filter @nava/web lint`: **0 errors, 0 warnings**.
+  - `pnpm audit --prod`: **No known vulnerabilities found**.
+  - `node scripts/verify-gateb-roles-and-rls.js`: **ALL ASSERTIONS PASSED (100%, 49 RLS tables)**.
+  - `node scripts/run-gateb-postgres-real-tests.js`: **11/11 passed**.
+  - `node scripts/build-with-test-db.js`: **Pass (`129/129` static pages generated)**.
+  - `node scripts/scan-client-bundles.js`: **0 secret leaks across 236 client bundles**.
+  - `node scripts/verify-no-test-bypass-in-build.js`: **Pass** (including literal Telegram bot token pattern check).
+  - **Playwright Chromium Suite (`e2e --workers=1`, 458 tests):**
+    - Focused `v5-owner-telegram-and-delivery-health.spec.ts`: **2/2 passed**; `v5-upi-redirects-and-notifications.spec.ts`: **3/3 passed**; `v5-finish-step2-layout-bell.spec.ts`: **3/3 passed**.
+    - Full run 1 (seeded, prior to scoping `account-profile-page` and bell pagination loop): **456/458 passed (13.7m)**.
+    - Full run 2 (seeded, hit 1 transient checkout phone-prefill race in `upi-notifications-and-parallel-tracking.spec.ts:115`): **453/458 passed (4 did not run, 14.0m)**.
+    - Full run 3 (clean seeded): **458/458 passed (13.8m), 0 failed, 0 skipped, zero `P2003` warnings**.
+    - Full run 4 (consecutive `--no-seed`): **458/458 passed (15.5m), 0 failed, 0 skipped, zero `P2003` warnings**.
+- **Changed Existing Tests (With Exact Reasons, Zero Weakening):**
+  1. `apps/web/e2e/v5-upi-redirects-and-notifications.spec.ts`: Filtered `ORDER_CREATED_UPI_PENDING` and `CANCELLATION_REQUESTED` `notificationDelivery` queries by `recipientType: 'CUSTOMER'` because Part C now also inserts `OWNER` alert rows (`TELEGRAM` + `EMAIL`) for those events.
+  2. `apps/web/e2e/v5-customer-portal-and-mobile.spec.ts` (line 464): Scoped `account-profile-page` visibility assertion to `page.getByRole('main')` to avoid matching a transient Next.js 15 hidden streaming node.
+  3. `apps/web/e2e/v5-finish-step2-layout-bell.spec.ts` (line 239): Preserved `initialCount === 15` and `> 15` after first `Load more` click, and deterministically clicked `Load more` (up to 4 additional pages) until `Yesterday` entered view, because Part C's real order/enquiry/review alerts from earlier E2E tests now legitimately populate `Today` items in the bell.
+- **Screenshots (Visually Inspected, Zero PII):**
+  - `docs/screenshots/v5-owner-alerts/admin-dashboard-delivery-health-1440px.png`
+  - `docs/screenshots/v5-owner-alerts/admin-dashboard-delivery-health-390px.png`
+  - `docs/screenshots/v5-owner-alerts/admin-settings-telegram-alerts-1440px.png`
+- **Remaining Pre-Launch Manual Steps (Owner Action Required):**
+  1. Apply all migrations to production DB (after external backup + staging rehearsal per `docs/APPLY_TO_REAL_DB.md`).
+  2. Configure real production env vars: Cloudflare R2 (`S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `MEDIA_PUBLIC_BASE_URL`), Email (`RESEND_API_KEY` or `BREVO_API_KEY` or `SMTP_*`, `EMAIL_FROM`, webhook secret), optional DLT SMS / Meta WhatsApp Cloud, and Telegram (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` via `@BotFather`).
+  3. Set up external 1–5 min cron calling `POST /api/cron/process-notifications` with `Authorization: Bearer <CRON_SECRET>` and daily 09:00 IST cron for `/api/cron/daily-summary`.
+  4. Complete physical-device ₹1 UPI test on GPay, PhonePe, Paytm, and BHIM using the real bank-verified studio VPA, then click **Send Test Email Alert** and **Send Test Telegram Alert** in `/admin/settings?tab=alerts`.
+  5. Confirm GST/CA sign-off before toggling `taxInvoiceCaConfirmed` / `"Tax Invoice"` title.
+- **Deferred v5.1 Roadmap Items:** Interactive "Connect my Telegram" inbound bot webhook, 15-minute alert batching digest, and 30-minute urgent-payment escalation scheduler.

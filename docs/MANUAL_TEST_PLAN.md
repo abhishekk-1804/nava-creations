@@ -55,3 +55,14 @@
     - On `/shop`, tap **Filters** -> confirm slide-up bottom sheet opens cleanly with sizes `2.2`–`2.14` and Apply/Reset controls.
     - On Cart Drawer -> confirm dynamic free-shipping progress bar updates from `/api/settings` and coupon validation previews savings.
     - On `/checkout` -> confirm collapsible bag summary sits cleanly at the top, `"+ Add New Address"` saves to `/api/addresses`, form inputs are `>=16px` without zoom, and zero horizontal scrolling occurs across `390px`, `412px`, `768px`, `1280px`, and `1440px`.
+
+---
+
+## 6. Owner Telegram Alerts, Delivery Health & Test-Alert Controls (Part C)
+19. **Telegram Bot Setup & 1-Click Test Alert (Throwaway Bot for Local Checks):**
+    - Create a separate throwaway bot via `@BotFather` (never commit tokens or place them in `.env.test`), set `TELEGRAM_BOT_TOKEN` and comma-separated `TELEGRAM_CHAT_ID` on your staging/prod server, and restart.
+    - Open `/admin/settings?tab=alerts` -> confirm **Owner Telegram Push** displays `Configured (N chat(s))` with zero raw token or chat ID visible, then click **Send Test Telegram Alert** and **Send Test Email Alert** -> confirm real alerts arrive on your lock screen / inbox.
+    - Verify zero-PII content: lock-screen message shows only `[URGENT]`, action label, `₹` INR amount, `NAV-...`, city/state, optional exception flag, and an `/admin/...` link (no customer full name, phone, street address, raw UTR, or `wa.me` link). Tap the link while signed out -> confirm `/admin/login` redirects back safely to `/admin/payments` or `/admin/orders/[id]`.
+20. **Dashboard Delivery Health & RBAC:**
+    - Log in as `SUPER_ADMIN` or `STORE_MANAGER` -> open `/admin` -> confirm **Message & Email Health** card shows today's live sent/failed/bounced counts, 15-minute background delivery worker health, and Email / Telegram Alerts / WhatsApp badges, with zero horizontal scrolling on `1440px` and `390px`.
+    - Log in as `CATALOG_EDITOR` -> confirm **Message & Email Health** card is hidden on `/admin` and `POST /api/admin/settings/test-alert` returns `403`.
